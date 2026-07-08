@@ -6,6 +6,10 @@ import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
 import { createLiquidacion } from "@/lib/liquidaciones/calc";
 import { createLiquidacionCliente } from "@/lib/liquidaciones/cliente-calc";
+import {
+  choferWhereLogistica,
+  clienteWhereLogistica,
+} from "@/lib/tenant";
 
 export async function upsertTarifaChofer(input: {
   choferId: string;
@@ -13,13 +17,14 @@ export async function upsertTarifaChofer(input: {
   montoPorRuta?: number;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.choferId || input.montoPorEntrega < 0) {
     return { error: "Datos inválidos" };
   }
 
-  const chofer = await prisma.chofer.findUnique({
-    where: { id: input.choferId },
+  const chofer = await prisma.chofer.findFirst({
+    where: { id: input.choferId, ...choferWhereLogistica(logisticaId) },
   });
   if (!chofer) return { error: "Chofer no encontrado" };
 
@@ -56,6 +61,7 @@ export async function generarLiquidacion(input: {
   notas?: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const desde = new Date(`${input.periodoDesde}T00:00:00`);
   const hasta = new Date(`${input.periodoHasta}T23:59:59.999`);
@@ -68,6 +74,7 @@ export async function generarLiquidacion(input: {
     choferId: input.choferId,
     periodoDesde: desde,
     periodoHasta: hasta,
+    logisticaId,
     notas: input.notas,
   });
 
@@ -87,9 +94,10 @@ export async function generarLiquidacion(input: {
 
 export async function cerrarLiquidacion(liquidacionId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const liq = await prisma.liquidacion.findUnique({
-    where: { id: liquidacionId },
+  const liq = await prisma.liquidacion.findFirst({
+    where: { id: liquidacionId, chofer: choferWhereLogistica(logisticaId) },
   });
   if (!liq) return { error: "No encontrada" };
   if (liq.estado !== "BORRADOR") {
@@ -114,9 +122,10 @@ export async function cerrarLiquidacion(liquidacionId: string) {
 
 export async function marcarLiquidacionPagada(liquidacionId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const liq = await prisma.liquidacion.findUnique({
-    where: { id: liquidacionId },
+  const liq = await prisma.liquidacion.findFirst({
+    where: { id: liquidacionId, chofer: choferWhereLogistica(logisticaId) },
   });
   if (!liq) return { error: "No encontrada" };
   if (liq.estado === "PAGADA") return { error: "Ya está pagada" };
@@ -141,10 +150,11 @@ export async function marcarLiquidacionPagada(liquidacionId: string) {
 }
 
 export async function eliminarLiquidacionBorrador(liquidacionId: string) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const liq = await prisma.liquidacion.findUnique({
-    where: { id: liquidacionId },
+  const liq = await prisma.liquidacion.findFirst({
+    where: { id: liquidacionId, chofer: choferWhereLogistica(logisticaId) },
   });
   if (!liq) return { error: "No encontrada" };
   if (liq.estado !== "BORRADOR") {
@@ -163,6 +173,7 @@ export async function generarLiquidacionCliente(input: {
   notas?: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const desde = new Date(`${input.periodoDesde}T00:00:00`);
   const hasta = new Date(`${input.periodoHasta}T23:59:59.999`);
@@ -173,6 +184,7 @@ export async function generarLiquidacionCliente(input: {
     clienteId: input.clienteId,
     periodoDesde: desde,
     periodoHasta: hasta,
+    logisticaId,
     notas: input.notas,
   });
 
@@ -193,9 +205,10 @@ export async function generarLiquidacionCliente(input: {
 
 export async function cerrarLiquidacionCliente(liquidacionId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const liq = await prisma.liquidacionCliente.findUnique({
-    where: { id: liquidacionId },
+  const liq = await prisma.liquidacionCliente.findFirst({
+    where: { id: liquidacionId, cliente: clienteWhereLogistica(logisticaId) },
   });
   if (!liq) return { error: "No encontrada" };
   if (liq.estado !== "BORRADOR") return { error: "Solo borradores se pueden cerrar" };
@@ -219,9 +232,10 @@ export async function cerrarLiquidacionCliente(liquidacionId: string) {
 
 export async function marcarLiquidacionClientePagada(liquidacionId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const liq = await prisma.liquidacionCliente.findUnique({
-    where: { id: liquidacionId },
+  const liq = await prisma.liquidacionCliente.findFirst({
+    where: { id: liquidacionId, cliente: clienteWhereLogistica(logisticaId) },
   });
   if (!liq) return { error: "No encontrada" };
   if (liq.estado === "PAGADA") return { error: "Ya está pagada" };

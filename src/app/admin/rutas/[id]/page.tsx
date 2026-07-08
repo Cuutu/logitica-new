@@ -16,6 +16,11 @@ import { EtiquetasFormatMenu } from "@/components/etiquetas/etiquetas-format-men
 import { OptimizarRutaButton } from "@/components/rutas/optimizar-ruta-button";
 import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
+import {
+  choferWhereLogistica,
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
 import { fetchRoadRouteForStops } from "@/lib/routing/route-road";
 import { formatRouteDistance } from "@/lib/route-optimize";
 import { formatRoadDuration } from "@/lib/routing/osrm";
@@ -25,11 +30,12 @@ import type { MapPoint } from "@/lib/map-utils";
 type PageProps = { params: Promise<{ id: string }> };
 
 export default async function RutaDetailPage({ params }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
   const { id } = await params;
 
-  const ruta = await prisma.ruta.findUnique({
-    where: { id },
+  const ruta = await prisma.ruta.findFirst({
+    where: { id, ...rutaWhereLogistica(logisticaId) },
     include: {
       chofer: { include: { user: true } },
       envios: {
@@ -43,15 +49,15 @@ export default async function RutaDetailPage({ params }: PageProps) {
 
   const [enviosPendientes, choferes, rutasAtrasadas] = await Promise.all([
     prisma.envio.findMany({
-      where: { estado: "PENDIENTE", rutaId: null },
+      where: { estado: "PENDIENTE", rutaId: null, ...envioWhereLogistica(logisticaId) },
       include: { cliente: { select: { nombre: true } } },
       orderBy: { createdAt: "asc" },
     }),
     prisma.chofer.findMany({
-      where: { activo: true },
+      where: { activo: true, ...choferWhereLogistica(logisticaId) },
       include: { user: { select: { nombre: true } } },
     }),
-    getRutasAtrasadas(50),
+    getRutasAtrasadas(logisticaId, 50),
   ]);
 
   const atrasada = rutasAtrasadas.find((r) => r.id === id);

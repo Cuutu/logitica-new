@@ -18,56 +18,115 @@ async function main() {
     return;
   }
 
+  const superPassword = await bcrypt.hash("super123", 10);
   const adminPassword = await bcrypt.hash("admin123", 10);
   const choferPassword = await bcrypt.hash("chofer123", 10);
   const clientePassword = await bcrypt.hash("cliente123", 10);
-
   const supervisorPassword = await bcrypt.hash("super123", 10);
+
+  await prisma.user.upsert({
+    where: { email: "superadmin@reparto.local" },
+    update: { rol: "SUPERADMIN", logisticaId: null },
+    create: {
+      email: "superadmin@reparto.local",
+      password: superPassword,
+      nombre: "Super Admin",
+      rol: "SUPERADMIN",
+    },
+  });
+
+  const logisticaPrincipal = await prisma.logistica.upsert({
+    where: { slug: "principal" },
+    update: { nombre: "Logística Principal" },
+    create: {
+      id: "logistica-principal",
+      slug: "principal",
+      nombre: "Logística Principal",
+    },
+  });
+
+  const logisticaDos = await prisma.logistica.upsert({
+    where: { slug: "logistica-2" },
+    update: { nombre: "Logística Sur" },
+    create: {
+      slug: "logistica-2",
+      nombre: "Logística Sur",
+    },
+  });
 
   const admin = await prisma.user.upsert({
     where: { email: "admin@reparto.local" },
-    update: {},
+    update: { logisticaId: logisticaPrincipal.id },
     create: {
       email: "admin@reparto.local",
       password: adminPassword,
-      nombre: "Admin Reparto",
+      nombre: "Admin Principal",
       rol: "ADMIN",
+      logisticaId: logisticaPrincipal.id,
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: "admin2@reparto.local" },
+    update: { logisticaId: logisticaDos.id },
+    create: {
+      email: "admin2@reparto.local",
+      password: adminPassword,
+      nombre: "Admin Sur",
+      rol: "ADMIN",
+      logisticaId: logisticaDos.id,
     },
   });
 
   await prisma.user.upsert({
     where: { email: "supervisor@reparto.local" },
-    update: {},
+    update: { logisticaId: logisticaPrincipal.id },
     create: {
       email: "supervisor@reparto.local",
       password: supervisorPassword,
       nombre: "Supervisor Demo",
       rol: "SUPERVISOR",
+      logisticaId: logisticaPrincipal.id,
     },
   });
 
   const choferUser = await prisma.user.upsert({
     where: { email: "chofer@reparto.local" },
-    update: {},
+    update: { logisticaId: logisticaPrincipal.id },
     create: {
       email: "chofer@reparto.local",
       password: choferPassword,
       nombre: "Juan Chofer",
       rol: "CHOFER",
+      logisticaId: logisticaPrincipal.id,
       chofer: {
         create: {
+          logisticaId: logisticaPrincipal.id,
           telefono: "+5491112345678",
           activo: true,
         },
       },
     },
+    include: { chofer: true },
   });
+
+  if (!choferUser.chofer) {
+    await prisma.chofer.create({
+      data: {
+        userId: choferUser.id,
+        logisticaId: logisticaPrincipal.id,
+        telefono: "+5491112345678",
+        activo: true,
+      },
+    });
+  }
 
   const cliente = await prisma.cliente.upsert({
     where: { id: "seed-cliente-1" },
-    update: {},
+    update: { logisticaId: logisticaPrincipal.id },
     create: {
       id: "seed-cliente-1",
+      logisticaId: logisticaPrincipal.id,
       nombre: "Tienda Demo",
       telefono: "+5491198765432",
       email: "tienda@demo.com",
@@ -76,13 +135,17 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "cliente@reparto.local" },
-    update: {},
+    update: {
+      clienteId: cliente.id,
+      logisticaId: logisticaPrincipal.id,
+    },
     create: {
       email: "cliente@reparto.local",
       password: clientePassword,
       nombre: "Tienda Demo",
       rol: "CLIENTE",
       clienteId: cliente.id,
+      logisticaId: logisticaPrincipal.id,
     },
   });
 
@@ -127,7 +190,13 @@ async function main() {
   }
 
   console.log("Seed OK");
-  console.log({ admin: admin.email, chofer: choferUser.email });
+  console.log({
+    superadmin: "superadmin@reparto.local",
+    admin: admin.email,
+    admin2: "admin2@reparto.local",
+    chofer: choferUser.email,
+    logisticas: [logisticaPrincipal.slug, logisticaDos.slug],
+  });
 }
 
 main()

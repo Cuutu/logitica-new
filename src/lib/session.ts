@@ -6,6 +6,7 @@ export async function requireAdmin() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
+  if (!session.user.logisticaId) redirect("/login");
   return session;
 }
 
@@ -25,4 +26,12 @@ export async function requireCliente() {
   return session;
 }
 
-export { requireAdminPanel, requireAdminWrite } from "@/lib/admin-access";
+export {
+  requireAdminPanel,
+  requireAdminWrite,
+} from "@/lib/admin-access";
+export {
+  requireSuperAdmin,
+  requireLogisticaScope,
+  requireLogisticaScopeAction,
+} from "@/lib/tenant";

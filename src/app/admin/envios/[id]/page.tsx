@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
+import { envioWhereLogistica } from "@/lib/tenant";
 import { EstadoBadge } from "@/components/envios/estado-badge";
 import { MapaEnvios } from "@/components/mapas/mapa-envios";
 import { EditarEnvioSheet } from "@/components/envios/editar-envio-sheet";
@@ -23,11 +24,12 @@ type PageProps = {
 };
 
 export default async function EnvioDetailPage({ params }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
   const { id } = await params;
 
-  const envio = await prisma.envio.findUnique({
-    where: { id },
+  const envio = await prisma.envio.findFirst({
+    where: { id, ...envioWhereLogistica(logisticaId) },
     include: {
       cliente: true,
       eventos: { orderBy: { createdAt: "desc" } },

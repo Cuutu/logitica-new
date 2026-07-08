@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireAdminPanel } from "@/lib/admin-access";
 import { fetchLabelsByIds, fetchLabelsByRutaId } from "@/lib/etiquetas/fetch";
+import { requireLogisticaScope } from "@/lib/tenant";
 import {
   parseLabelFormat,
   parseLabelOptions,
@@ -24,6 +25,7 @@ type PageProps = {
 
 export default async function PrintEtiquetasPage({ searchParams }: PageProps) {
   await requireAdminPanel();
+  const { logisticaId } = await requireLogisticaScope();
   const params = await searchParams;
 
   const formatId = parseLabelFormat(params.formato);
@@ -31,9 +33,9 @@ export default async function PrintEtiquetasPage({ searchParams }: PageProps) {
 
   let envios;
   if (params.ruta) {
-    envios = await fetchLabelsByRutaId(params.ruta);
+    envios = await fetchLabelsByRutaId(params.ruta, logisticaId);
   } else if (params.ids) {
-    envios = await fetchLabelsByIds(params.ids.split(","));
+    envios = await fetchLabelsByIds(params.ids.split(","), logisticaId);
   } else {
     notFound();
   }

@@ -45,7 +45,7 @@ export function ResolverRutaAtrasadaButton({
               toast.error(result.error);
               return;
             }
-            if (result.movidos > 0) {
+            if ((result.movidos ?? 0) > 0) {
               toast.success(
                 `${result.movidos} parada(s) movidas a la ruta de hoy.`,
               );

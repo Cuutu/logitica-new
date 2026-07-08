@@ -8,10 +8,22 @@ datasource db {
 }
 
 enum Rol {
+  SUPERADMIN
   ADMIN
   CHOFER
   SUPERVISOR
   CLIENTE
+}
+
+model Logistica {
+  id        String    @id @default(cuid())
+  slug      String    @unique
+  nombre    String
+  activa    Boolean   @default(true)
+  clientes  Cliente[]
+  choferes  Chofer[]
+  users     User[]
+  createdAt DateTime  @default(now())
 }
 
 enum EstadoEnvio {
@@ -53,23 +65,28 @@ enum IntegracionLogNivel {
 }
 
 model User {
-  id        String     @id @default(cuid())
-  email     String     @unique
-  password  String
-  nombre    String
-  rol       Rol        @default(CHOFER)
-  activo    Boolean    @default(true)
-  chofer    Chofer?
-  clienteId String?
-  cliente   Cliente?   @relation(fields: [clienteId], references: [id], onDelete: SetNull)
-  auditLogs AuditLog[]
-  createdAt DateTime   @default(now())
+  id           String     @id @default(cuid())
+  email        String     @unique
+  password     String
+  nombre       String
+  rol          Rol        @default(CHOFER)
+  activo       Boolean    @default(true)
+  logisticaId  String?
+  logistica    Logistica? @relation(fields: [logisticaId], references: [id], onDelete: SetNull)
+  chofer       Chofer?
+  clienteId    String?
+  cliente      Cliente?   @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  auditLogs    AuditLog[]
+  createdAt    DateTime   @default(now())
 
   @@index([clienteId])
+  @@index([logisticaId])
 }
 
 model Cliente {
   id             String               @id @default(cuid())
+  logisticaId    String
+  logistica      Logistica            @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
   nombre         String
   telefono       String?
   email          String?
@@ -79,10 +96,14 @@ model Cliente {
   portalUsers    User[]
   liquidaciones  LiquidacionCliente[]
   createdAt      DateTime             @default(now())
+
+  @@index([logisticaId])
 }
 
 model Chofer {
   id           String            @id @default(cuid())
+  logisticaId  String
+  logistica    Logistica         @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
   userId       String            @unique
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   telefono     String
@@ -95,6 +116,8 @@ model Chofer {
   liquidaciones Liquidacion[]
   ubicaciones  UbicacionChofer[]
   pushSubscriptions ChoferPushSubscription[]
+
+  @@index([logisticaId])
 }
 
 model ChoferPushSubscription {

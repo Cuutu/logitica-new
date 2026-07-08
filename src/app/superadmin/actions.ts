@@ -1,0 +1,100 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/prisma";
+import { requireSuperAdminAction } from "@/lib/tenant";
+
+function slugify(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export async function createLogistica(input: {
+  nombre: string;
+  slug?: string;
+  adminEmail: string;
+  adminNombre: string;
+  adminPassword: string;
+}) {
+  await requireSuperAdminAction();
+
+  const nombre = input.nombre.trim();
+  const slug = slugify(input.slug?.trim() || nombre);
+  const email = input.adminEmail.trim().toLowerCase();
+
+  if (!nombre || !slug || !email || !input.adminPassword) {
+    return { error: "Completá todos los campos obligatorios" };
+  }
+
+  const slugTaken = await prisma.logistica.findUnique({ where: { slug } });
+  if (slugTaken) return { error: "El slug ya existe" };
+
+  const emailTaken = await prisma.user.findUnique({ where: { email } });
+  if (emailTaken) return { error: "Email de admin ya registrado" };
+
+  const hash = await bcrypt.hash(input.adminPassword, 10);
+
+  const logistica = await prisma.logistica.create({
+    data: {
+      nombre,
+      slug,
+      users: {
+        create: {
+          email,
+          password: hash,
+          nombre: input.adminNombre.trim() || nombre,
+          rol: "ADMIN",
+        },
+      },
+    },
+  });
+
+  revalidatePath("/superadmin");
+  revalidatePath("/superadmin/logisticas");
+  return { success: true, id: logistica.id };
+}
+
+export async function toggleLogisticaActiva(id: string, activa: boolean) {
+  await requireSuperAdminAction();
+
+  await prisma.logistica.update({
+    where: { id },
+    data: { activa },
+  });
+
+  revalidatePath("/superadmin/logisticas");
+  revalidatePath(`/superadmin/logisticas/${id}`);
+  return { success: true };
+}
+
+export async function updateLogistica(
+  id: string,
+  input: { nombre: string; slug: string },
+) {
+  await requireSuperAdminAction();
+
+  const nombre = input.nombre.trim();
+  const slug = slugify(input.slug);
+
+  if (!nombre || !slug) return { error: "Nombre y slug obligatorios" };
+
+  const conflict = await prisma.logistica.findFirst({
+    where: { slug, NOT: { id } },
+  });
+  if (conflict) return { error: "Slug ya en uso" };
+
+  await prisma.logistica.update({
+    where: { id },
+    data: { nombre, slug },
+  });
+
+  revalidatePath("/superadmin/logisticas");
+  revalidatePath(`/superadmin/logisticas/${id}`);
+  return { success: true };
+}

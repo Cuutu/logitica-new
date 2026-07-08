@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 import { requireAdmin } from "@/lib/session";
+import { clienteWhereLogistica } from "@/lib/tenant";
 
 import { ClienteFormSheet } from "@/components/clientes/cliente-form-sheet";
 
@@ -18,9 +19,11 @@ import {
 } from "@/components/ui/table";
 
 export default async function AdminClientesPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
 
   const clientes = await prisma.cliente.findMany({
+    where: clienteWhereLogistica(logisticaId),
     include: {
       _count: { select: { envios: true, portalUsers: true } },
       portalUsers: { select: { id: true, email: true, nombre: true, activo: true } },

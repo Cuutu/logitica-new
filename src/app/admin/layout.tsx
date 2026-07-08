@@ -36,6 +36,7 @@ export default async function AdminLayout({
       <AdminShell
         userName={session.user.nombre}
         rol={session.user.rol}
+        logisticaNombre={session.user.logisticaNombre}
         signOutForm={signOutForm}
       >
         {children}

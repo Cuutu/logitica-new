@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
+import { envioWhereLogistica, rutaWhereLogistica } from "@/lib/tenant";
 import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import {
   optimizeRouteOrderByRoad,
@@ -15,9 +16,10 @@ const LOCKED_ESTADOS = ["EN_CAMINO", "ENTREGADO", "FALLIDO"] as const;
 async function buildOptimizePayload(
   envioIds: string[],
   lockedIds: string[],
+  logisticaId: string,
 ) {
   const envios = await prisma.envio.findMany({
-    where: { id: { in: envioIds } },
+    where: { id: { in: envioIds }, ...envioWhereLogistica(logisticaId) },
     select: {
       id: true,
       direccion: true,
@@ -67,7 +69,8 @@ export async function previewOptimizarEnvios(input: {
   | { error: string }
   | (RoadOptimizeResult & { success: true })
 > {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.envioIds.length) {
     return { error: "Seleccioná al menos un envío" };
@@ -76,6 +79,7 @@ export async function previewOptimizarEnvios(input: {
   const result = await buildOptimizePayload(
     input.envioIds,
     input.lockedIds ?? [],
+    logisticaId,
   );
 
   if (result.optimizedCount < 2) {
@@ -89,9 +93,10 @@ export async function previewOptimizarEnvios(input: {
 
 export async function optimizarRuta(rutaId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const ruta = await prisma.ruta.findUnique({
-    where: { id: rutaId },
+  const ruta = await prisma.ruta.findFirst({
+    where: { id: rutaId, ...rutaWhereLogistica(logisticaId) },
     include: {
       envios: { orderBy: { orden: "asc" } },
     },
@@ -103,7 +108,7 @@ export async function optimizarRuta(rutaId: string) {
   }
 
   const envioIds = ruta.envios.map((e) => e.id);
-  const result = await buildOptimizePayload(envioIds, []);
+  const result = await buildOptimizePayload(envioIds, [], logisticaId);
 
   if (result.optimizedCount < 2) {
     return {

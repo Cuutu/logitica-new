@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
+import { choferWhereLogistica } from "@/lib/tenant";
 import { PageHeader } from "@/components/admin/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -17,11 +18,12 @@ import {
 type PageProps = { params: Promise<{ id: string }> };
 
 export default async function ChoferDetailPage({ params }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
   const { id } = await params;
 
-  const chofer = await prisma.chofer.findUnique({
-    where: { id },
+  const chofer = await prisma.chofer.findFirst({
+    where: { id, ...choferWhereLogistica(logisticaId) },
     include: {
       user: true,
       rutas: {

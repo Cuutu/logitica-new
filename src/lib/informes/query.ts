@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
+import {
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
 import type {
   DailyPoint,
   InformesData,
@@ -81,14 +85,18 @@ function buildRanking(
 
 export async function getInformesData(
   period: InformesPeriod,
+  logisticaId: string,
 ): Promise<InformesData> {
   const { from, to } = periodRange(period);
+  const envioScope = envioWhereLogistica(logisticaId);
+  const rutaScope = rutaWhereLogistica(logisticaId);
 
   const [eventos, envios, rutas, estadoCounts] = await Promise.all([
     prisma.eventoEnvio.findMany({
       where: {
         createdAt: { gte: from, lte: to },
         estado: { in: ["ENTREGADO", "FALLIDO"] },
+        envio: envioScope,
       },
       select: {
         estado: true,
@@ -111,7 +119,7 @@ export async function getInformesData(
       },
     }),
     prisma.envio.findMany({
-      where: { createdAt: { gte: from, lte: to } },
+      where: { createdAt: { gte: from, lte: to }, ...envioScope },
       select: {
         createdAt: true,
         estado: true,
@@ -120,12 +128,12 @@ export async function getInformesData(
       },
     }),
     prisma.ruta.findMany({
-      where: { fecha: { gte: from, lte: to } },
+      where: { fecha: { gte: from, lte: to }, ...rutaScope },
       select: { estado: true },
     }),
     prisma.envio.groupBy({
       by: ["estado"],
-      where: { createdAt: { gte: from, lte: to } },
+      where: { createdAt: { gte: from, lte: to }, ...envioScope },
       _count: { _all: true },
     }),
   ]);

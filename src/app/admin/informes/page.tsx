@@ -34,10 +34,11 @@ function periodLabel(from: string, to: string) {
 }
 
 export default async function InformesPage({ searchParams }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
   const { dias } = await searchParams;
   const period = parseInformesPeriod(dias);
-  const data = await getInformesData(period);
+  const data = await getInformesData(period, logisticaId);
 
   return (
     <div className="space-y-6">

@@ -1,6 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import type { LiveSnapshot } from "@/lib/live-types";
+import {
+  choferWhereLogistica,
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
 
 function dayRange() {
   const d = new Date().toISOString().slice(0, 10);
@@ -10,16 +15,22 @@ function dayRange() {
   };
 }
 
-export async function buildLiveSnapshot(): Promise<LiveSnapshot> {
+export async function buildLiveSnapshot(
+  logisticaId: string,
+): Promise<LiveSnapshot> {
   const today = dayRange();
+  const envioScope = envioWhereLogistica(logisticaId);
+  const rutaScope = rutaWhereLogistica(logisticaId);
+  const choferScope = choferWhereLogistica(logisticaId);
 
   const [groups, rutas, eventos, enviosMapa, choferesActivos] = await Promise.all([
     prisma.envio.groupBy({
       by: ["estado"],
+      where: envioScope,
       _count: { _all: true },
     }),
     prisma.ruta.findMany({
-      where: { estado: "EN_CURSO", fecha: today },
+      where: { estado: "EN_CURSO", fecha: today, ...rutaScope },
       include: {
         chofer: { include: { user: { select: { nombre: true } } } },
         envios: { select: { estado: true } },
@@ -29,12 +40,14 @@ export async function buildLiveSnapshot(): Promise<LiveSnapshot> {
     prisma.eventoEnvio.findMany({
       take: 25,
       orderBy: { createdAt: "desc" },
+      where: { envio: envioScope },
       include: {
         envio: { select: { id: true, codigo: true, destinatario: true } },
       },
     }),
     prisma.envio.findMany({
       where: {
+        ...envioScope,
         estado: { in: ["EN_CAMINO", "ASIGNADO"] },
         lat: { not: null },
         lng: { not: null },
@@ -52,6 +65,7 @@ export async function buildLiveSnapshot(): Promise<LiveSnapshot> {
     }),
     prisma.chofer.findMany({
       where: {
+        ...choferScope,
         activo: true,
         ultimaLat: { not: null },
         ultimaLng: { not: null },

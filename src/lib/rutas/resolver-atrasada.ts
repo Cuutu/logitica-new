@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { todayRange } from "@/lib/rutas/chofer-dia";
 import { isEnvioAbierto } from "@/lib/rutas/pendientes";
+import { rutaWhereLogistica } from "@/lib/tenant";
 
 function fechaHoyMediodia() {
   const fecha = new Date();
@@ -8,9 +9,10 @@ function fechaHoyMediodia() {
   return fecha;
 }
 
-export async function resolverRutaAtrasada(rutaId: string) {
-  const ruta = await prisma.ruta.findUnique({
-    where: { id: rutaId },
+export async function resolverRutaAtrasada(rutaId: string, logisticaId: string) {
+  const rutaScope = rutaWhereLogistica(logisticaId);
+  const ruta = await prisma.ruta.findFirst({
+    where: { id: rutaId, ...rutaScope },
     include: {
       envios: { orderBy: { orden: "asc" } },
     },
@@ -25,6 +27,7 @@ export async function resolverRutaAtrasada(rutaId: string) {
   if (abiertos.length > 0) {
     const rutaHoy = await prisma.ruta.findFirst({
       where: {
+        ...rutaScope,
         choferId: ruta.choferId,
         estado: "EN_CURSO",
         fecha: todayRange(),

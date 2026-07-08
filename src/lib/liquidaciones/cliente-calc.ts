@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { clienteWhereLogistica, envioWhereLogistica } from "@/lib/tenant";
 
 const DEFAULT_TARIFA = 500;
 
@@ -19,9 +20,10 @@ export async function previewLiquidacionCliente(input: {
   clienteId: string;
   periodoDesde: Date;
   periodoHasta: Date;
+  logisticaId: string;
 }): Promise<LiquidacionClientePreview | { error: string }> {
-  const cliente = await prisma.cliente.findUnique({
-    where: { id: input.clienteId },
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(input.logisticaId) },
     select: { id: true, nombre: true, tarifaPorEnvio: true },
   });
 
@@ -32,6 +34,7 @@ export async function previewLiquidacionCliente(input: {
   const envios = await prisma.envio.findMany({
     where: {
       clienteId: input.clienteId,
+      ...envioWhereLogistica(input.logisticaId),
       updatedAt: { gte: input.periodoDesde, lte: input.periodoHasta },
       estado: { in: ["ENTREGADO", "FALLIDO"] },
     },
@@ -56,6 +59,7 @@ export async function createLiquidacionCliente(input: {
   clienteId: string;
   periodoDesde: Date;
   periodoHasta: Date;
+  logisticaId: string;
   notas?: string;
 }) {
   const preview = await previewLiquidacionCliente(input);

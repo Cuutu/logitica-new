@@ -6,6 +6,10 @@ import {
   getInformesData,
   parseInformesPeriod,
 } from "@/lib/informes/query";
+import {
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
 
 function escapeCsv(value: string) {
   if (value.includes(",") || value.includes('"') || value.includes("\n")) {
@@ -23,9 +27,12 @@ function periodRange(days: number) {
   return { from, to };
 }
 
-async function fetchEnviosRows(from: Date, to: Date) {
+async function fetchEnviosRows(from: Date, to: Date, logisticaId: string) {
   const envios = await prisma.envio.findMany({
-    where: { createdAt: { gte: from, lte: to } },
+    where: {
+      createdAt: { gte: from, lte: to },
+      ...envioWhereLogistica(logisticaId),
+    },
     include: {
       cliente: { select: { nombre: true } },
       ruta: {
@@ -49,9 +56,12 @@ async function fetchEnviosRows(from: Date, to: Date) {
   }));
 }
 
-async function fetchRutasRows(from: Date, to: Date) {
+async function fetchRutasRows(from: Date, to: Date, logisticaId: string) {
   const rutas = await prisma.ruta.findMany({
-    where: { fecha: { gte: from, lte: to } },
+    where: {
+      fecha: { gte: from, lte: to },
+      ...rutaWhereLogistica(logisticaId),
+    },
     include: {
       chofer: { include: { user: { select: { nombre: true } } } },
       envios: { select: { estado: true } },
@@ -114,15 +124,16 @@ function buildSummaryCsv(data: Awaited<ReturnType<typeof getInformesData>>) {
 
 export async function GET(request: Request) {
   const session = await auth();
-  if (!session?.user || session.user.rol !== "ADMIN") {
+  if (!session?.user || session.user.rol !== "ADMIN" || !session.user.logisticaId) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  const logisticaId = session.user.logisticaId;
   const { searchParams } = new URL(request.url);
   const period = parseInformesPeriod(searchParams.get("dias") ?? undefined);
   const tipo = searchParams.get("tipo") ?? "resumen";
   const format = searchParams.get("format") ?? "csv";
-  const data = await getInformesData(period);
+  const data = await getInformesData(period, logisticaId);
   const { from, to } = periodRange(period);
 
   if (format === "xlsx") {
@@ -148,7 +159,7 @@ export async function GET(request: Request) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dailySheet), "Diario");
 
     if (tipo === "full" || tipo === "envios") {
-      const envios = await fetchEnviosRows(from, to);
+      const envios = await fetchEnviosRows(from, to, logisticaId);
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(envios),
@@ -157,7 +168,7 @@ export async function GET(request: Request) {
     }
 
     if (tipo === "full" || tipo === "rutas") {
-      const rutas = await fetchRutasRows(from, to);
+      const rutas = await fetchRutasRows(from, to, logisticaId);
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(rutas),
@@ -178,7 +189,7 @@ export async function GET(request: Request) {
   }
 
   if (tipo === "envios") {
-    const envios = await fetchEnviosRows(from, to);
+    const envios = await fetchEnviosRows(from, to, logisticaId);
     const header = "codigo,cliente,destinatario,direccion,estado,chofer,creado,actualizado";
     const rows = envios.map(
       (e) =>
@@ -194,7 +205,7 @@ export async function GET(request: Request) {
   }
 
   if (tipo === "rutas") {
-    const rutas = await fetchRutasRows(from, to);
+    const rutas = await fetchRutasRows(from, to, logisticaId);
     const header = "chofer,fecha,estado,paradas,entregados,fallidos,tasa";
     const rows = rutas.map(
       (r) =>

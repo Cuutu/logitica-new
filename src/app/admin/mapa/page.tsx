@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
+import { envioWhereLogistica } from "@/lib/tenant";
 import { MapaDiaLayout } from "@/components/mapas/mapa-dia-layout";
 import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import type { MapPoint } from "@/lib/map-utils";
@@ -18,13 +19,15 @@ function dayRange(fecha?: string) {
 }
 
 export default async function AdminMapaPage({ searchParams }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
   const { fecha } = await searchParams;
   const selectedDate = fecha ?? new Date().toISOString().slice(0, 10);
   const range = dayRange(selectedDate);
 
   let envios = await prisma.envio.findMany({
     where: {
+      ...envioWhereLogistica(logisticaId),
       OR: [
         { createdAt: range },
         { ruta: { fecha: range } },

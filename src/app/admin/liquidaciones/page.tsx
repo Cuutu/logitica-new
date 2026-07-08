@@ -10,6 +10,10 @@ import { LiquidacionActions } from "@/components/liquidaciones/liquidacion-actio
 import { LiquidacionClienteActions } from "@/components/liquidaciones/liquidacion-cliente-actions";
 import { formatMoney } from "@/lib/liquidaciones/calc";
 import {
+  choferWhereLogistica,
+  clienteWhereLogistica,
+} from "@/lib/tenant";
+import {
   Table,
   TableBody,
   TableCell,
@@ -27,15 +31,19 @@ function fmtDate(d: Date) {
 }
 
 export default async function LiquidacionesPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
+  const choferScope = choferWhereLogistica(logisticaId);
+  const clienteScope = clienteWhereLogistica(logisticaId);
 
   const [choferes, liquidaciones, clientes, liquidacionesCliente] = await Promise.all([
     prisma.chofer.findMany({
-      where: { activo: true },
+      where: { activo: true, ...choferScope },
       include: { user: { select: { nombre: true } }, tarifa: true },
       orderBy: { user: { nombre: "asc" } },
     }),
     prisma.liquidacion.findMany({
+      where: { chofer: choferScope },
       include: {
         chofer: { include: { user: { select: { nombre: true } } } },
         lineas: {
@@ -46,10 +54,12 @@ export default async function LiquidacionesPage() {
       take: 50,
     }),
     prisma.cliente.findMany({
+      where: clienteScope,
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true },
     }),
     prisma.liquidacionCliente.findMany({
+      where: { cliente: clienteScope },
       include: { cliente: { select: { nombre: true } } },
       orderBy: { createdAt: "desc" },
       take: 50,

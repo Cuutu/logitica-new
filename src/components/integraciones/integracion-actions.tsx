@@ -47,6 +47,10 @@ export function IntegracionActions({
     if (plataforma !== "TIENDANUBE") return;
     startTransition(async () => {
       const d = await diagnoseTiendanube(integracionId);
+      if ("error" in d) {
+        toast.error(d.error);
+        return;
+      }
       if (d.errors.length) {
         toast.error(d.errors.join(" · "));
       } else if (!d.ok) {

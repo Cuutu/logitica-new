@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
+import { envioWhereLogistica } from "@/lib/tenant";
 
 function escapeCsv(value: string) {
   if (value.includes(",") || value.includes('"') || value.includes("\n")) {
@@ -12,11 +13,13 @@ function escapeCsv(value: string) {
 
 export async function GET() {
   const session = await auth();
-  if (!session?.user || session.user.rol !== "ADMIN") {
+  if (!session?.user || session.user.rol !== "ADMIN" || !session.user.logisticaId) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  const logisticaId = session.user.logisticaId;
   const envios = await prisma.envio.findMany({
+    where: envioWhereLogistica(logisticaId),
     include: { cliente: { select: { nombre: true } } },
     orderBy: { createdAt: "desc" },
   });

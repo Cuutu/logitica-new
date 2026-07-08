@@ -11,6 +11,8 @@ declare module "next-auth" {
     nombre: string;
     choferId?: string;
     clienteId?: string;
+    logisticaId?: string;
+    logisticaNombre?: string;
   }
 
   interface Session {
@@ -21,6 +23,8 @@ declare module "next-auth" {
       rol: Rol;
       choferId?: string;
       clienteId?: string;
+      logisticaId?: string;
+      logisticaNombre?: string;
     };
   }
 }
@@ -32,6 +36,8 @@ declare module "@auth/core/jwt" {
     nombre: string;
     choferId?: string;
     clienteId?: string;
+    logisticaId?: string;
+    logisticaNombre?: string;
   }
 }
 
@@ -51,7 +57,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const user = await prisma.user.findUnique({
           where: { email },
-          include: { chofer: true, cliente: true },
+          include: {
+            chofer: true,
+            cliente: { include: { logistica: true } },
+            logistica: true,
+          },
         });
 
         if (!user) return null;
@@ -63,6 +73,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (user.rol === "CLIENTE" && !user.clienteId) return null;
 
+        if (
+          user.rol !== "SUPERADMIN" &&
+          user.rol !== "CLIENTE" &&
+          !user.logisticaId
+        ) {
+          return null;
+        }
+
+        const logisticaId =
+          user.logisticaId ??
+          user.cliente?.logisticaId ??
+          undefined;
+        const logisticaNombre =
+          user.logistica?.nombre ?? user.cliente?.logistica?.nombre;
+
+        if (user.rol === "CLIENTE" && !logisticaId) return null;
+
         return {
           id: user.id,
           email: user.email,
@@ -70,6 +97,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           rol: user.rol,
           choferId: user.chofer?.id,
           clienteId: user.clienteId ?? undefined,
+          logisticaId,
+          logisticaNombre,
         };
       },
     }),

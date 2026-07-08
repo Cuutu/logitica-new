@@ -7,10 +7,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const session = await auth();
-  if (!session?.user || !isAdminPanelRole(session.user.rol)) {
+  if (!session?.user || !isAdminPanelRole(session.user.rol) || !session.user.logisticaId) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
-  const snapshot = await buildLiveSnapshot();
+  const snapshot = await buildLiveSnapshot(session.user.logisticaId);
   return NextResponse.json(snapshot);
 }

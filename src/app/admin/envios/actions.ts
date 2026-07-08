@@ -6,6 +6,10 @@ import { geocodeAddress } from "@/lib/geocoding";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
 import {
+  clienteWhereLogistica,
+  envioWhereLogistica,
+} from "@/lib/tenant";
+import {
   extractPedidosFromImage,
   type ExtractedPedido,
 } from "@/lib/vision-extract";
@@ -32,10 +36,16 @@ type CreateEnvioInput = {
 
 export async function createEnvio(input: CreateEnvioInput) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.clienteId || !input.destinatario.trim() || !input.direccion.trim()) {
     return { error: "Cliente, destinatario y dirección son obligatorios" };
   }
+
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
+  });
+  if (!cliente) return { error: "Cliente no encontrado" };
 
   const coords =
     input.lat != null && input.lng != null
@@ -83,12 +93,15 @@ export type CsvEnvioRow = {
 
 export async function importEnviosCsv(rows: CsvEnvioRow[]) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!rows.length) {
     return { error: "No hay filas para importar" };
   }
 
-  const clientes = await prisma.cliente.findMany();
+  const clientes = await prisma.cliente.findMany({
+    where: clienteWhereLogistica(logisticaId),
+  });
   const clienteMap = new Map(
     clientes.map((c) => [c.nombre.toLowerCase().trim(), c.id]),
   );
@@ -155,8 +168,10 @@ export async function importEnviosCsv(rows: CsvEnvioRow[]) {
 }
 
 export async function getClientesForSelect() {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
   return prisma.cliente.findMany({
+    where: clienteWhereLogistica(logisticaId),
     orderBy: { nombre: "asc" },
     select: { id: true, nombre: true },
   });
@@ -203,13 +218,14 @@ export async function importPedidosFromScreenshot(input: {
   pedidos: ExtractedPedidoRow[];
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.clienteId) {
     return { error: "Seleccioná un cliente" };
   }
 
-  const cliente = await prisma.cliente.findUnique({
-    where: { id: input.clienteId },
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
   });
   if (!cliente) {
     return { error: "Cliente no encontrado" };
@@ -295,8 +311,11 @@ type UpdateEnvioInput = {
 
 export async function updateEnvio(input: UpdateEnvioInput) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const existing = await prisma.envio.findUnique({ where: { id: input.id } });
+  const existing = await prisma.envio.findFirst({
+    where: { id: input.id, ...envioWhereLogistica(logisticaId) },
+  });
   if (!existing) return { error: "Envío no encontrado" };
 
   if (existing.estado === "ENTREGADO") {
@@ -351,8 +370,11 @@ export async function updateEnvio(input: UpdateEnvioInput) {
 
 export async function cancelarEnvio(id: string, motivo?: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const envio = await prisma.envio.findUnique({ where: { id } });
+  const envio = await prisma.envio.findFirst({
+    where: { id, ...envioWhereLogistica(logisticaId) },
+  });
   if (!envio) return { error: "Envío no encontrado" };
 
   if (envio.estado === "ENTREGADO") {
@@ -395,8 +417,11 @@ export async function cancelarEnvio(id: string, motivo?: string) {
 
 export async function reprogramarEnvioFallido(id: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const envio = await prisma.envio.findUnique({ where: { id } });
+  const envio = await prisma.envio.findFirst({
+    where: { id, ...envioWhereLogistica(logisticaId) },
+  });
   if (!envio) return { error: "Envío no encontrado" };
   if (envio.estado !== "FALLIDO") {
     return { error: "Solo envíos fallidos se pueden reprogramar" };

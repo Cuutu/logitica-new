@@ -9,6 +9,8 @@ declare module "next-auth" {
       rol: Rol;
       choferId?: string;
       clienteId?: string;
+      logisticaId?: string;
+      logisticaNombre?: string;
     };
   }
 }

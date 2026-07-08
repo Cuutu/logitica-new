@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
+import { clienteWhereLogistica } from "@/lib/tenant";
 import { PageHeader } from "@/components/admin/page-header";
 import { Badge } from "@/components/ui/badge";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
@@ -44,19 +45,26 @@ function formatDt(d: Date | null) {
 }
 
 export default async function IntegracionesPage({ searchParams }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
+  const clienteScope = clienteWhereLogistica(logisticaId);
   const { error, connected, oauth_code, hint } = await searchParams;
 
   const [integraciones, clientes, logs] = await Promise.all([
     prisma.integracion.findMany({
+      where: { cliente: clienteScope },
       include: {
         cliente: { select: { nombre: true } },
         _count: { select: { envios: true } },
       },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.cliente.findMany({ orderBy: { nombre: "asc" } }),
+    prisma.cliente.findMany({
+      where: clienteScope,
+      orderBy: { nombre: "asc" },
+    }),
     prisma.integracionLog.findMany({
+      where: { integracion: { cliente: clienteScope } },
       orderBy: { createdAt: "desc" },
       take: 20,
       include: {

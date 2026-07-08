@@ -12,6 +12,10 @@ import { EstadoBadge } from "@/components/envios/estado-badge";
 import { getInformesData } from "@/lib/informes/query";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
 import {
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
+import {
   isWhatsAppConfigured,
   whatsAppTestPhone,
   whatsAppTestTemplate,
@@ -39,7 +43,10 @@ function dayRange() {
 }
 
 export default async function AdminDashboardPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
+  const envioScope = envioWhereLogistica(logisticaId);
+  const rutaScope = rutaWhereLogistica(logisticaId);
   const today = dayRange();
   const fechaLabel = new Intl.DateTimeFormat("es-AR", {
     weekday: "long",
@@ -61,18 +68,19 @@ export default async function AdminDashboardPage() {
   ] = await Promise.all([
     prisma.envio.groupBy({
       by: ["estado"],
+      where: envioScope,
       _count: { _all: true },
     }),
     prisma.envio.count({
-      where: { estado: "ENTREGADO", updatedAt: today },
+      where: { estado: "ENTREGADO", updatedAt: today, ...envioScope },
     }),
     prisma.envio.count({
-      where: { estado: "FALLIDO", updatedAt: today },
+      where: { estado: "FALLIDO", updatedAt: today, ...envioScope },
     }),
-    prisma.envio.count({ where: { createdAt: today } }),
-    prisma.ruta.count({ where: { estado: "EN_CURSO" } }),
+    prisma.envio.count({ where: { createdAt: today, ...envioScope } }),
+    prisma.ruta.count({ where: { estado: "EN_CURSO", ...rutaScope } }),
     prisma.ruta.findMany({
-      where: { fecha: today },
+      where: { fecha: today, ...rutaScope },
       include: {
         chofer: { include: { user: { select: { nombre: true } } } },
         envios: { select: { estado: true } },
@@ -80,14 +88,15 @@ export default async function AdminDashboardPage() {
       orderBy: { createdAt: "desc" },
       take: 6,
     }),
-    prisma.envio.count({ where: { estado: "PENDIENTE" } }),
+    prisma.envio.count({ where: { estado: "PENDIENTE", ...envioScope } }),
     prisma.envio.findMany({
+      where: envioScope,
       orderBy: { createdAt: "desc" },
       take: 8,
       include: { cliente: { select: { nombre: true } } },
     }),
-    getRutasAtrasadas(5),
-    getInformesData(7),
+    getRutasAtrasadas(logisticaId, 5),
+    getInformesData(7, logisticaId),
   ]);
 
   const byEstado = Object.fromEntries(

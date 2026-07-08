@@ -3,6 +3,7 @@ import { buildTrackingUrl, buildChoferEscaneoUrl } from "@/lib/etiquetas/app-url
 import { generateBarcodeDataUrl, generateQrDataUrl } from "@/lib/etiquetas/codes";
 import type { LabelEnvio } from "@/lib/etiquetas/types";
 import { ESTADOS_ETIQUETA_IMPRESOS } from "@/lib/constants";
+import { envioWhereLogistica } from "@/lib/tenant";
 import type { Prisma, EstadoEnvio } from "@/generated/prisma/client";
 
 const envioInclude = {
@@ -45,12 +46,15 @@ async function toLabelEnvio(envio: RawEnvio): Promise<LabelEnvio> {
   };
 }
 
-export async function fetchLabelsByIds(ids: string[]): Promise<LabelEnvio[]> {
+export async function fetchLabelsByIds(
+  ids: string[],
+  logisticaId: string,
+): Promise<LabelEnvio[]> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return [];
 
   const envios = await prisma.envio.findMany({
-    where: { id: { in: unique } },
+    where: { id: { in: unique }, ...envioWhereLogistica(logisticaId) },
     include: envioInclude,
   });
 
@@ -62,23 +66,30 @@ export async function fetchLabelsByIds(ids: string[]): Promise<LabelEnvio[]> {
   return Promise.all(ordered.map(toLabelEnvio));
 }
 
-export async function fetchLabelsByRutaId(rutaId: string): Promise<LabelEnvio[]> {
+export async function fetchLabelsByRutaId(
+  rutaId: string,
+  logisticaId: string,
+): Promise<LabelEnvio[]> {
   const envios = await prisma.envio.findMany({
-    where: { rutaId },
+    where: { rutaId, ...envioWhereLogistica(logisticaId) },
     include: envioInclude,
     orderBy: { orden: "asc" },
   });
   return Promise.all(envios.map(toLabelEnvio));
 }
 
-export async function fetchLabelsForEtiquetasPage(filters: {
+export async function fetchLabelsForEtiquetasPage(
+  logisticaId: string,
+  filters: {
   estado?: string;
   clienteId?: string;
   fecha?: string;
   q?: string;
   limit?: number;
 }) {
-  const where: Prisma.EnvioWhereInput = {};
+  const where: Prisma.EnvioWhereInput = {
+    ...envioWhereLogistica(logisticaId),
+  };
 
   if (filters.estado === "all") {
     // sin filtro de estado

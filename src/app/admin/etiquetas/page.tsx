@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/admin/page-header";
 import { EtiquetasFilters } from "@/components/etiquetas/etiquetas-filters";
 import { EtiquetasWorkspace } from "@/components/etiquetas/etiquetas-workspace";
 import { fetchLabelsForEtiquetasPage } from "@/lib/etiquetas/fetch";
+import { clienteWhereLogistica, requireLogisticaScope } from "@/lib/tenant";
 
 type PageProps = {
   searchParams: Promise<{
@@ -17,17 +18,19 @@ type PageProps = {
 
 export default async function AdminEtiquetasPage({ searchParams }: PageProps) {
   await requireAdminPanel();
+  const { logisticaId } = await requireLogisticaScope();
   const params = await searchParams;
   const vistaPorImprimir = !params.estado || params.estado === "pendientes";
 
   const [envios, clientes] = await Promise.all([
-    fetchLabelsForEtiquetasPage({
+    fetchLabelsForEtiquetasPage(logisticaId, {
       estado: params.estado,
       clienteId: params.clienteId,
       fecha: params.fecha,
       q: params.q,
     }),
     prisma.cliente.findMany({
+      where: clienteWhereLogistica(logisticaId),
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true },
     }),

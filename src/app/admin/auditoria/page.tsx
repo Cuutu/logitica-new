@@ -11,9 +11,11 @@ import {
 } from "@/components/ui/table";
 
 export default async function AuditLogPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
 
   const logs = await prisma.auditLog.findMany({
+    where: { user: { logisticaId } },
     include: { user: { select: { nombre: true, email: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,

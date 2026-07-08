@@ -20,9 +20,11 @@ type Body = {
 
 export async function POST(request: Request) {
   const session = await auth();
-  if (!session?.user || !isAdminPanelRole(session.user.rol)) {
+  if (!session?.user || !isAdminPanelRole(session.user.rol) || !session.user.logisticaId) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const logisticaId = session.user.logisticaId;
 
   let body: Body;
   try {
@@ -35,9 +37,9 @@ export async function POST(request: Request) {
 
   let envios;
   if (body.rutaId) {
-    envios = await fetchLabelsByRutaId(body.rutaId);
+    envios = await fetchLabelsByRutaId(body.rutaId, logisticaId);
   } else if (body.ids?.length) {
-    envios = await fetchLabelsByIds(body.ids);
+    envios = await fetchLabelsByIds(body.ids, logisticaId);
   } else {
     return NextResponse.json({ error: "Faltan ids o rutaId" }, { status: 400 });
   }

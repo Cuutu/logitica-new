@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
+import { choferWhereLogistica } from "@/lib/tenant";
 import { NuevoChoferSheet } from "@/components/choferes/nuevo-chofer-sheet";
 import { PageHeader } from "@/components/admin/page-header";
 import { ChoferActivoCell } from "@/components/choferes/chofer-activo-cell";
@@ -15,9 +16,11 @@ import {
 } from "@/components/ui/table";
 
 export default async function AdminChoferesPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
 
   const choferes = await prisma.chofer.findMany({
+    where: choferWhereLogistica(logisticaId),
     include: {
       user: { select: { nombre: true, email: true } },
       _count: { select: { rutas: true } },

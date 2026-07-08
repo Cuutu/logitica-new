@@ -25,5 +25,8 @@ export async function requireAdminWriteAction() {
   if (!session?.user || session.user.rol !== "ADMIN") {
     throw new Error("No autorizado");
   }
+  if (!session.user.logisticaId) {
+    throw new Error("No autorizado");
+  }
   return session;
 }

@@ -11,6 +11,7 @@ type AdminShellProps = {
   children: React.ReactNode;
   userName: string;
   rol: string;
+  logisticaNombre?: string;
   signOutForm: React.ReactNode;
 };
 
@@ -18,6 +19,7 @@ export function AdminShell({
   children,
   userName,
   rol,
+  logisticaNombre,
   signOutForm,
 }: AdminShellProps) {
   return (
@@ -43,6 +45,7 @@ export function AdminShell({
               className="w-full justify-start border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-sidebar-accent"
             />
             <p className="truncate px-1 text-xs text-sidebar-foreground/60">
+              {logisticaNombre ? `${logisticaNombre} · ` : ""}
               {userName}
             </p>
             {signOutForm}
@@ -63,6 +66,11 @@ export function AdminShell({
           <div className="flex items-center gap-2">
             <AdminThemeToggle className="hidden md:inline-flex" />
             <p className="hidden text-sm text-muted-foreground md:block">
+              {logisticaNombre && (
+                <span className="mr-2 font-medium text-foreground">
+                  {logisticaNombre}
+                </span>
+              )}
               {userName}
               {rol === "SUPERVISOR" && (
                 <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">

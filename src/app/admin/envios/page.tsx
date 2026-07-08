@@ -7,8 +7,12 @@ import { EnviosTable } from "@/components/envios/envios-table";
 import { EnviosHeaderActions } from "@/components/envios/envios-header-actions";
 import { PageHeader } from "@/components/admin/page-header";
 import { KpiCards } from "@/components/admin/kpi-cards";
-import type { EstadoEnvio } from "@/generated/prisma/client";
+import type { EstadoEnvio, Prisma } from "@/generated/prisma/client";
 import type { EnviosFilters as Filters } from "@/app/admin/envios/actions";
+import {
+  clienteWhereLogistica,
+  envioWhereLogistica,
+} from "@/lib/tenant";
 
 type PageProps = {
   searchParams: Promise<{
@@ -19,18 +23,8 @@ type PageProps = {
   }>;
 };
 
-function buildWhere(filters: Filters) {
-  const where: {
-    estado?: EstadoEnvio;
-    clienteId?: string;
-    createdAt?: { gte: Date; lt: Date };
-    OR?: Array<{
-      destinatario?: { contains: string; mode: "insensitive" };
-      direccion?: { contains: string; mode: "insensitive" };
-      codigo?: { contains: string; mode: "insensitive" };
-      telefono?: { contains: string; mode: "insensitive" };
-    }>;
-  } = {};
+function buildWhere(filters: Filters, logisticaId: string): Prisma.EnvioWhereInput {
+  const where: Prisma.EnvioWhereInput = { ...envioWhereLogistica(logisticaId) };
 
   if (filters.estado) where.estado = filters.estado;
   if (filters.clienteId) where.clienteId = filters.clienteId;
@@ -54,9 +48,10 @@ function buildWhere(filters: Filters) {
   return where;
 }
 
-async function getEstadoCounts() {
+async function getEstadoCounts(logisticaId: string) {
   const groups = await prisma.envio.groupBy({
     by: ["estado"],
+    where: envioWhereLogistica(logisticaId),
     _count: { _all: true },
   });
 
@@ -76,7 +71,8 @@ async function getEstadoCounts() {
 }
 
 export default async function AdminEnviosPage({ searchParams }: PageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
   const params = await searchParams;
 
   const filters: Filters = {
@@ -88,15 +84,16 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
 
   const [envios, clientes, counts] = await Promise.all([
     prisma.envio.findMany({
-      where: buildWhere(filters),
+      where: buildWhere(filters, logisticaId),
       include: { cliente: { select: { nombre: true } } },
       orderBy: { createdAt: "desc" },
     }),
     prisma.cliente.findMany({
+      where: clienteWhereLogistica(logisticaId),
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true },
     }),
-    getEstadoCounts(),
+    getEstadoCounts(logisticaId),
   ]);
 
   return (

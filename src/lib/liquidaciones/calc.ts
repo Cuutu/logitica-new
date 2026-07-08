@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { choferWhereLogistica, rutaWhereLogistica } from "@/lib/tenant";
 
 export type LiquidacionPreview = {
   choferId: string;
@@ -26,9 +27,10 @@ export async function previewLiquidacion(input: {
   choferId: string;
   periodoDesde: Date;
   periodoHasta: Date;
+  logisticaId: string;
 }): Promise<LiquidacionPreview | { error: string }> {
-  const chofer = await prisma.chofer.findUnique({
-    where: { id: input.choferId },
+  const chofer = await prisma.chofer.findFirst({
+    where: { id: input.choferId, ...choferWhereLogistica(input.logisticaId) },
     include: { user: { select: { nombre: true } }, tarifa: true },
   });
 
@@ -45,6 +47,7 @@ export async function previewLiquidacion(input: {
   const rutas = await prisma.ruta.findMany({
     where: {
       choferId: input.choferId,
+      ...rutaWhereLogistica(input.logisticaId),
       fecha: {
         gte: input.periodoDesde,
         lte: input.periodoHasta,
@@ -88,6 +91,7 @@ export async function createLiquidacion(input: {
   choferId: string;
   periodoDesde: Date;
   periodoHasta: Date;
+  logisticaId: string;
   notas?: string;
 }) {
   const preview = await previewLiquidacion(input);

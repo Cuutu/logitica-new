@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isEnvioAbierto, ESTADOS_ABIERTOS } from "@/lib/rutas/pendientes";
+import { rutaWhereLogistica } from "@/lib/tenant";
 
 export type RutaAtrasada = {
   id: string;
@@ -17,11 +18,16 @@ function startOfToday() {
   return d;
 }
 
-export async function getRutasAtrasadas(limit = 10): Promise<RutaAtrasada[]> {
+export async function getRutasAtrasadas(
+  logisticaId: string,
+  limit = 10,
+): Promise<RutaAtrasada[]> {
   const hoy = startOfToday();
+  const rutaScope = rutaWhereLogistica(logisticaId);
 
   const rutas = await prisma.ruta.findMany({
     where: {
+      ...rutaScope,
       OR: [
         { estado: "EN_CURSO", fecha: { lt: hoy } },
         {
@@ -89,7 +95,7 @@ export async function getRutasAtrasadas(limit = 10): Promise<RutaAtrasada[]> {
   return out;
 }
 
-export async function countRutasAtrasadas() {
-  const rutas = await getRutasAtrasadas(100);
+export async function countRutasAtrasadas(logisticaId: string) {
+  const rutas = await getRutasAtrasadas(logisticaId, 100);
   return rutas.length;
 }

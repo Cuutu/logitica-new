@@ -22,10 +22,14 @@ npm run dev
 
 ### Usuarios demo
 
-| Rol    | Email                 | Password   |
-|--------|-----------------------|------------|
-| Admin  | admin@reparto.local   | admin123   |
-| Chofer | chofer@reparto.local  | chofer123  |
+| Rol         | Email                      | Password   |
+|-------------|----------------------------|------------|
+| Superadmin  | superadmin@reparto.local   | super123   |
+| Admin       | admin@reparto.local        | admin123   |
+| Admin Sur   | admin2@reparto.local       | admin123   |
+| Supervisor  | supervisor@reparto.local   | super123   |
+| Chofer      | chofer@reparto.local       | chofer123  |
+| Cliente     | cliente@reparto.local      | cliente123 |
 
 ## Scripts
 

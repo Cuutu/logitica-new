@@ -2,6 +2,11 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
+import {
+  choferWhereLogistica,
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
 import { CrearRutaForm } from "@/components/rutas/crear-ruta-form";
 import { PageHeader } from "@/components/admin/page-header";
 import { RutasAtrasadasAlert } from "@/components/admin/rutas-atrasadas-alert";
@@ -19,10 +24,12 @@ import {
 } from "@/components/ui/table";
 
 export default async function AdminRutasPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
 
   const [rutas, enviosPendientes, choferes, rutasAtrasadas] = await Promise.all([
     prisma.ruta.findMany({
+      where: rutaWhereLogistica(logisticaId),
       include: {
         chofer: { include: { user: { select: { nombre: true } } } },
         envios: { select: { id: true, estado: true } },
@@ -31,15 +38,15 @@ export default async function AdminRutasPage() {
       take: 20,
     }),
     prisma.envio.findMany({
-      where: { estado: "PENDIENTE", rutaId: null },
+      where: { estado: "PENDIENTE", rutaId: null, ...envioWhereLogistica(logisticaId) },
       include: { cliente: { select: { nombre: true } } },
       orderBy: { createdAt: "asc" },
     }),
     prisma.chofer.findMany({
-      where: { activo: true },
+      where: { activo: true, ...choferWhereLogistica(logisticaId) },
       include: { user: { select: { nombre: true } } },
     }),
-    getRutasAtrasadas(10),
+    getRutasAtrasadas(logisticaId, 10),
   ]);
 
   const atrasadasIds = new Set(rutasAtrasadas.map((r) => r.id));

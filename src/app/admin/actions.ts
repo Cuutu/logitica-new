@@ -6,6 +6,12 @@ import bcrypt from "bcryptjs";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
 import {
+  choferWhereLogistica,
+  clienteWhereLogistica,
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant";
+import {
   generateTempPassword,
   sendPortalInviteEmail,
   sendPortalPasswordResetEmail,
@@ -21,9 +27,25 @@ export async function createRuta(input: {
   envioIds: string[];
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.choferId || !input.fecha || input.envioIds.length === 0) {
     return { error: "Chofer, fecha y al menos un envío son obligatorios" };
+  }
+
+  const chofer = await prisma.chofer.findFirst({
+    where: { id: input.choferId, ...choferWhereLogistica(logisticaId) },
+  });
+  if (!chofer) return { error: "Chofer no encontrado" };
+
+  const enviosOk = await prisma.envio.count({
+    where: {
+      id: { in: input.envioIds },
+      ...envioWhereLogistica(logisticaId),
+    },
+  });
+  if (enviosOk !== input.envioIds.length) {
+    return { error: "Uno o más envíos no pertenecen a tu logística" };
   }
 
   const fecha = new Date(`${input.fecha}T12:00:00`);
@@ -72,13 +94,14 @@ export async function updateRuta(input: {
   envioIds: string[];
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.choferId || !input.fecha || input.envioIds.length === 0) {
     return { error: "Chofer, fecha y al menos un envío son obligatorios" };
   }
 
-  const ruta = await prisma.ruta.findUnique({
-    where: { id: input.rutaId },
+  const ruta = await prisma.ruta.findFirst({
+    where: { id: input.rutaId, ...rutaWhereLogistica(logisticaId) },
     include: { envios: true },
   });
 
@@ -113,7 +136,10 @@ export async function updateRuta(input: {
 
   if (newIds.length > 0) {
     const nuevos = await prisma.envio.findMany({
-      where: { id: { in: newIds } },
+      where: {
+        id: { in: newIds },
+        ...envioWhereLogistica(logisticaId),
+      },
       select: { id: true, estado: true, rutaId: true },
     });
 
@@ -187,6 +213,12 @@ export async function updateRuta(input: {
 
 export async function finalizarRuta(rutaId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const ruta = await prisma.ruta.findFirst({
+    where: { id: rutaId, ...rutaWhereLogistica(logisticaId) },
+  });
+  if (!ruta) return { error: "Ruta no encontrada" };
 
   await prisma.ruta.update({
     where: { id: rutaId },
@@ -207,9 +239,16 @@ export async function finalizarRuta(rutaId: string) {
 
 export async function resolverRutaAtrasadaAction(rutaId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const owned = await prisma.ruta.findFirst({
+    where: { id: rutaId, ...rutaWhereLogistica(logisticaId) },
+    select: { id: true },
+  });
+  if (!owned) return { error: "Ruta no encontrada" };
 
   const { resolverRutaAtrasada } = await import("@/lib/rutas/resolver-atrasada");
-  const result = await resolverRutaAtrasada(rutaId);
+  const result = await resolverRutaAtrasada(rutaId, logisticaId);
 
   if ("error" in result && result.error) {
     return { error: result.error };
@@ -253,9 +292,10 @@ export async function resolverRutaAtrasadaAction(rutaId: string) {
 
 export async function duplicarRuta(rutaId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const ruta = await prisma.ruta.findUnique({
-    where: { id: rutaId },
+  const ruta = await prisma.ruta.findFirst({
+    where: { id: rutaId, ...rutaWhereLogistica(logisticaId) },
     include: {
       envios: { orderBy: { orden: "asc" } },
     },
@@ -264,7 +304,11 @@ export async function duplicarRuta(rutaId: string) {
   if (!ruta) return { error: "Ruta no encontrada" };
 
   const pendientes = await prisma.envio.findMany({
-    where: { estado: "PENDIENTE", rutaId: null },
+    where: {
+      estado: "PENDIENTE",
+      rutaId: null,
+      ...envioWhereLogistica(logisticaId),
+    },
     orderBy: { createdAt: "asc" },
   });
 
@@ -317,11 +361,13 @@ export async function createCliente(input: {
   tarifaPorEnvio?: number | null;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.nombre.trim()) return { error: "Nombre obligatorio" };
 
   const cliente = await prisma.cliente.create({
     data: {
+      logisticaId,
       nombre: input.nombre.trim(),
       telefono: input.telefono?.trim() || null,
       email: input.email?.trim() || null,
@@ -354,6 +400,12 @@ export async function updateCliente(
   },
 ) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const existing = await prisma.cliente.findFirst({
+    where: { id, ...clienteWhereLogistica(logisticaId) },
+  });
+  if (!existing) return { error: "Cliente no encontrado" };
 
   await prisma.cliente.update({
     where: { id },
@@ -387,6 +439,7 @@ export async function createChofer(input: {
   telefono: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.nombre.trim() || !input.email.trim() || !input.password || !input.telefono.trim()) {
     return { error: "Todos los campos son obligatorios" };
@@ -403,8 +456,13 @@ export async function createChofer(input: {
       password: hash,
       nombre: input.nombre.trim(),
       rol: "CHOFER",
+      logisticaId,
       chofer: {
-        create: { telefono: input.telefono.trim(), activo: true },
+        create: {
+          logisticaId,
+          telefono: input.telefono.trim(),
+          activo: true,
+        },
       },
     },
   });
@@ -423,6 +481,12 @@ export async function createChofer(input: {
 
 export async function toggleChoferActivo(choferId: string, activo: boolean) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const chofer = await prisma.chofer.findFirst({
+    where: { id: choferId, ...choferWhereLogistica(logisticaId) },
+  });
+  if (!chofer) return { error: "Chofer no encontrado" };
 
   await prisma.chofer.update({
     where: { id: choferId },
@@ -447,13 +511,14 @@ export async function createUsuarioPortal(input: {
   nombre?: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!input.clienteId || !input.email.trim() || !input.password) {
     return { error: "Cliente, email y contraseña son obligatorios" };
   }
 
-  const cliente = await prisma.cliente.findUnique({
-    where: { id: input.clienteId },
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
   });
 
   if (!cliente) return { error: "Cliente no encontrado" };
@@ -470,6 +535,7 @@ export async function createUsuarioPortal(input: {
       nombre: input.nombre?.trim() || cliente.nombre,
       rol: "CLIENTE",
       clienteId: input.clienteId,
+      logisticaId,
     },
   });
 
@@ -531,9 +597,15 @@ export async function toggleUsuarioPortalActivo(input: {
   activo: boolean;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const user = await prisma.user.findFirst({
-    where: { id: input.userId, clienteId: input.clienteId, rol: "CLIENTE" },
+    where: {
+      id: input.userId,
+      clienteId: input.clienteId,
+      rol: "CLIENTE",
+      logisticaId,
+    },
   });
   if (!user) return { error: "Usuario no encontrado" };
 
@@ -559,9 +631,15 @@ export async function deleteUsuarioPortal(input: {
   clienteId: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const user = await prisma.user.findFirst({
-    where: { id: input.userId, clienteId: input.clienteId, rol: "CLIENTE" },
+    where: {
+      id: input.userId,
+      clienteId: input.clienteId,
+      rol: "CLIENTE",
+      logisticaId,
+    },
   });
   if (!user) return { error: "Usuario no encontrado" };
 
@@ -585,9 +663,15 @@ export async function resetUsuarioPortalPassword(input: {
   sendEmail?: boolean;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const user = await prisma.user.findFirst({
-    where: { id: input.userId, clienteId: input.clienteId, rol: "CLIENTE" },
+    where: {
+      id: input.userId,
+      clienteId: input.clienteId,
+      rol: "CLIENTE",
+      logisticaId,
+    },
   });
   if (!user) return { error: "Usuario no encontrado" };
 

@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
+import {
+  clienteWhereLogistica,
+  envioWhereLogistica,
+} from "@/lib/tenant";
 import { encryptSecret, signPayload, decryptSecret } from "@/lib/integraciones/crypto";
 import { logIntegracion } from "@/lib/integraciones/log";
 import {
@@ -36,13 +40,16 @@ export async function getTiendanubeConnectUrl(
   clienteId: string,
   storeSlug?: string,
 ) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!isTiendanubeConfigured()) {
     return { error: "Configurá TIENDANUBE_APP_ID y TIENDANUBE_APP_SECRET en el servidor" };
   }
 
-  const cliente = await prisma.cliente.findUnique({ where: { id: clienteId } });
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: clienteId, ...clienteWhereLogistica(logisticaId) },
+  });
   if (!cliente) return { error: "Cliente no encontrado" };
 
   const state = signPayload({
@@ -55,7 +62,8 @@ export async function getTiendanubeConnectUrl(
 }
 
 export async function getMercadolibreConnectUrl(clienteId: string) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   if (!isMercadolibreConfigured()) {
     return {
@@ -64,7 +72,9 @@ export async function getMercadolibreConnectUrl(clienteId: string) {
     };
   }
 
-  const cliente = await prisma.cliente.findUnique({ where: { id: clienteId } });
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: clienteId, ...clienteWhereLogistica(logisticaId) },
+  });
   if (!cliente) return { error: "Cliente no encontrado" };
 
   const state = signPayload({
@@ -81,11 +91,17 @@ export async function connectMercadolibreWithOAuthCode(input: {
   code: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const code = input.code.trim();
   if (!input.clienteId || !code) {
     return { error: "Cliente y code OAuth requeridos" };
   }
+
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
+  });
+  if (!cliente) return { error: "Cliente no encontrado" };
 
   if (!isMercadolibreConfigured()) {
     return { error: "Faltan MERCADOLIBRE_APP_ID / SECRET en Vercel" };
@@ -127,11 +143,17 @@ export async function connectTiendanubeWithOAuthCode(input: {
   code: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const code = input.code.trim();
   if (!input.clienteId || !code) {
     return { error: "Cliente y code OAuth requeridos" };
   }
+
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
+  });
+  if (!cliente) return { error: "Cliente no encontrado" };
 
   if (!isTiendanubeConfigured()) {
     return { error: "Faltan TIENDANUBE_APP_ID / SECRET en Vercel" };
@@ -174,12 +196,18 @@ export async function connectTiendanubeManual(input: {
   accessToken: string;
 }) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
   const storeId = input.storeId.trim();
   const token = input.accessToken.trim();
   if (!input.clienteId || !storeId || !token) {
     return { error: "Completá cliente, store ID y access token" };
   }
+
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
+  });
+  if (!cliente) return { error: "Cliente no encontrado" };
 
   if (/^[a-f0-9]{32,64}$/i.test(token)) {
     return {
@@ -215,12 +243,27 @@ export async function connectTiendanubeManual(input: {
 }
 
 export async function diagnoseTiendanube(integracionId: string) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const owned = await prisma.integracion.findFirst({
+    where: { id: integracionId, cliente: clienteWhereLogistica(logisticaId) },
+    select: { id: true },
+  });
+  if (!owned) return { error: "Integración no encontrada" };
+
   return diagnoseTiendanubeIntegracion(integracionId);
 }
 
 export async function syncTiendanubeEntregaManual(envioId: string) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const envio = await prisma.envio.findFirst({
+    where: { id: envioId, ...envioWhereLogistica(logisticaId) },
+    select: { id: true },
+  });
+  if (!envio) return { error: "Envío no encontrado" };
 
   const result = await syncTiendanubeEntrega(envioId);
   if (!result.ok && result.skipped) {
@@ -237,9 +280,10 @@ export async function syncTiendanubeEntregaManual(envioId: string) {
 
 export async function syncIntegracion(integracionId: string) {
   const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const integracion = await prisma.integracion.findUnique({
-    where: { id: integracionId },
+  const integracion = await prisma.integracion.findFirst({
+    where: { id: integracionId, cliente: clienteWhereLogistica(logisticaId) },
   });
   if (!integracion?.activa) return { error: "Integración no encontrada" };
 
@@ -270,7 +314,14 @@ export async function syncIntegracion(integracionId: string) {
 }
 
 export async function toggleIntegracion(integracionId: string, activa: boolean) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const integracion = await prisma.integracion.findFirst({
+    where: { id: integracionId, cliente: clienteWhereLogistica(logisticaId) },
+    select: { id: true },
+  });
+  if (!integracion) return { error: "Integración no encontrada" };
 
   await prisma.integracion.update({
     where: { id: integracionId },
@@ -282,10 +333,11 @@ export async function toggleIntegracion(integracionId: string, activa: boolean) 
 }
 
 export async function reregisterWebhooks(integracionId: string) {
-  await requireAdminWriteAction();
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
 
-  const integracion = await prisma.integracion.findUnique({
-    where: { id: integracionId },
+  const integracion = await prisma.integracion.findFirst({
+    where: { id: integracionId, cliente: clienteWhereLogistica(logisticaId) },
   });
   if (!integracion) return { error: "No encontrada" };
 
