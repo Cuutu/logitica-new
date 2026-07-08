@@ -3,6 +3,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/tenant";
 import { toggleLogisticaActiva, updateLogistica } from "@/app/superadmin/actions";
+import { LogisticaAdminUsersPanel } from "@/components/superadmin/logistica-admin-users-panel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -133,7 +134,11 @@ export default async function LogisticaDetailPage({
         <CardHeader>
           <CardTitle>Estado</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Al desactivar, todos los usuarios de esta logística quedan bloqueados
+            hasta reactivarla.
+          </p>
           <form
             action={async () => {
               "use server";
@@ -154,16 +159,11 @@ export default async function LogisticaDetailPage({
         <CardHeader>
           <CardTitle>Usuarios admin</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {logistica.users.map((u) => (
-            <div key={u.id} className="rounded border p-3 text-sm">
-              <p className="font-medium">{u.nombre}</p>
-              <p className="text-muted-foreground">
-                {u.email} · {u.rol}
-                {!u.activo && " · inactivo"}
-              </p>
-            </div>
-          ))}
+        <CardContent>
+          <LogisticaAdminUsersPanel
+            logisticaId={id}
+            users={logistica.users}
+          />
         </CardContent>
       </Card>
     </div>

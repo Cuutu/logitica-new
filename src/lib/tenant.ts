@@ -2,43 +2,34 @@ import type { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { isAdminPanelRole } from "@/lib/admin-access";
+import {
+  choferWhereLogistica,
+  clienteWhereLogistica,
+  envioWhereLogistica,
+  rutaWhereLogistica,
+} from "@/lib/tenant-where";
 
 export type LogisticaScope = {
   logisticaId: string;
   logisticaNombre?: string;
 };
 
-export function envioWhereLogistica(
-  logisticaId: string,
-): Prisma.EnvioWhereInput {
-  return { cliente: { logisticaId } };
-}
-
-export function clienteWhereLogistica(
-  logisticaId: string,
-): Prisma.ClienteWhereInput {
-  return { logisticaId };
-}
-
-export function choferWhereLogistica(
-  logisticaId: string,
-): Prisma.ChoferWhereInput {
-  return { logisticaId };
-}
-
-export function rutaWhereLogistica(
-  logisticaId: string,
-): Prisma.RutaWhereInput {
-  return { chofer: { logisticaId } };
-}
+export {
+  envioWhereLogistica,
+  clienteWhereLogistica,
+  choferWhereLogistica,
+  rutaWhereLogistica,
+};
 
 export async function requireLogisticaScope(): Promise<LogisticaScope> {
   const session = await auth();
   if (!session?.user) redirect("/login");
 
   const { logisticaId, logisticaNombre } = session.user;
-  if (!logisticaId) {
-    redirect("/api/auth/signout?callbackUrl=/login?relogin=1");
+  if (!logisticaId || session.user.logisticaActiva === false) {
+    redirect(
+      "/api/auth/signout?callbackUrl=/login?relogin=1%26reason=logistica_inactiva",
+    );
   }
 
   return { logisticaId, logisticaNombre };
@@ -46,7 +37,7 @@ export async function requireLogisticaScope(): Promise<LogisticaScope> {
 
 export async function requireLogisticaScopeAction(): Promise<LogisticaScope> {
   const session = await auth();
-  if (!session?.user?.logisticaId) {
+  if (!session?.user?.logisticaId || session.user.logisticaActiva === false) {
     throw new Error("No autorizado");
   }
   return {
@@ -59,8 +50,10 @@ export async function requireAdminWithLogistica() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
-  if (!session.user.logisticaId) {
-    redirect("/login");
+  if (!session.user.logisticaId || session.user.logisticaActiva === false) {
+    redirect(
+      "/api/auth/signout?callbackUrl=/login?relogin=1%26reason=logistica_inactiva",
+    );
   }
   return session;
 }

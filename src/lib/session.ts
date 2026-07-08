@@ -6,8 +6,10 @@ export async function requireAdmin() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
-  if (!session.user.logisticaId) {
-    redirect("/api/auth/signout?callbackUrl=/login?relogin=1");
+  if (!session.user.logisticaId || session.user.logisticaActiva === false) {
+    redirect(
+      "/api/auth/signout?callbackUrl=/login?relogin=1%26reason=logistica_inactiva",
+    );
   }
   return session;
 }

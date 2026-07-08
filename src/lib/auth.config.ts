@@ -8,11 +8,12 @@ import {
 function redirectForRol(
   rol: string,
   logisticaId: string | null | undefined,
+  logisticaActiva: boolean | null | undefined,
   exclude?: string,
 ) {
-  const home = homeForRol(rol, logisticaId);
+  const home = homeForRol(rol, logisticaId, logisticaActiva);
   if (home === exclude) {
-    return homeForRol(rol, logisticaId);
+    return homeForRol(rol, logisticaId, logisticaActiva);
   }
   return home;
 }
@@ -29,6 +30,8 @@ export const authConfig = {
       const isLoggedIn = !!auth?.user;
       const rol = auth?.user?.rol;
       const logisticaId = auth?.user?.logisticaId;
+      const logisticaActiva = auth?.user?.logisticaActiva;
+      const userActivo = auth?.user?.userActivo;
 
       const isPublic =
         pathname === "/login" ||
@@ -43,17 +46,26 @@ export const authConfig = {
         pathname.startsWith("/icons/") ||
         pathname === "/sw.js";
 
-      if (isLoggedIn && rol && !hasValidTenantSession(rol, logisticaId)) {
+      if (
+        isLoggedIn &&
+        rol &&
+        !hasValidTenantSession(rol, logisticaId, logisticaActiva, userActivo)
+      ) {
         if (pathname === "/login" || pathname.startsWith("/api/auth")) {
           return true;
         }
-        return Response.redirect(signOutToLoginUrl(request.nextUrl));
+        const reason =
+          logisticaActiva === false ? "logistica_inactiva" : "session_invalid";
+        return Response.redirect(signOutToLoginUrl(request.nextUrl, reason));
       }
 
       if (isPublic) {
         if (pathname === "/login" && isLoggedIn && rol) {
           return Response.redirect(
-            new URL(homeForRol(rol, logisticaId), request.nextUrl),
+            new URL(
+              homeForRol(rol, logisticaId, logisticaActiva),
+              request.nextUrl,
+            ),
           );
         }
         return true;
@@ -63,13 +75,16 @@ export const authConfig = {
 
       if (pathname === "/") {
         return Response.redirect(
-          new URL(homeForRol(rol!, logisticaId), request.nextUrl),
+          new URL(homeForRol(rol!, logisticaId, logisticaActiva), request.nextUrl),
         );
       }
 
       if (pathname.startsWith("/superadmin") && rol !== "SUPERADMIN") {
         return Response.redirect(
-          new URL(redirectForRol(rol!, logisticaId, "/superadmin"), request.nextUrl),
+          new URL(
+            redirectForRol(rol!, logisticaId, logisticaActiva, "/superadmin"),
+            request.nextUrl,
+          ),
         );
       }
 
@@ -79,19 +94,28 @@ export const authConfig = {
         rol !== "SUPERVISOR"
       ) {
         return Response.redirect(
-          new URL(redirectForRol(rol!, logisticaId, "/admin"), request.nextUrl),
+          new URL(
+            redirectForRol(rol!, logisticaId, logisticaActiva, "/admin"),
+            request.nextUrl,
+          ),
         );
       }
 
       if (pathname.startsWith("/chofer") && rol !== "CHOFER") {
         return Response.redirect(
-          new URL(redirectForRol(rol!, logisticaId, "/chofer"), request.nextUrl),
+          new URL(
+            redirectForRol(rol!, logisticaId, logisticaActiva, "/chofer"),
+            request.nextUrl,
+          ),
         );
       }
 
       if (pathname.startsWith("/cliente") && rol !== "CLIENTE") {
         return Response.redirect(
-          new URL(redirectForRol(rol!, logisticaId, "/cliente"), request.nextUrl),
+          new URL(
+            redirectForRol(rol!, logisticaId, logisticaActiva, "/cliente"),
+            request.nextUrl,
+          ),
         );
       }
 
@@ -106,6 +130,8 @@ export const authConfig = {
         token.clienteId = user.clienteId;
         token.logisticaId = user.logisticaId;
         token.logisticaNombre = user.logisticaNombre;
+        token.logisticaActiva = user.logisticaActiva;
+        token.userActivo = user.userActivo;
       }
       return token;
     },
@@ -126,6 +152,8 @@ export const authConfig = {
           clienteId: token.clienteId as string | undefined,
           logisticaId: token.logisticaId as string | undefined,
           logisticaNombre: token.logisticaNombre as string | undefined,
+          logisticaActiva: token.logisticaActiva as boolean | undefined,
+          userActivo: token.userActivo as boolean | undefined,
         },
       };
     },

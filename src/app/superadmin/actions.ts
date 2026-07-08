@@ -63,13 +63,76 @@ export async function createLogistica(input: {
 export async function toggleLogisticaActiva(id: string, activa: boolean) {
   await requireSuperAdminAction();
 
-  await prisma.logistica.update({
-    where: { id },
-    data: { activa },
-  });
+  await prisma.$transaction([
+    prisma.logistica.update({
+      where: { id },
+      data: { activa },
+    }),
+    prisma.user.updateMany({
+      where: { logisticaId: id, rol: { not: "SUPERADMIN" } },
+      data: { activo: activa },
+    }),
+  ]);
 
   revalidatePath("/superadmin/logisticas");
   revalidatePath(`/superadmin/logisticas/${id}`);
+  return { success: true };
+}
+
+export async function resetLogisticaAdminPassword(input: {
+  logisticaId: string;
+  userId: string;
+  newPassword?: string;
+}) {
+  await requireSuperAdminAction();
+
+  const user = await prisma.user.findFirst({
+    where: {
+      id: input.userId,
+      logisticaId: input.logisticaId,
+      rol: { in: ["ADMIN", "SUPERVISOR"] },
+    },
+  });
+
+  if (!user) return { error: "Usuario admin no encontrado" };
+
+  const password =
+    input.newPassword?.trim() ||
+    `Tmp-${Math.random().toString(36).slice(2, 8)}!1`;
+  const hash = await bcrypt.hash(password, 10);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { password: hash, activo: true },
+  });
+
+  revalidatePath(`/superadmin/logisticas/${input.logisticaId}`);
+  return { success: true as const, password, email: user.email };
+}
+
+export async function toggleLogisticaAdminActivo(input: {
+  logisticaId: string;
+  userId: string;
+  activo: boolean;
+}) {
+  await requireSuperAdminAction();
+
+  const user = await prisma.user.findFirst({
+    where: {
+      id: input.userId,
+      logisticaId: input.logisticaId,
+      rol: { in: ["ADMIN", "SUPERVISOR"] },
+    },
+  });
+
+  if (!user) return { error: "Usuario admin no encontrado" };
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { activo: input.activo },
+  });
+
+  revalidatePath(`/superadmin/logisticas/${input.logisticaId}`);
   return { success: true };
 }
 

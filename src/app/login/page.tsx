@@ -20,6 +20,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl") ?? "/";
   const relogin = searchParams.get("relogin") === "1";
+  const reason = searchParams.get("reason");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -81,7 +82,9 @@ function LoginForm() {
           </div>
           {relogin && (
             <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-              Sesión vieja detectada. Volvé a ingresar.
+              {reason === "logistica_inactiva"
+                ? "Tu logística está desactivada. Contactá al administrador de la plataforma."
+                : "Sesión vieja o inválida. Volvé a ingresar."}
             </p>
           )}
           {error && (

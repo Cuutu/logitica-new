@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { authConfig } from "@/lib/auth.config";
+import { isLogisticaOperativa } from "@/lib/logistica-access";
 import type { Rol } from "@/generated/prisma/client";
 
 declare module "next-auth" {
@@ -13,6 +14,8 @@ declare module "next-auth" {
     clienteId?: string;
     logisticaId?: string;
     logisticaNombre?: string;
+    logisticaActiva?: boolean;
+    userActivo?: boolean;
   }
 
   interface Session {
@@ -25,6 +28,8 @@ declare module "next-auth" {
       clienteId?: string;
       logisticaId?: string;
       logisticaNombre?: string;
+      logisticaActiva?: boolean;
+      userActivo?: boolean;
     };
   }
 }
@@ -38,7 +43,25 @@ declare module "@auth/core/jwt" {
     clienteId?: string;
     logisticaId?: string;
     logisticaNombre?: string;
+    logisticaActiva?: boolean;
+    userActivo?: boolean;
   }
+}
+
+function resolveLogisticaFromUser(user: {
+  logisticaId: string | null;
+  logistica: { id: string; nombre: string; activa: boolean } | null;
+  cliente: {
+    logisticaId: string;
+    logistica: { id: string; nombre: string; activa: boolean };
+  } | null;
+}) {
+  const logistica = user.logistica ?? user.cliente?.logistica ?? null;
+  return {
+    logisticaId: user.logisticaId ?? user.cliente?.logisticaId ?? undefined,
+    logisticaNombre: logistica?.nombre,
+    logisticaActiva: logistica ? logistica.activa : undefined,
+  };
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -54,10 +77,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.clienteId = user.clienteId;
         token.logisticaId = user.logisticaId;
         token.logisticaNombre = user.logisticaNombre;
+        token.logisticaActiva = user.logisticaActiva;
+        token.userActivo = user.userActivo;
         return token;
       }
 
-      if (token.id && token.rol !== "SUPERADMIN" && !token.logisticaId) {
+      if (token.id) {
         const dbUser = await prisma.user.findUnique({
           where: { id: token.id as string },
           include: {
@@ -66,14 +91,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             cliente: { include: { logistica: true } },
           },
         });
-        if (dbUser) {
-          token.rol = dbUser.rol;
-          token.logisticaId =
-            dbUser.logisticaId ?? dbUser.cliente?.logisticaId ?? undefined;
-          token.logisticaNombre =
-            dbUser.logistica?.nombre ?? dbUser.cliente?.logistica?.nombre;
-          token.choferId = dbUser.chofer?.id;
-          token.clienteId = dbUser.clienteId ?? undefined;
+
+        if (!dbUser || !dbUser.activo) {
+          token.userActivo = false;
+          return token;
+        }
+
+        token.userActivo = true;
+        token.rol = dbUser.rol;
+        token.choferId = dbUser.chofer?.id;
+        token.clienteId = dbUser.clienteId ?? undefined;
+
+        if (dbUser.rol !== "SUPERADMIN") {
+          const ctx = resolveLogisticaFromUser(dbUser);
+          token.logisticaId = ctx.logisticaId;
+          token.logisticaNombre = ctx.logisticaNombre;
+          token.logisticaActiva = ctx.logisticaActiva;
         }
       }
 
@@ -118,14 +151,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
-        const logisticaId =
-          user.logisticaId ??
-          user.cliente?.logisticaId ??
-          undefined;
-        const logisticaNombre =
-          user.logistica?.nombre ?? user.cliente?.logistica?.nombre;
+        const ctx = resolveLogisticaFromUser(user);
 
-        if (user.rol === "CLIENTE" && !logisticaId) return null;
+        if (user.rol === "CLIENTE" && !ctx.logisticaId) return null;
+
+        if (
+          user.rol !== "SUPERADMIN" &&
+          !isLogisticaOperativa(ctx.logisticaActiva)
+        ) {
+          return null;
+        }
 
         return {
           id: user.id,
@@ -134,8 +169,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           rol: user.rol,
           choferId: user.chofer?.id,
           clienteId: user.clienteId ?? undefined,
-          logisticaId,
-          logisticaNombre,
+          logisticaId: ctx.logisticaId,
+          logisticaNombre: ctx.logisticaNombre,
+          logisticaActiva: ctx.logisticaActiva,
+          userActivo: true,
         };
       },
     }),
