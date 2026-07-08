@@ -38,7 +38,7 @@ export async function requireLogisticaScope(): Promise<LogisticaScope> {
 
   const { logisticaId, logisticaNombre } = session.user;
   if (!logisticaId) {
-    redirect("/login");
+    redirect("/api/auth/signout?callbackUrl=/login?relogin=1");
   }
 
   return { logisticaId, logisticaNombre };

@@ -1,19 +1,18 @@
 import type { NextAuthConfig } from "next-auth";
+import {
+  hasValidTenantSession,
+  homeForRol,
+  signOutToLoginUrl,
+} from "@/lib/auth-routes";
 
-function homeForRol(rol: string) {
-  if (rol === "SUPERADMIN") return "/superadmin";
-  if (rol === "ADMIN" || rol === "SUPERVISOR") return "/admin";
-  if (rol === "CLIENTE") return "/cliente";
-  return "/chofer";
-}
-
-function redirectForRol(rol: string, exclude?: string) {
-  const home = homeForRol(rol);
+function redirectForRol(
+  rol: string,
+  logisticaId: string | null | undefined,
+  exclude?: string,
+) {
+  const home = homeForRol(rol, logisticaId);
   if (home === exclude) {
-    if (rol === "SUPERADMIN") return "/superadmin";
-    if (rol === "ADMIN" || rol === "SUPERVISOR") return "/admin";
-    if (rol === "CLIENTE") return "/cliente";
-    return "/chofer";
+    return homeForRol(rol, logisticaId);
   }
   return home;
 }
@@ -29,6 +28,7 @@ export const authConfig = {
       const { pathname } = request.nextUrl;
       const isLoggedIn = !!auth?.user;
       const rol = auth?.user?.rol;
+      const logisticaId = auth?.user?.logisticaId;
 
       const isPublic =
         pathname === "/login" ||
@@ -43,10 +43,17 @@ export const authConfig = {
         pathname.startsWith("/icons/") ||
         pathname === "/sw.js";
 
+      if (isLoggedIn && rol && !hasValidTenantSession(rol, logisticaId)) {
+        if (pathname === "/login" || pathname.startsWith("/api/auth")) {
+          return true;
+        }
+        return Response.redirect(signOutToLoginUrl(request.nextUrl));
+      }
+
       if (isPublic) {
-        if (pathname === "/login" && isLoggedIn) {
+        if (pathname === "/login" && isLoggedIn && rol) {
           return Response.redirect(
-            new URL(homeForRol(rol!), request.nextUrl),
+            new URL(homeForRol(rol, logisticaId), request.nextUrl),
           );
         }
         return true;
@@ -55,12 +62,14 @@ export const authConfig = {
       if (!isLoggedIn) return false;
 
       if (pathname === "/") {
-        return Response.redirect(new URL(homeForRol(rol!), request.nextUrl));
+        return Response.redirect(
+          new URL(homeForRol(rol!, logisticaId), request.nextUrl),
+        );
       }
 
       if (pathname.startsWith("/superadmin") && rol !== "SUPERADMIN") {
         return Response.redirect(
-          new URL(redirectForRol(rol!, "/superadmin"), request.nextUrl),
+          new URL(redirectForRol(rol!, logisticaId, "/superadmin"), request.nextUrl),
         );
       }
 
@@ -70,19 +79,19 @@ export const authConfig = {
         rol !== "SUPERVISOR"
       ) {
         return Response.redirect(
-          new URL(redirectForRol(rol!, "/admin"), request.nextUrl),
+          new URL(redirectForRol(rol!, logisticaId, "/admin"), request.nextUrl),
         );
       }
 
       if (pathname.startsWith("/chofer") && rol !== "CHOFER") {
         return Response.redirect(
-          new URL(redirectForRol(rol!, "/chofer"), request.nextUrl),
+          new URL(redirectForRol(rol!, logisticaId, "/chofer"), request.nextUrl),
         );
       }
 
       if (pathname.startsWith("/cliente") && rol !== "CLIENTE") {
         return Response.redirect(
-          new URL(redirectForRol(rol!, "/cliente"), request.nextUrl),
+          new URL(redirectForRol(rol!, logisticaId, "/cliente"), request.nextUrl),
         );
       }
 

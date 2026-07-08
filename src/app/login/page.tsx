@@ -19,6 +19,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl") ?? "/";
+  const relogin = searchParams.get("relogin") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -78,6 +79,11 @@ function LoginForm() {
               className="h-11"
             />
           </div>
+          {relogin && (
+            <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+              Sesión vieja detectada. Volvé a ingresar.
+            </p>
+          )}
           {error && (
             <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
               {error}

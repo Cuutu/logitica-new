@@ -6,7 +6,9 @@ export async function requireAdmin() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
-  if (!session.user.logisticaId) redirect("/login");
+  if (!session.user.logisticaId) {
+    redirect("/api/auth/signout?callbackUrl=/login?relogin=1");
+  }
   return session;
 }
 
