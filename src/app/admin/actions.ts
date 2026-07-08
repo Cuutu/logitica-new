@@ -1,0 +1,702 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import bcrypt from "bcryptjs";
+import { requireAdminWriteAction } from "@/lib/admin-access";
+import { logAudit } from "@/lib/audit";
+import {
+  generateTempPassword,
+  sendPortalInviteEmail,
+  sendPortalPasswordResetEmail,
+} from "@/lib/email";
+import {
+  notifyChoferNuevaRuta,
+  notifyChoferParadasAgregadas,
+} from "@/lib/push/notify-chofer";
+
+export async function createRuta(input: {
+  choferId: string;
+  fecha: string;
+  envioIds: string[];
+}) {
+  const session = await requireAdminWriteAction();
+
+  if (!input.choferId || !input.fecha || input.envioIds.length === 0) {
+    return { error: "Chofer, fecha y al menos un envío son obligatorios" };
+  }
+
+  const fecha = new Date(`${input.fecha}T12:00:00`);
+
+  const ruta = await prisma.ruta.create({
+    data: {
+      choferId: input.choferId,
+      fecha,
+    },
+  });
+
+  await Promise.all(
+    input.envioIds.map((envioId, index) =>
+      prisma.envio.update({
+        where: { id: envioId },
+        data: {
+          rutaId: ruta.id,
+          orden: index + 1,
+          estado: "ASIGNADO",
+        },
+      }),
+    ),
+  );
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "Ruta",
+    entidadId: ruta.id,
+    detalle: `${input.envioIds.length} paradas`,
+  });
+
+  revalidatePath("/admin/rutas");
+  revalidatePath("/admin/envios");
+  revalidatePath("/admin");
+  notifyChoferNuevaRuta(input.choferId, input.envioIds.length);
+  return { success: true, rutaId: ruta.id };
+}
+
+const ESTADOS_BLOQUEADOS = ["EN_CAMINO", "ENTREGADO", "FALLIDO"] as const;
+
+export async function updateRuta(input: {
+  rutaId: string;
+  choferId: string;
+  fecha: string;
+  envioIds: string[];
+}) {
+  const session = await requireAdminWriteAction();
+
+  if (!input.choferId || !input.fecha || input.envioIds.length === 0) {
+    return { error: "Chofer, fecha y al menos un envío son obligatorios" };
+  }
+
+  const ruta = await prisma.ruta.findUnique({
+    where: { id: input.rutaId },
+    include: { envios: true },
+  });
+
+  if (!ruta) return { error: "Ruta no encontrada" };
+  if (ruta.estado !== "EN_CURSO") {
+    return { error: "Solo se pueden editar rutas en curso" };
+  }
+
+  const lockedIds = ruta.envios
+    .filter((e) =>
+      ESTADOS_BLOQUEADOS.includes(
+        e.estado as (typeof ESTADOS_BLOQUEADOS)[number],
+      ),
+    )
+    .map((e) => e.id);
+
+  for (const id of lockedIds) {
+    if (!input.envioIds.includes(id)) {
+      return {
+        error: "No podés quitar paradas ya iniciadas o finalizadas",
+      };
+    }
+  }
+
+  const removedIds = ruta.envios
+    .filter((e) => !input.envioIds.includes(e.id))
+    .map((e) => e.id);
+
+  const newIds = input.envioIds.filter(
+    (id) => !ruta.envios.some((e) => e.id === id),
+  );
+
+  if (newIds.length > 0) {
+    const nuevos = await prisma.envio.findMany({
+      where: { id: { in: newIds } },
+      select: { id: true, estado: true, rutaId: true },
+    });
+
+    if (nuevos.length !== newIds.length) {
+      return { error: "Uno o más envíos no existen" };
+    }
+
+    const invalido = nuevos.some(
+      (e) => e.estado !== "PENDIENTE" || e.rutaId != null,
+    );
+    if (invalido) {
+      return { error: "Solo podés agregar envíos pendientes sin ruta" };
+    }
+  }
+
+  const fecha = new Date(`${input.fecha}T12:00:00`);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.ruta.update({
+      where: { id: input.rutaId },
+      data: { choferId: input.choferId, fecha },
+    });
+
+    if (removedIds.length > 0) {
+      await tx.envio.updateMany({
+        where: { id: { in: removedIds }, estado: "ASIGNADO" },
+        data: { rutaId: null, orden: null, estado: "PENDIENTE" },
+      });
+    }
+
+    const existingById = new Map(ruta.envios.map((e) => [e.id, e]));
+
+    await Promise.all(
+      input.envioIds.map((envioId, index) => {
+        const existing = existingById.get(envioId);
+        const estado =
+          existing?.estado === "PENDIENTE" || !existing
+            ? "ASIGNADO"
+            : existing.estado;
+
+        return tx.envio.update({
+          where: { id: envioId },
+          data: {
+            rutaId: input.rutaId,
+            orden: index + 1,
+            estado,
+          },
+        });
+      }),
+    );
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "EDITAR",
+    entidad: "Ruta",
+    entidadId: input.rutaId,
+    detalle: `${input.envioIds.length} paradas`,
+  });
+
+  revalidatePath("/admin/rutas");
+  revalidatePath(`/admin/rutas/${input.rutaId}`);
+  revalidatePath("/admin/envios");
+  revalidatePath("/admin/mapa");
+  revalidatePath("/chofer");
+  if (newIds.length > 0) {
+    notifyChoferParadasAgregadas(input.choferId, newIds.length);
+  }
+  return { success: true };
+}
+
+export async function finalizarRuta(rutaId: string) {
+  const session = await requireAdminWriteAction();
+
+  await prisma.ruta.update({
+    where: { id: rutaId },
+    data: { estado: "FINALIZADA" },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "FINALIZAR",
+    entidad: "Ruta",
+    entidadId: rutaId,
+  });
+
+  revalidatePath(`/admin/rutas/${rutaId}`);
+  revalidatePath("/admin");
+  return { success: true };
+}
+
+export async function resolverRutaAtrasadaAction(rutaId: string) {
+  const session = await requireAdminWriteAction();
+
+  const { resolverRutaAtrasada } = await import("@/lib/rutas/resolver-atrasada");
+  const result = await resolverRutaAtrasada(rutaId);
+
+  if ("error" in result && result.error) {
+    return { error: result.error };
+  }
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "RESOLVER_ATRASADA",
+    entidad: "Ruta",
+    entidadId: rutaId,
+    detalle:
+      result.movidos > 0
+        ? `${result.movidos} parada(s) → hoy`
+        : "Sin paradas abiertas",
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/rutas");
+  revalidatePath(`/admin/rutas/${rutaId}`);
+  if (result.destinoId) {
+    revalidatePath(`/admin/rutas/${result.destinoId}`);
+  }
+  revalidatePath("/chofer");
+
+  if (result.movidos > 0 && result.destinoId) {
+    const ruta = await prisma.ruta.findUnique({
+      where: { id: result.destinoId },
+      select: { choferId: true },
+    });
+    if (ruta) {
+      notifyChoferParadasAgregadas(ruta.choferId, result.movidos);
+    }
+  }
+
+  return {
+    success: true as const,
+    movidos: result.movidos,
+    destinoId: result.destinoId,
+  };
+}
+
+export async function duplicarRuta(rutaId: string) {
+  const session = await requireAdminWriteAction();
+
+  const ruta = await prisma.ruta.findUnique({
+    where: { id: rutaId },
+    include: {
+      envios: { orderBy: { orden: "asc" } },
+    },
+  });
+
+  if (!ruta) return { error: "Ruta no encontrada" };
+
+  const pendientes = await prisma.envio.findMany({
+    where: { estado: "PENDIENTE", rutaId: null },
+    orderBy: { createdAt: "asc" },
+  });
+
+  if (pendientes.length === 0) {
+    return { error: "No hay envíos pendientes para armar la ruta duplicada" };
+  }
+
+  const fecha = new Date();
+  fecha.setHours(12, 0, 0, 0);
+
+  const nueva = await prisma.ruta.create({
+    data: {
+      choferId: ruta.choferId,
+      fecha,
+    },
+  });
+
+  await Promise.all(
+    pendientes.map((envio, index) =>
+      prisma.envio.update({
+        where: { id: envio.id },
+        data: {
+          rutaId: nueva.id,
+          orden: index + 1,
+          estado: "ASIGNADO",
+        },
+      }),
+    ),
+  );
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "DUPLICAR",
+    entidad: "Ruta",
+    entidadId: nueva.id,
+    detalle: `Desde ${rutaId.slice(0, 8)} · ${pendientes.length} paradas`,
+  });
+
+  revalidatePath("/admin/rutas");
+  revalidatePath("/admin/envios");
+  revalidatePath("/admin");
+  notifyChoferNuevaRuta(ruta.choferId, pendientes.length);
+  return { success: true, rutaId: nueva.id };
+}
+
+export async function createCliente(input: {
+  nombre: string;
+  telefono?: string;
+  email?: string;
+  tarifaPorEnvio?: number | null;
+}) {
+  const session = await requireAdminWriteAction();
+
+  if (!input.nombre.trim()) return { error: "Nombre obligatorio" };
+
+  const cliente = await prisma.cliente.create({
+    data: {
+      nombre: input.nombre.trim(),
+      telefono: input.telefono?.trim() || null,
+      email: input.email?.trim() || null,
+      tarifaPorEnvio:
+        input.tarifaPorEnvio != null && input.tarifaPorEnvio > 0
+          ? input.tarifaPorEnvio
+          : null,
+    },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "Cliente",
+    entidadId: cliente.id,
+    detalle: cliente.nombre,
+  });
+
+  revalidatePath("/admin/clientes");
+  return { success: true };
+}
+
+export async function updateCliente(
+  id: string,
+  input: {
+    nombre: string;
+    telefono?: string;
+    email?: string;
+    tarifaPorEnvio?: number | null;
+  },
+) {
+  const session = await requireAdminWriteAction();
+
+  await prisma.cliente.update({
+    where: { id },
+    data: {
+      nombre: input.nombre.trim(),
+      telefono: input.telefono?.trim() || null,
+      email: input.email?.trim() || null,
+      tarifaPorEnvio:
+        input.tarifaPorEnvio != null && input.tarifaPorEnvio > 0
+          ? input.tarifaPorEnvio
+          : null,
+    },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "EDITAR",
+    entidad: "Cliente",
+    entidadId: id,
+    detalle: input.nombre.trim(),
+  });
+
+  revalidatePath("/admin/clientes");
+  return { success: true };
+}
+
+export async function createChofer(input: {
+  nombre: string;
+  email: string;
+  password: string;
+  telefono: string;
+}) {
+  const session = await requireAdminWriteAction();
+
+  if (!input.nombre.trim() || !input.email.trim() || !input.password || !input.telefono.trim()) {
+    return { error: "Todos los campos son obligatorios" };
+  }
+
+  const exists = await prisma.user.findUnique({ where: { email: input.email } });
+  if (exists) return { error: "Email ya registrado" };
+
+  const hash = await bcrypt.hash(input.password, 10);
+
+  const user = await prisma.user.create({
+    data: {
+      email: input.email.trim(),
+      password: hash,
+      nombre: input.nombre.trim(),
+      rol: "CHOFER",
+      chofer: {
+        create: { telefono: input.telefono.trim(), activo: true },
+      },
+    },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "Chofer",
+    entidadId: user.id,
+    detalle: input.nombre.trim(),
+  });
+
+  revalidatePath("/admin/choferes");
+  return { success: true };
+}
+
+export async function toggleChoferActivo(choferId: string, activo: boolean) {
+  const session = await requireAdminWriteAction();
+
+  await prisma.chofer.update({
+    where: { id: choferId },
+    data: { activo },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: activo ? "ACTIVAR" : "DESACTIVAR",
+    entidad: "Chofer",
+    entidadId: choferId,
+  });
+
+  revalidatePath("/admin/choferes");
+  return { success: true };
+}
+
+export async function createUsuarioPortal(input: {
+  clienteId: string;
+  email: string;
+  password: string;
+  nombre?: string;
+}) {
+  const session = await requireAdminWriteAction();
+
+  if (!input.clienteId || !input.email.trim() || !input.password) {
+    return { error: "Cliente, email y contraseña son obligatorios" };
+  }
+
+  const cliente = await prisma.cliente.findUnique({
+    where: { id: input.clienteId },
+  });
+
+  if (!cliente) return { error: "Cliente no encontrado" };
+
+  const exists = await prisma.user.findUnique({ where: { email: input.email.trim() } });
+  if (exists) return { error: "Email ya registrado" };
+
+  const hash = await bcrypt.hash(input.password, 10);
+
+  await prisma.user.create({
+    data: {
+      email: input.email.trim(),
+      password: hash,
+      nombre: input.nombre?.trim() || cliente.nombre,
+      rol: "CLIENTE",
+      clienteId: input.clienteId,
+    },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "UsuarioPortal",
+    entidadId: input.clienteId,
+    detalle: `${cliente.nombre} — ${input.email.trim()}`,
+  });
+
+  revalidatePath("/admin/clientes");
+  return { success: true };
+}
+
+export async function inviteUsuarioPortal(input: {
+  clienteId: string;
+  email: string;
+  nombre?: string;
+  sendEmail?: boolean;
+}) {
+  const password = generateTempPassword();
+  const result = await createUsuarioPortal({
+    clienteId: input.clienteId,
+    email: input.email,
+    password,
+    nombre: input.nombre,
+  });
+
+  if ("error" in result && result.error) return result;
+
+  const cliente = await prisma.cliente.findUnique({
+    where: { id: input.clienteId },
+    select: { nombre: true },
+  });
+
+  let emailResult: { sent: boolean; error?: string } = { sent: false };
+  if (input.sendEmail !== false) {
+    const sent = await sendPortalInviteEmail({
+      to: input.email.trim(),
+      nombre: input.nombre?.trim() || cliente?.nombre || "Usuario",
+      clienteNombre: cliente?.nombre ?? "tu empresa",
+      password,
+    });
+    emailResult = sent.sent ? { sent: true } : { sent: false, error: sent.error };
+  }
+
+  return {
+    success: true as const,
+    password: emailResult.sent ? undefined : password,
+    emailSent: emailResult.sent,
+    emailError: emailResult.error,
+  };
+}
+
+export async function toggleUsuarioPortalActivo(input: {
+  userId: string;
+  clienteId: string;
+  activo: boolean;
+}) {
+  const session = await requireAdminWriteAction();
+
+  const user = await prisma.user.findFirst({
+    where: { id: input.userId, clienteId: input.clienteId, rol: "CLIENTE" },
+  });
+  if (!user) return { error: "Usuario no encontrado" };
+
+  await prisma.user.update({
+    where: { id: input.userId },
+    data: { activo: input.activo },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: input.activo ? "ACTIVAR" : "DESACTIVAR",
+    entidad: "UsuarioPortal",
+    entidadId: input.userId,
+    detalle: user.email,
+  });
+
+  revalidatePath("/admin/clientes");
+  return { success: true };
+}
+
+export async function deleteUsuarioPortal(input: {
+  userId: string;
+  clienteId: string;
+}) {
+  const session = await requireAdminWriteAction();
+
+  const user = await prisma.user.findFirst({
+    where: { id: input.userId, clienteId: input.clienteId, rol: "CLIENTE" },
+  });
+  if (!user) return { error: "Usuario no encontrado" };
+
+  await prisma.user.delete({ where: { id: input.userId } });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "ELIMINAR",
+    entidad: "UsuarioPortal",
+    entidadId: input.userId,
+    detalle: user.email,
+  });
+
+  revalidatePath("/admin/clientes");
+  return { success: true };
+}
+
+export async function resetUsuarioPortalPassword(input: {
+  userId: string;
+  clienteId: string;
+  sendEmail?: boolean;
+}) {
+  const session = await requireAdminWriteAction();
+
+  const user = await prisma.user.findFirst({
+    where: { id: input.userId, clienteId: input.clienteId, rol: "CLIENTE" },
+  });
+  if (!user) return { error: "Usuario no encontrado" };
+
+  const password = generateTempPassword();
+  const hash = await bcrypt.hash(password, 10);
+
+  await prisma.user.update({
+    where: { id: input.userId },
+    data: { password: hash, activo: true },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "EDITAR",
+    entidad: "UsuarioPortal",
+    entidadId: input.userId,
+    detalle: `Reset password — ${user.email}`,
+  });
+
+  let emailSent = false;
+  let emailError: string | undefined;
+  if (input.sendEmail !== false) {
+    const sent = await sendPortalPasswordResetEmail({
+      to: user.email,
+      nombre: user.nombre,
+      password,
+    });
+    emailSent = sent.sent;
+    if (!sent.sent) emailError = sent.error;
+  }
+
+  revalidatePath("/admin/clientes");
+  return {
+    success: true as const,
+    password: emailSent ? undefined : password,
+    emailSent,
+    emailError,
+  };
+}
+
+export async function testWhatsApp(telefono: string) {
+  await requireAdminWriteAction();
+
+  const { isWhatsAppConfigured, whatsAppTestTemplate } = await import(
+    "@/lib/whatsapp/config"
+  );
+  const { getWhatsAppTestCandidates } = await import("@/lib/whatsapp/phone");
+  const { sendWhatsAppTemplate } = await import("@/lib/whatsapp/client");
+
+  if (!isWhatsAppConfigured()) {
+    return {
+      error:
+        "WhatsApp no configurado. Revisá WHATSAPP_ACCESS_TOKEN y WHATSAPP_PHONE_NUMBER_ID.",
+    };
+  }
+
+  const candidates = getWhatsAppTestCandidates(telefono);
+  if (candidates.length === 0) {
+    return { error: "Teléfono inválido. Usá formato +54911… o 54911…" };
+  }
+
+  const template = whatsAppTestTemplate();
+  const payload = { template, bodyParams: [] as string[] };
+  const attempts: string[] = [];
+
+  for (const to of candidates) {
+    attempts.push(to);
+    const result = await sendWhatsAppTemplate({ to, ...payload });
+    if (result.ok) {
+      const usedAlternate = to !== candidates[0];
+      return {
+        success: true as const,
+        messageId: result.messageId,
+        to,
+        warning: usedAlternate
+          ? `Meta aceptó +${to} (no el +${candidates[0]}). Guardá envíos con ese formato.`
+          : undefined,
+      };
+    }
+  }
+
+  return {
+    error: [
+      `Meta rechazó todos los formatos probados: ${attempts.map((n) => `+${n}`).join(", ")}.`,
+      "1) ¿Confirmaste el código en WhatsApp al agregar el número?",
+      "2) En API Setup → Send message: ¿llega desde el panel Meta?",
+      "3) Regenerá token temporal y reiniciá npm run dev.",
+    ].join(" "),
+  };
+}
+
+export async function testEmail(to: string) {
+  await requireAdminWriteAction();
+
+  const { isEmailConfigured } = await import("@/lib/email/config");
+  const { sendEmail } = await import("@/lib/email/send");
+  const { envioEnCaminoEmailDemo } = await import("@/lib/email/templates");
+
+  if (!isEmailConfigured()) {
+    return {
+      error: "Email no configurado. Revisá BREVO_API_KEY y EMAIL_FROM en .env.local.",
+    };
+  }
+
+  const base = process.env.AUTH_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
+  const content = envioEnCaminoEmailDemo(`${base}/seguimiento/demo`);
+
+  const result = await sendEmail({ to: to.trim(), ...content });
+  if (!result.sent) return { error: result.error };
+
+  return { success: true as const, to: to.trim() };
+}

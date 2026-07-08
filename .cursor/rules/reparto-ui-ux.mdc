@@ -1,0 +1,40 @@
+---
+description: UI/UX Pro Max — design system y checklist para Reparto (admin + chofer)
+globs:
+  - src/**/*.tsx
+  - src/**/*.css
+  - design-system/**/*
+alwaysApply: false
+---
+
+# Reparto UI/UX (UI Pro Max)
+
+Antes de cambiar UI, leer en orden:
+
+1. `design-system/reparto/pages/[pagina].md` si existe (override)
+2. `design-system/reparto/MASTER.md`
+3. `design-system/reparto/BRAND-OVERRIDES.md` — **prioridad sobre paleta genérica del MASTER**
+
+## Marca Reparto (no reemplazar por blue genérico del generator)
+
+- Primary: teal existente (`--primary` en globals.css)
+- Accent entrega/CTA chofer: naranja `#EA580C` solo acciones críticas campo
+- Tipografía: Plus Jakarta Sans (ya cargada) — no cambiar a Fira salvo pedido explícito
+
+## Checklist obligatorio (UI Pro Max)
+
+- Lucide SVG, no emojis como iconos
+- `cursor-pointer` + `transition-colors duration-200` en clickables
+- Touch targets ≥44px en `/chofer` (botones `min-h-11`, links nav `h-12`)
+- Focus visible (ring) — no quitar
+- `prefers-reduced-motion` respetado (globals.css)
+- Contraste texto 4.5:1 mínimo
+- Inputs mobile ≥16px / h-11 en formularios chofer
+- Loading/disabled en async (botones pending)
+- Mapa + tracking en vivo — no eliminar (anti-pattern skill: "static tracking")
+
+## Regenerar design system
+
+```bash
+python .cursor/skills/ui-ux-pro-max/scripts/search.py "<query>" --design-system --persist -p "Reparto" --page "admin"
+```

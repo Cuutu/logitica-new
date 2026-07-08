@@ -1,0 +1,106 @@
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { formatMoney } from "@/lib/liquidaciones/calc";
+
+export type LiquidacionPdfData = {
+  id: string;
+  clienteNombre: string;
+  periodoDesde: Date;
+  periodoHasta: Date;
+  estado: string;
+  entregas: number;
+  fallidos: number;
+  tarifaUnit: number;
+  total: number;
+  notas: string | null;
+  cerradaAt: Date | null;
+  pagadaAt: Date | null;
+};
+
+function fmtDate(d: Date) {
+  return new Intl.DateTimeFormat("es-AR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(d);
+}
+
+const ESTADO_LABEL: Record<string, string> = {
+  BORRADOR: "Borrador",
+  CERRADA: "Pendiente de pago",
+  PAGADA: "Pagada",
+};
+
+export async function buildLiquidacionClientePdf(
+  data: LiquidacionPdfData,
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const accent = rgb(0.059, 0.463, 0.431);
+
+  let y = 780;
+
+  page.drawText("REPARTO", { x: 50, y, size: 22, font: bold, color: accent });
+  y -= 28;
+  page.drawText("Liquidación de entregas", { x: 50, y, size: 14, font: bold });
+  y -= 36;
+
+  const lines: [string, string][] = [
+    ["Cliente", data.clienteNombre],
+    ["Período", `${fmtDate(data.periodoDesde)} – ${fmtDate(data.periodoHasta)}`],
+    ["Estado", ESTADO_LABEL[data.estado] ?? data.estado],
+    ["Entregas exitosas", String(data.entregas)],
+    ["Entregas fallidas", String(data.fallidos)],
+    ["Tarifa unitaria", formatMoney(data.tarifaUnit)],
+    ["Total", formatMoney(data.total)],
+  ];
+
+  if (data.cerradaAt) {
+    lines.push(["Emitida", fmtDate(data.cerradaAt)]);
+  }
+  if (data.pagadaAt) {
+    lines.push(["Pagada", fmtDate(data.pagadaAt)]);
+  }
+
+  for (const [label, value] of lines) {
+    page.drawText(label, { x: 50, y, size: 10, font: bold, color: rgb(0.35, 0.35, 0.35) });
+    page.drawText(value, { x: 220, y, size: 11, font });
+    y -= 22;
+  }
+
+  y -= 10;
+  page.drawLine({
+    start: { x: 50, y },
+    end: { x: 545, y },
+    thickness: 0.5,
+    color: rgb(0.85, 0.85, 0.85),
+  });
+  y -= 24;
+
+  page.drawText(`Referencia: ${data.id.slice(0, 12)}`, {
+    x: 50,
+    y,
+    size: 9,
+    font,
+    color: rgb(0.5, 0.5, 0.5),
+  });
+
+  if (data.notas?.trim()) {
+    y -= 28;
+    page.drawText("Notas", { x: 50, y, size: 10, font: bold });
+    y -= 16;
+    const nota = data.notas.trim().slice(0, 200);
+    page.drawText(nota, { x: 50, y, size: 10, font });
+  }
+
+  page.drawText("Documento generado automáticamente — no es factura fiscal.", {
+    x: 50,
+    y: 40,
+    size: 8,
+    font,
+    color: rgb(0.55, 0.55, 0.55),
+  });
+
+  return doc.save();
+}

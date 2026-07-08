@@ -1,0 +1,303 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Rol {
+  ADMIN
+  CHOFER
+  SUPERVISOR
+  CLIENTE
+}
+
+enum EstadoEnvio {
+  PENDIENTE
+  ASIGNADO
+  EN_CAMINO
+  ENTREGADO
+  FALLIDO
+  REPROGRAMADO
+}
+
+enum EstadoRuta {
+  EN_CURSO
+  FINALIZADA
+}
+
+enum EstadoLiquidacion {
+  BORRADOR
+  CERRADA
+  PAGADA
+}
+
+enum IntegracionPlataforma {
+  TIENDANUBE
+  MERCADOLIBRE
+}
+
+enum EnvioOrigen {
+  MANUAL
+  CSV
+  CAPTURA
+  TIENDANUBE
+  MERCADOLIBRE
+}
+
+enum IntegracionLogNivel {
+  INFO
+  ERROR
+}
+
+model User {
+  id        String     @id @default(cuid())
+  email     String     @unique
+  password  String
+  nombre    String
+  rol       Rol        @default(CHOFER)
+  activo    Boolean    @default(true)
+  chofer    Chofer?
+  clienteId String?
+  cliente   Cliente?   @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  auditLogs AuditLog[]
+  createdAt DateTime   @default(now())
+
+  @@index([clienteId])
+}
+
+model Cliente {
+  id             String               @id @default(cuid())
+  nombre         String
+  telefono       String?
+  email          String?
+  tarifaPorEnvio Decimal?             @db.Decimal(10, 2)
+  envios         Envio[]
+  integraciones  Integracion[]
+  portalUsers    User[]
+  liquidaciones  LiquidacionCliente[]
+  createdAt      DateTime             @default(now())
+}
+
+model Chofer {
+  id           String            @id @default(cuid())
+  userId       String            @unique
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  telefono     String
+  activo       Boolean           @default(true)
+  ultimaLat    Float?
+  ultimaLng    Float?
+  ultimaUbicAt DateTime?
+  rutas        Ruta[]
+  tarifa       TarifaChofer?
+  liquidaciones Liquidacion[]
+  ubicaciones  UbicacionChofer[]
+  pushSubscriptions ChoferPushSubscription[]
+}
+
+model ChoferPushSubscription {
+  id        String   @id @default(cuid())
+  choferId  String
+  chofer    Chofer   @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([choferId])
+}
+
+model Envio {
+  id             String         @id @default(cuid())
+  codigo         String         @unique @default(cuid())
+  clienteId      String
+  cliente        Cliente        @relation(fields: [clienteId], references: [id])
+  destinatario   String
+  telefono       String?
+  email          String?
+  direccion      String
+  lat            Float?
+  lng            Float?
+  notasEntrega   String?
+  ventanaDesde   DateTime?
+  ventanaHasta   DateTime?
+  estado         EstadoEnvio    @default(PENDIENTE)
+  origen         EnvioOrigen    @default(MANUAL)
+  externalId     String?
+  integracionId  String?
+  integracion    Integracion?   @relation(fields: [integracionId], references: [id], onDelete: SetNull)
+  rutaId         String?
+  ruta           Ruta?          @relation(fields: [rutaId], references: [id], onDelete: SetNull)
+  orden          Int?
+  eventos        EventoEnvio[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([integracionId, externalId])
+  @@index([estado])
+  @@index([rutaId])
+  @@index([clienteId])
+  @@index([origen])
+}
+
+model EventoEnvio {
+  id        String      @id @default(cuid())
+  envioId   String
+  envio     Envio       @relation(fields: [envioId], references: [id], onDelete: Cascade)
+  estado    EstadoEnvio
+  foto      String?
+  firma     String?
+  nota      String?
+  lat       Float?
+  lng       Float?
+  createdAt DateTime    @default(now())
+
+  @@index([envioId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accion    String
+  entidad   String
+  entidadId String?
+  detalle   String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([entidad, entidadId])
+}
+
+model Ruta {
+  id        String             @id @default(cuid())
+  choferId  String
+  chofer    Chofer             @relation(fields: [choferId], references: [id])
+  fecha     DateTime           @default(now())
+  estado    EstadoRuta         @default(EN_CURSO)
+  envios    Envio[]
+  ubicaciones UbicacionChofer[]
+  liquidacionLineas LiquidacionLinea[]
+  createdAt DateTime           @default(now())
+
+  @@index([choferId])
+  @@index([fecha])
+}
+
+model Integracion {
+  id           String                @id @default(cuid())
+  clienteId    String
+  cliente      Cliente               @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  plataforma   IntegracionPlataforma
+  storeId      String
+  storeName    String?
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  activa         Boolean               @default(true)
+  ultimoSync   DateTime?
+  envios       Envio[]
+  logs         IntegracionLog[]
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  @@unique([plataforma, storeId])
+  @@index([clienteId])
+}
+
+model IntegracionLog {
+  id            String              @id @default(cuid())
+  integracionId String
+  integracion   Integracion         @relation(fields: [integracionId], references: [id], onDelete: Cascade)
+  nivel         IntegracionLogNivel @default(INFO)
+  mensaje       String
+  detalle       String?
+  createdAt     DateTime            @default(now())
+
+  @@index([integracionId, createdAt])
+}
+
+model TarifaChofer {
+  id              String   @id @default(cuid())
+  choferId        String   @unique
+  chofer          Chofer   @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  montoPorEntrega Decimal  @db.Decimal(10, 2)
+  montoPorRuta    Decimal? @db.Decimal(10, 2)
+  vigenteDesde    DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Liquidacion {
+  id           String              @id @default(cuid())
+  choferId     String
+  chofer       Chofer              @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  periodoDesde DateTime
+  periodoHasta DateTime
+  estado       EstadoLiquidacion   @default(BORRADOR)
+  total        Decimal             @db.Decimal(10, 2)
+  entregas     Int
+  fallidos     Int
+  rutas        Int
+  notas        String?
+  cerradaAt    DateTime?
+  pagadaAt     DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  lineas       LiquidacionLinea[]
+
+  @@index([choferId, periodoDesde])
+  @@index([estado])
+}
+
+model LiquidacionLinea {
+  id            String      @id @default(cuid())
+  liquidacionId String
+  liquidacion   Liquidacion @relation(fields: [liquidacionId], references: [id], onDelete: Cascade)
+  rutaId        String
+  ruta          Ruta        @relation(fields: [rutaId], references: [id], onDelete: Cascade)
+  entregas      Int
+  fallidos      Int
+  monto         Decimal     @db.Decimal(10, 2)
+
+  @@unique([liquidacionId, rutaId])
+}
+
+model LiquidacionCliente {
+  id           String            @id @default(cuid())
+  clienteId    String
+  cliente      Cliente           @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  periodoDesde DateTime
+  periodoHasta DateTime
+  estado       EstadoLiquidacion @default(BORRADOR)
+  total        Decimal           @db.Decimal(10, 2)
+  entregas     Int
+  fallidos     Int
+  tarifaUnit   Decimal           @db.Decimal(10, 2)
+  notas        String?
+  cerradaAt    DateTime?
+  pagadaAt     DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([clienteId, periodoDesde])
+  @@index([estado])
+}
+
+model UbicacionChofer {
+  id        String   @id @default(cuid())
+  choferId  String
+  chofer    Chofer   @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  rutaId    String?
+  ruta      Ruta?    @relation(fields: [rutaId], references: [id], onDelete: SetNull)
+  lat       Float
+  lng       Float
+  accuracy  Float?
+  createdAt DateTime @default(now())
+
+  @@index([choferId, createdAt])
+  @@index([rutaId, createdAt])
+}

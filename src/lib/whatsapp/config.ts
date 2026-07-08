@@ -1,0 +1,36 @@
+export function isWhatsAppConfigured() {
+  return Boolean(
+    process.env.WHATSAPP_ENABLED !== "false" &&
+      process.env.WHATSAPP_ACCESS_TOKEN?.trim() &&
+      process.env.WHATSAPP_PHONE_NUMBER_ID?.trim(),
+  );
+}
+
+export function whatsAppApiVersion() {
+  return process.env.WHATSAPP_API_VERSION?.trim() || "v21.0";
+}
+
+export function whatsAppTemplateLanguage() {
+  return process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "es_AR";
+}
+
+export function templateName(kind: "en_camino" | "entregado" | "fallido") {
+  const testTemplate = process.env.WHATSAPP_TEST_TEMPLATE?.trim();
+  if (testTemplate) return testTemplate;
+
+  const key =
+    kind === "en_camino"
+      ? "WHATSAPP_TEMPLATE_EN_CAMINO"
+      : kind === "entregado"
+        ? "WHATSAPP_TEMPLATE_ENTREGADO"
+        : "WHATSAPP_TEMPLATE_FALLIDO";
+  return process.env[key]?.trim() || "";
+}
+
+export function whatsAppTestTemplate() {
+  return process.env.WHATSAPP_TEST_TEMPLATE?.trim() || "hello_world";
+}
+
+export function whatsAppTestPhone() {
+  return process.env.WHATSAPP_TEST_PHONE?.trim() || "";
+}

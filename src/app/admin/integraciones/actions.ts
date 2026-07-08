@@ -1,0 +1,332 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { requireAdminWriteAction } from "@/lib/admin-access";
+import { logAudit } from "@/lib/audit";
+import { encryptSecret, signPayload, decryptSecret } from "@/lib/integraciones/crypto";
+import { logIntegracion } from "@/lib/integraciones/log";
+import {
+  isTiendanubeConfigured,
+  tiendanubeAuthorizeUrl,
+  tiendanubeWebhookUrl,
+} from "@/lib/tiendanube/config";
+import {
+  exchangeTiendanubeCode,
+  registerTiendanubeWebhooks,
+  testTiendanubeConnection,
+} from "@/lib/tiendanube/client";
+import { finishTiendanubeConnection } from "@/lib/tiendanube/connect";
+import { syncTiendanubeRecentOrders } from "@/lib/tiendanube/ingest";
+import { syncTiendanubeEntrega } from "@/lib/tiendanube/sync-outbound";
+import { diagnoseTiendanubeIntegracion } from "@/lib/tiendanube/diagnose";
+import {
+  isMercadolibreConfigured,
+  mercadolibreAuthorizeUrl,
+} from "@/lib/mercadolibre/config";
+import {
+  exchangeMercadolibreCode,
+  getMercadolibreAccessToken,
+  testMercadolibreConnection,
+} from "@/lib/mercadolibre/client";
+import { finishMercadolibreConnection } from "@/lib/mercadolibre/connect";
+import { syncMercadolibreRecentOrders } from "@/lib/mercadolibre/ingest";
+
+export async function getTiendanubeConnectUrl(
+  clienteId: string,
+  storeSlug?: string,
+) {
+  await requireAdminWriteAction();
+
+  if (!isTiendanubeConfigured()) {
+    return { error: "Configurá TIENDANUBE_APP_ID y TIENDANUBE_APP_SECRET en el servidor" };
+  }
+
+  const cliente = await prisma.cliente.findUnique({ where: { id: clienteId } });
+  if (!cliente) return { error: "Cliente no encontrado" };
+
+  const state = signPayload({
+    clienteId,
+    nonce: crypto.randomUUID(),
+    returnTo: "/admin/integraciones",
+  });
+
+  return { url: tiendanubeAuthorizeUrl(state, storeSlug) };
+}
+
+export async function getMercadolibreConnectUrl(clienteId: string) {
+  await requireAdminWriteAction();
+
+  if (!isMercadolibreConfigured()) {
+    return {
+      error:
+        "Configurá MERCADOLIBRE_APP_ID y MERCADOLIBRE_APP_SECRET en el servidor",
+    };
+  }
+
+  const cliente = await prisma.cliente.findUnique({ where: { id: clienteId } });
+  if (!cliente) return { error: "Cliente no encontrado" };
+
+  const state = signPayload({
+    clienteId,
+    nonce: crypto.randomUUID(),
+    returnTo: "/admin/integraciones",
+  });
+
+  return { url: mercadolibreAuthorizeUrl(state) };
+}
+
+export async function connectMercadolibreWithOAuthCode(input: {
+  clienteId: string;
+  code: string;
+}) {
+  const session = await requireAdminWriteAction();
+
+  const code = input.code.trim();
+  if (!input.clienteId || !code) {
+    return { error: "Cliente y code OAuth requeridos" };
+  }
+
+  if (!isMercadolibreConfigured()) {
+    return { error: "Faltan MERCADOLIBRE_APP_ID / SECRET en Vercel" };
+  }
+
+  try {
+    const token = await exchangeMercadolibreCode(code);
+    const { integracion, storeName } = await finishMercadolibreConnection({
+      clienteId: input.clienteId,
+      userId: String(token.user_id),
+      token,
+      source: "oauth",
+    });
+
+    await logAudit({
+      userId: session.user.id,
+      accion: "CONECTAR_INTEGRACION",
+      entidad: "Integracion",
+      entidadId: integracion.id,
+      detalle: `Mercado Libre ${storeName} (code manual)`,
+    });
+
+    revalidatePath("/admin/integraciones");
+    revalidatePath("/admin/envios");
+    return { success: true, storeName, storeId: String(token.user_id) };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Code inválido o vencido",
+    };
+  }
+}
+
+/** Cuando TN redirige mal pero el code quedó en la URL (vence en ~5 min) */
+export async function connectTiendanubeWithOAuthCode(input: {
+  clienteId: string;
+  code: string;
+}) {
+  const session = await requireAdminWriteAction();
+
+  const code = input.code.trim();
+  if (!input.clienteId || !code) {
+    return { error: "Cliente y code OAuth requeridos" };
+  }
+
+  if (!isTiendanubeConfigured()) {
+    return { error: "Faltan TIENDANUBE_APP_ID / SECRET en Vercel" };
+  }
+
+  try {
+    const token = await exchangeTiendanubeCode(code);
+    const storeId = String(token.user_id);
+    const { integracion, storeName } = await finishTiendanubeConnection({
+      clienteId: input.clienteId,
+      storeId,
+      accessToken: token.access_token,
+      source: "oauth",
+    });
+
+    await logAudit({
+      userId: session.user.id,
+      accion: "CONECTAR_INTEGRACION",
+      entidad: "Integracion",
+      entidadId: integracion.id,
+      detalle: `Tiendanube ${storeName} (code manual)`,
+    });
+
+    revalidatePath("/admin/integraciones");
+    revalidatePath("/admin/envios");
+    return { success: true, storeName, storeId };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Code inválido o vencido (duración ~5 min)",
+    };
+  }
+}
+
+export async function connectTiendanubeManual(input: {
+  clienteId: string;
+  storeId: string;
+  accessToken: string;
+}) {
+  const session = await requireAdminWriteAction();
+
+  const storeId = input.storeId.trim();
+  const token = input.accessToken.trim();
+  if (!input.clienteId || !storeId || !token) {
+    return { error: "Completá cliente, store ID y access token" };
+  }
+
+  if (/^[a-f0-9]{32,64}$/i.test(token)) {
+    return {
+      error:
+        "Eso parece un code OAuth, no un access token. Usá la sección «Pegar code OAuth» o intercambialo en Partners.",
+    };
+  }
+
+  try {
+    await testTiendanubeConnection(storeId, token);
+    const { integracion, storeName } = await finishTiendanubeConnection({
+      clienteId: input.clienteId,
+      storeId,
+      accessToken: token,
+      source: "manual",
+    });
+
+    await logAudit({
+      userId: session.user.id,
+      accion: "CONECTAR_INTEGRACION",
+      entidad: "Integracion",
+      entidadId: integracion.id,
+      detalle: `Tiendanube ${storeName}`,
+    });
+
+    revalidatePath("/admin/integraciones");
+    return { success: true, storeName };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "No se pudo conectar",
+    };
+  }
+}
+
+export async function diagnoseTiendanube(integracionId: string) {
+  await requireAdminWriteAction();
+  return diagnoseTiendanubeIntegracion(integracionId);
+}
+
+export async function syncTiendanubeEntregaManual(envioId: string) {
+  await requireAdminWriteAction();
+
+  const result = await syncTiendanubeEntrega(envioId);
+  if (!result.ok && result.skipped) {
+    return { error: result.reason ?? "Envío no es de Tiendanube" };
+  }
+  if (!result.ok) {
+    return { error: result.error ?? "Sync falló — ver log integraciones" };
+  }
+
+  revalidatePath("/admin/integraciones");
+  revalidatePath(`/admin/envios/${envioId}`);
+  return { success: true, method: result.method };
+}
+
+export async function syncIntegracion(integracionId: string) {
+  const session = await requireAdminWriteAction();
+
+  const integracion = await prisma.integracion.findUnique({
+    where: { id: integracionId },
+  });
+  if (!integracion?.activa) return { error: "Integración no encontrada" };
+
+  try {
+    const results =
+      integracion.plataforma === "MERCADOLIBRE"
+        ? await syncMercadolibreRecentOrders(integracionId)
+        : await syncTiendanubeRecentOrders(integracionId);
+    const created = results.filter((r) => r.status === "created").length;
+    const skipped = results.filter((r) => r.status === "skipped").length;
+
+    await logAudit({
+      userId: session.user.id,
+      accion: "SYNC_INTEGRACION",
+      entidad: "Integracion",
+      entidadId: integracionId,
+      detalle: `${created} nuevos, ${skipped} omitidos`,
+    });
+
+    revalidatePath("/admin/integraciones");
+    revalidatePath("/admin/envios");
+    return { success: true, created, skipped, total: results.length };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Sync falló",
+    };
+  }
+}
+
+export async function toggleIntegracion(integracionId: string, activa: boolean) {
+  await requireAdminWriteAction();
+
+  await prisma.integracion.update({
+    where: { id: integracionId },
+    data: { activa },
+  });
+
+  revalidatePath("/admin/integraciones");
+  return { success: true };
+}
+
+export async function reregisterWebhooks(integracionId: string) {
+  await requireAdminWriteAction();
+
+  const integracion = await prisma.integracion.findUnique({
+    where: { id: integracionId },
+  });
+  if (!integracion) return { error: "No encontrada" };
+
+  if (integracion.plataforma === "MERCADOLIBRE") {
+    try {
+      const ctx = await getMercadolibreAccessToken(integracionId);
+      if (!ctx) return { error: "Integración inactiva" };
+      await testMercadolibreConnection(
+        integracion.storeId,
+        ctx.accessToken,
+      );
+      await logIntegracion({
+        integracionId,
+        mensaje: "Conexión ML verificada (webhooks en panel ML)",
+      });
+      revalidatePath("/admin/integraciones");
+      return { success: true };
+    } catch (err) {
+      return {
+        error: err instanceof Error ? err.message : "Error conexión ML",
+      };
+    }
+  }
+
+  const token = decryptSecret(integracion.accessToken);
+
+  try {
+    await registerTiendanubeWebhooks(
+      integracion.storeId,
+      token,
+      tiendanubeWebhookUrl(integracion.id),
+    );
+    await logIntegracion({
+      integracionId,
+      mensaje: "Webhooks re-registrados",
+    });
+    revalidatePath("/admin/integraciones");
+    return { success: true };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Error webhooks",
+    };
+  }
+}

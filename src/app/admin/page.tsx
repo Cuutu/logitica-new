@@ -1,0 +1,350 @@
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/session";
+import { PageHeader } from "@/components/admin/page-header";
+import { DashboardMetricCard } from "@/components/admin/dashboard/dashboard-metric-card";
+import { DashboardLiveBanner } from "@/components/admin/dashboard/dashboard-live-banner";
+import { DashboardQuickActions } from "@/components/admin/dashboard/dashboard-quick-actions";
+import { TestNotificationsPanel } from "@/components/admin/dashboard/test-notifications-panel";
+import { RutasAtrasadasAlert } from "@/components/admin/rutas-atrasadas-alert";
+import { InformesDailyChart } from "@/components/informes/informes-daily-chart";
+import { EstadoBadge } from "@/components/envios/estado-badge";
+import { getInformesData } from "@/lib/informes/query";
+import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
+import {
+  isWhatsAppConfigured,
+  whatsAppTestPhone,
+  whatsAppTestTemplate,
+} from "@/lib/whatsapp/config";
+import { isEmailConfigured } from "@/lib/email/config";
+import { cn } from "@/lib/utils";
+import type { EstadoEnvio } from "@/generated/prisma/client";
+import {
+  Package,
+  Truck,
+  CheckCircle2,
+  Route,
+  Clock,
+  Map,
+  Tag,
+  Radio,
+} from "lucide-react";
+
+function dayRange() {
+  const d = new Date().toISOString().slice(0, 10);
+  return {
+    gte: new Date(`${d}T00:00:00`),
+    lt: new Date(`${d}T23:59:59.999`),
+  };
+}
+
+export default async function AdminDashboardPage() {
+  await requireAdmin();
+  const today = dayRange();
+  const fechaLabel = new Intl.DateTimeFormat("es-AR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date());
+
+  const [
+    counts,
+    entregadosHoy,
+    fallidosHoy,
+    enviosHoy,
+    rutasActivas,
+    rutasHoy,
+    pendientes,
+    recientes,
+    rutasAtrasadas,
+    informes7d,
+  ] = await Promise.all([
+    prisma.envio.groupBy({
+      by: ["estado"],
+      _count: { _all: true },
+    }),
+    prisma.envio.count({
+      where: { estado: "ENTREGADO", updatedAt: today },
+    }),
+    prisma.envio.count({
+      where: { estado: "FALLIDO", updatedAt: today },
+    }),
+    prisma.envio.count({ where: { createdAt: today } }),
+    prisma.ruta.count({ where: { estado: "EN_CURSO" } }),
+    prisma.ruta.findMany({
+      where: { fecha: today },
+      include: {
+        chofer: { include: { user: { select: { nombre: true } } } },
+        envios: { select: { estado: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+    }),
+    prisma.envio.count({ where: { estado: "PENDIENTE" } }),
+    prisma.envio.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      include: { cliente: { select: { nombre: true } } },
+    }),
+    getRutasAtrasadas(5),
+    getInformesData(7),
+  ]);
+
+  const byEstado = Object.fromEntries(
+    counts.map((c) => [c.estado, c._count._all]),
+  ) as Partial<Record<EstadoEnvio, number>>;
+
+  const enCurso =
+    (byEstado.EN_CAMINO ?? 0) + (byEstado.ASIGNADO ?? 0);
+
+  const intentosHoy = entregadosHoy + fallidosHoy;
+  const tasaEntregaHoy =
+    intentosHoy > 0 ? Math.round((entregadosHoy / intentosHoy) * 100) : null;
+
+  const quickActions = [
+    {
+      href: "/admin/en-vivo",
+      label: "Centro en vivo",
+      description: "Estado operativo en tiempo real",
+      icon: Radio,
+      primary: true,
+    },
+    {
+      href: "/admin/envios",
+      label: "Envíos",
+      description: "Listado, filtros e importación",
+      icon: Package,
+    },
+    {
+      href: "/admin/rutas",
+      label: "Rutas",
+      description: "Armar y editar hojas de ruta",
+      icon: Route,
+    },
+    {
+      href: "/admin/etiquetas",
+      label: "Etiquetas",
+      description: "Imprimir códigos de barras",
+      icon: Tag,
+    },
+    {
+      href: "/admin/mapa",
+      label: "Mapa del día",
+      description: "Paradas geolocalizadas",
+      icon: Map,
+    },
+  ];
+
+  return (
+    <div className="space-y-6 lg:space-y-8">
+      <PageHeader title="Dashboard" description={`Resumen operativo — ${fechaLabel}`} />
+
+      <DashboardLiveBanner
+        rutasActivas={rutasActivas}
+        enCurso={enCurso}
+        pendientes={pendientes}
+        tasaEntregaHoy={tasaEntregaHoy}
+      />
+
+      {rutasAtrasadas.length > 0 && (
+        <RutasAtrasadasAlert rutas={rutasAtrasadas} compact />
+      )}
+
+      <section aria-labelledby="dashboard-kpis">
+        <h2 id="dashboard-kpis" className="sr-only">
+          Indicadores clave
+        </h2>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <DashboardMetricCard
+            label="Envíos hoy"
+            value={enviosHoy}
+            href="/admin/envios"
+            icon={Package}
+            tone="primary"
+            hint="Altas del día"
+          />
+          <DashboardMetricCard
+            label="Pendientes"
+            value={pendientes}
+            href="/admin/envios?estado=PENDIENTE"
+            icon={Clock}
+            tone="neutral"
+            hint="Sin ruta asignada"
+          />
+          <DashboardMetricCard
+            label="En calle"
+            value={enCurso}
+            href="/admin/envios?estado=EN_CAMINO"
+            icon={Truck}
+            tone="amber"
+            hint="Asignados + en camino"
+          />
+          <DashboardMetricCard
+            label="Entregados hoy"
+            value={entregadosHoy}
+            href="/admin/envios?estado=ENTREGADO"
+            icon={CheckCircle2}
+            tone="green"
+            hint={tasaEntregaHoy != null ? `${tasaEntregaHoy}% éxito` : undefined}
+          />
+          <DashboardMetricCard
+            label="Rutas activas"
+            value={rutasActivas}
+            href="/admin/rutas"
+            icon={Route}
+            tone="primary"
+            hint={`${rutasAtrasadas.length} atrasada(s)`}
+          />
+        </div>
+      </section>
+
+      <section className="surface-card p-5">
+        <h2 className="font-semibold">Últimos 7 días</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Entregas, fallos y altas de envíos
+        </p>
+        <div className="mt-4">
+          <InformesDailyChart data={informes7d.daily} />
+        </div>
+      </section>
+
+      <div className="grid gap-6 xl:grid-cols-12">
+        <section className="surface-card p-5 xl:col-span-7">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">Rutas de hoy</h2>
+              <p className="text-xs text-muted-foreground">
+                {rutasActivas} activa{rutasActivas !== 1 ? "s" : ""} ahora
+              </p>
+            </div>
+            <Link
+              href="/admin/rutas"
+              className="interactive text-sm font-medium text-primary"
+            >
+              Ver todas
+            </Link>
+          </div>
+
+          {rutasHoy.length === 0 ? (
+            <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-10 text-center">
+              <Route className="mx-auto size-8 text-muted-foreground/50" />
+              <p className="mt-2 text-sm font-medium text-muted-foreground">
+                Sin rutas hoy
+              </p>
+              <Link
+                href="/admin/rutas"
+                className="interactive mt-3 inline-block text-sm font-medium text-primary"
+              >
+                Crear ruta
+              </Link>
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {rutasHoy.map((ruta) => {
+                const total = ruta.envios.length;
+                const ok = ruta.envios.filter(
+                  (e) => e.estado === "ENTREGADO",
+                ).length;
+                const fail = ruta.envios.filter(
+                  (e) => e.estado === "FALLIDO",
+                ).length;
+                const pct = total ? Math.round((ok / total) * 100) : 0;
+                const enCursoRuta = ruta.estado === "EN_CURSO";
+
+                return (
+                  <li key={ruta.id}>
+                    <Link
+                      href={`/admin/rutas/${ruta.id}`}
+                      className="interactive block rounded-lg border p-3 transition-colors duration-200 hover:bg-muted/40"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium">{ruta.chofer.user.nombre}</p>
+                            <span
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                enCursoRuta
+                                  ? "bg-primary/10 text-primary"
+                                  : "bg-muted text-muted-foreground",
+                              )}
+                            >
+                              {enCursoRuta ? "En curso" : "Finalizada"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                            {ok} entregados · {fail} fallidos · {total} paradas
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-lg font-bold tabular-nums text-foreground">
+                          {pct}%
+                        </span>
+                      </div>
+                      <div
+                        className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-muted"
+                        role="presentation"
+                      >
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-[width] duration-300",
+                            pct >= 80
+                              ? "bg-emerald-500"
+                              : pct >= 40
+                                ? "bg-amber-500"
+                                : "bg-slate-400",
+                          )}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="surface-card p-5 xl:col-span-5">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Envíos recientes</h2>
+            <Link
+              href="/admin/envios"
+              className="interactive text-sm font-medium text-primary"
+            >
+              Ver todos
+            </Link>
+          </div>
+
+          <ul className="divide-y divide-border">
+            {recientes.map((e) => (
+              <li key={e.id}>
+                <Link
+                  href={`/admin/envios/${e.id}`}
+                  className="interactive flex items-center justify-between gap-3 py-3 transition-colors duration-200 hover:bg-muted/30"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{e.destinatario}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {e.cliente.nombre}
+                    </p>
+                  </div>
+                  <EstadoBadge estado={e.estado} showDot={false} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <DashboardQuickActions actions={quickActions} />
+
+      <TestNotificationsPanel
+        whatsAppConfigured={isWhatsAppConfigured()}
+        emailConfigured={isEmailConfigured()}
+        defaultPhone={whatsAppTestPhone()}
+        defaultEmail={process.env.EMAIL_TEST_TO?.trim() ?? ""}
+        template={whatsAppTestTemplate()}
+      />
+    </div>
+  );
+}
