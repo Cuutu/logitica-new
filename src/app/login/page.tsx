@@ -1,19 +1,24 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Package, Truck, MapPin } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Space_Grotesk, DM_Sans } from "next/font/google";
+import { TukitLogo } from "@/components/landing/tukit-logo";
+import { LANDING } from "@/lib/landing";
+
+const display = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-tukit-display",
+});
+
+const body = DM_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-tukit-body",
+});
 
 function LoginForm() {
   const router = useRouter();
@@ -21,7 +26,7 @@ function LoginForm() {
   const callbackUrl = searchParams.get("callbackUrl") ?? "/";
   const relogin = searchParams.get("relogin") === "1";
   const reason = searchParams.get("reason");
-  const [email, setEmail] = useState("");
+  const [usuario, setUsuario] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -32,7 +37,7 @@ function LoginForm() {
     setError("");
 
     const result = await signIn("credentials", {
-      email,
+      email: usuario,
       password,
       redirect: false,
     });
@@ -40,7 +45,7 @@ function LoginForm() {
     setLoading(false);
 
     if (result?.error) {
-      setError("Email o contraseña incorrectos");
+      setError("Usuario o contraseña incorrectos");
       return;
     }
 
@@ -48,115 +53,180 @@ function LoginForm() {
     router.refresh();
   }
 
+  const field =
+    "h-11 w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 text-sm text-white outline-none transition placeholder:text-white/30 focus:border-[#05BA75]/50 focus:ring-1 focus:ring-[#05BA75]/40";
+
   return (
-    <Card className="border-0 shadow-xl shadow-primary/5">
-      <CardHeader className="pb-4">
-        <CardTitle className="text-xl">Ingresar</CardTitle>
-        <CardDescription>Cuenta de operador, chofer o cliente</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="h-11"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="password">Contraseña</Label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="h-11"
-            />
-          </div>
-          {relogin && (
-            <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-              {reason === "logistica_inactiva"
-                ? "Tu logística está desactivada. Contactá al administrador de la plataforma."
-                : "Sesión vieja o inválida. Volvé a ingresar."}
-            </p>
-          )}
-          {error && (
-            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          <Button type="submit" className="h-11 w-full text-base" disabled={loading}>
-            {loading ? "Ingresando..." : "Ingresar"}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+    <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] p-6 sm:p-8">
+      <div className="mb-6">
+        <h2 className="tukit-display text-xl font-semibold tracking-tight">
+          Ingresar
+        </h2>
+        <p className="tukit-body mt-1.5 text-sm text-white/45">
+          Cuenta de operador, chofer o cliente
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-white/45">
+            Email o usuario
+          </span>
+          <input
+            id="usuario"
+            type="text"
+            autoComplete="username"
+            value={usuario}
+            onChange={(e) => setUsuario(e.target.value)}
+            required
+            className={field}
+            placeholder="tienda o vos@empresa.com"
+          />
+        </label>
+
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-white/45">Contraseña</span>
+          <input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            className={field}
+            placeholder="••••••••"
+          />
+        </label>
+
+        {relogin ? (
+          <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/55">
+            {reason === "logistica_inactiva"
+              ? "Tu logística está desactivada. Contactá al administrador de la plataforma."
+              : "Sesión vieja o inválida. Volvé a ingresar."}
+          </p>
+        ) : null}
+
+        {error ? (
+          <p
+            className="rounded-xl border border-red-400/25 bg-red-400/10 px-3 py-2.5 text-sm text-red-200"
+            role="alert"
+          >
+            {error}
+          </p>
+        ) : null}
+
+        <button
+          type="submit"
+          className="tukit-btn-primary h-11 w-full disabled:opacity-60"
+          disabled={loading}
+        >
+          {loading ? "Ingresando…" : "Ingresar"}
+        </button>
+      </form>
+    </div>
   );
 }
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen">
-      <div className="relative hidden flex-1 flex-col justify-between bg-sidebar p-10 text-sidebar-foreground lg:flex">
-        <div className="flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
-            <Package className="size-6" />
-          </div>
-          <span className="text-xl font-bold tracking-tight">Reparto</span>
-        </div>
-
-        <div className="max-w-md space-y-6">
-          <h1 className="text-3xl font-bold leading-tight">
-            Logística última milla, simple y al día
-          </h1>
-          <p className="text-sidebar-foreground/70">
-            Gestioná envíos, armá rutas y seguí entregas en tiempo real desde un
-            solo lugar.
-          </p>
-          <ul className="space-y-3 text-sm text-sidebar-foreground/80">
-            <li className="flex items-center gap-3">
-              <MapPin className="size-4 text-sidebar-primary" />
-              Mapas y geocoding automático
-            </li>
-            <li className="flex items-center gap-3">
-              <Truck className="size-4 text-sidebar-primary" />
-              App chofer mobile-first
-            </li>
-            <li className="flex items-center gap-3">
-              <Package className="size-4 text-sidebar-primary" />
-              Tracking público para destinatarios
-            </li>
-          </ul>
-        </div>
-
-        <p className="text-xs text-sidebar-foreground/40">
-          © Reparto — operaciones de entrega
-        </p>
+    <div
+      className={`${display.variable} ${body.variable} tukit-landing relative flex min-h-dvh bg-[#050505] text-white antialiased`}
+    >
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute left-1/2 top-0 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-[#05BA75]/[0.08] blur-[120px]" />
+        <div
+          className="absolute inset-0 opacity-[0.12]"
+          style={{
+            backgroundImage: `
+              linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px)
+            `,
+            backgroundSize: "48px 48px",
+            maskImage:
+              "radial-gradient(ellipse at 30% 40%, black 15%, transparent 70%)",
+          }}
+        />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/brand/tukit-mark.png"
+          alt=""
+          className="absolute -left-8 top-24 h-64 w-64 opacity-[0.06] object-contain sm:h-80 sm:w-80 lg:left-[8%] lg:top-1/2 lg:h-[28rem] lg:w-[28rem] lg:-translate-y-1/2"
+        />
       </div>
 
-      <div className="flex flex-1 flex-col items-center justify-center bg-background p-6">
-        <div className="mb-8 flex items-center gap-2 lg:hidden">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Package className="size-5" />
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col lg:grid lg:grid-cols-[1.05fr_0.95fr]">
+        {/* Brand panel */}
+        <aside className="hidden flex-col justify-between px-10 py-10 lg:flex xl:px-14">
+          <TukitLogo />
+
+          <div className="max-w-md">
+            <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-[#05BA75]">
+              Acceso operadores
+            </p>
+            <h1 className="tukit-display mt-4 text-[clamp(2.4rem,4vw,3.5rem)] font-bold leading-[0.95] tracking-[-0.04em]">
+              Tu logística.
+              <br />
+              <span className="text-[#05BA75]">Bajo control.</span>
+            </h1>
+            <p className="tukit-body mt-5 text-base leading-relaxed text-white/45">
+              Envíos, rutas, choferes y seguimiento — en un solo lugar.
+            </p>
+
+            <ul className="mt-8 space-y-3">
+              {[
+                "Panel de operación del día",
+                "App de chofer en calle",
+                "Tracking para el cliente",
+              ].map((item) => (
+                <li
+                  key={item}
+                  className="flex items-center gap-3 text-sm text-white/60"
+                >
+                  <span className="size-1.5 shrink-0 rounded-[1px] bg-[#05BA75]" />
+                  {item}
+                </li>
+              ))}
+            </ul>
           </div>
-          <span className="text-lg font-bold">Reparto</span>
-        </div>
-        <div className="w-full max-w-sm">
-          <Suspense
-            fallback={
-              <div className="h-64 animate-pulse rounded-xl bg-muted" />
-            }
-          >
-            <LoginForm />
-          </Suspense>
-        </div>
+
+          <p className="text-xs text-white/30">
+            © {new Date().getFullYear()} {LANDING.displayName}
+          </p>
+        </aside>
+
+        {/* Form panel */}
+        <main className="flex flex-1 flex-col items-center justify-center px-5 py-10 sm:px-8">
+          <div className="mb-8 lg:hidden">
+            <TukitLogo compact />
+          </div>
+
+          <div className="w-full max-w-sm">
+            <Suspense
+              fallback={
+                <div className="h-72 animate-pulse rounded-2xl border border-white/[0.07] bg-white/[0.03]" />
+              }
+            >
+              <LoginForm />
+            </Suspense>
+
+            <p className="tukit-body mt-6 text-center text-sm text-white/35">
+              ¿Todavía no tenés acceso?{" "}
+              <a
+                href={LANDING.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#05BA75] transition hover:text-[#05BA75]/80"
+              >
+                Solicitar acceso gratis
+              </a>
+            </p>
+            <p className="mt-3 text-center text-sm text-white/30">
+              <Link href="/" className="transition hover:text-white/55">
+                ← Volver a tukit.app
+              </Link>
+            </p>
+          </div>
+        </main>
       </div>
     </div>
   );

@@ -3,29 +3,36 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { KeyRound, Mail, Trash2, UserPlus, UserX, RotateCcw } from "lucide-react";
+import {
+  Check,
+  Copy,
+  KeyRound,
+  Link2,
+  Trash2,
+  UserPlus,
+  UserX,
+  RotateCcw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  FormDialogActions,
+  FormDialogBody,
+  FormDialogContent,
+  FormFieldLabel,
+} from "@/components/admin/form-dialog";
 import {
   createUsuarioPortal,
   deleteUsuarioPortal,
-  inviteUsuarioPortal,
+  generarLinkInvitacionPortal,
   resetUsuarioPortalPassword,
   toggleUsuarioPortalActivo,
 } from "@/app/admin/actions";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
 import { buttonVariants } from "@/components/ui/button";
+import { portalLoginLabel } from "@/lib/portal-login-utils";
 import { cn } from "@/lib/utils";
 
 type PortalUser = {
@@ -33,6 +40,7 @@ type PortalUser = {
   email: string;
   nombre: string;
   activo: boolean;
+  portalPendiente?: boolean;
 };
 
 type Props = {
@@ -47,46 +55,35 @@ export function PortalAccessSheet({
   portalUsers,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"invite" | "manual">("invite");
+  const [mode, setMode] = useState<"link" | "manual">("link");
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
-  function handleInvite(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-
+  function handleGenerateLink() {
     startTransition(async () => {
-      const result = await inviteUsuarioPortal({
-        clienteId,
-        email: form.get("email") as string,
-        nombre: (form.get("nombre") as string) || clienteNombre,
-        sendEmail: true,
-      });
-
+      const result = await generarLinkInvitacionPortal(clienteId);
       if ("error" in result && result.error) {
         toast.error(result.error);
         return;
       }
-
-      if (!("success" in result) || !result.success) return;
-
-      if (result.emailSent) {
-        toast.success("Invitación enviada por email");
-      } else if (result.password) {
-        toast.success("Usuario creado — copiá la contraseña", {
-          description: result.password,
-          duration: 15000,
-        });
-        if (result.emailError) {
-          toast.message("Email no enviado", { description: result.emailError });
-        }
-      } else {
-        toast.success("Usuario portal creado");
-      }
-
-      setOpen(false);
-      router.refresh();
+      setInviteUrl(result.url);
+      setCopied(false);
+      toast.success("Link generado — copialo y envialo por WhatsApp");
     });
+  }
+
+  async function copyLink() {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      toast.success("Link copiado");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("No se pudo copiar");
+    }
   }
 
   function handleManual(e: React.FormEvent<HTMLFormElement>) {
@@ -114,7 +111,7 @@ export function PortalAccessSheet({
 
   function runAction(
     label: string,
-    fn: () => Promise<{ error?: string; password?: string; emailSent?: boolean; emailError?: string }>,
+    fn: () => Promise<{ error?: string; password?: string }>,
   ) {
     startTransition(async () => {
       const result = await fn();
@@ -127,9 +124,6 @@ export function PortalAccessSheet({
           description: result.password,
           duration: 15000,
         });
-        if (result.emailError) {
-          toast.message("Email no enviado", { description: result.emailError });
-        }
       } else {
         toast.success(label);
       }
@@ -139,7 +133,7 @@ export function PortalAccessSheet({
 
   return (
     <AdminWriteOnly>
-      <div className="space-y-2 min-w-[200px]">
+      <div className="min-w-0 space-y-2">
         {portalUsers.length > 0 ? (
           <ul className="space-y-2">
             {portalUsers.map((u) => (
@@ -149,62 +143,83 @@ export function PortalAccessSheet({
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium">{u.nombre}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{u.email}</p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    Usuario: {portalLoginLabel(u)}
+                  </p>
                 </div>
-                <Badge variant={u.activo ? "default" : "secondary"} className="text-[10px]">
-                  {u.activo ? "Activo" : "Off"}
+                <Badge
+                  variant={
+                    u.portalPendiente
+                      ? "secondary"
+                      : u.activo
+                        ? "default"
+                        : "secondary"
+                  }
+                  className="text-[10px]"
+                >
+                  {u.portalPendiente
+                    ? "Pendiente"
+                    : u.activo
+                      ? "Activo"
+                      : "Off"}
                 </Badge>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={pending}
-                  title="Reset contraseña"
-                  onClick={() =>
-                    runAction("Contraseña restablecida", () =>
-                      resetUsuarioPortalPassword({
-                        userId: u.id,
-                        clienteId,
-                        sendEmail: true,
-                      }),
-                    )
-                  }
-                >
-                  <RotateCcw className="size-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={pending}
-                  title={u.activo ? "Desactivar" : "Activar"}
-                  onClick={() =>
-                    runAction(u.activo ? "Usuario desactivado" : "Usuario activado", () =>
-                      toggleUsuarioPortalActivo({
-                        userId: u.id,
-                        clienteId,
-                        activo: !u.activo,
-                      }),
-                    )
-                  }
-                >
-                  <UserX className="size-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={pending}
-                  title="Eliminar"
-                  onClick={() => {
-                    if (!confirm(`¿Eliminar acceso de ${u.email}?`)) return;
-                    runAction("Usuario eliminado", () =>
-                      deleteUsuarioPortal({ userId: u.id, clienteId }),
-                    );
-                  }}
-                >
-                  <Trash2 className="size-3.5 text-destructive" />
-                </Button>
+                {!u.portalPendiente ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={pending}
+                      title="Reset contraseña"
+                      onClick={() =>
+                        runAction("Contraseña restablecida", () =>
+                          resetUsuarioPortalPassword({
+                            userId: u.id,
+                            clienteId,
+                            sendEmail: false,
+                          }),
+                        )
+                      }
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={pending}
+                      title={u.activo ? "Desactivar" : "Activar"}
+                      onClick={() =>
+                        runAction(
+                          u.activo ? "Usuario desactivado" : "Usuario activado",
+                          () =>
+                            toggleUsuarioPortalActivo({
+                              userId: u.id,
+                              clienteId,
+                              activo: !u.activo,
+                            }),
+                        )
+                      }
+                    >
+                      <UserX className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={pending}
+                      title="Eliminar"
+                      onClick={() => {
+                        if (!confirm(`¿Eliminar acceso de ${u.email}?`)) return;
+                        runAction("Usuario eliminado", () =>
+                          deleteUsuarioPortal({ userId: u.id, clienteId }),
+                        );
+                      }}
+                    >
+                      <Trash2 className="size-3.5 text-destructive" />
+                    </Button>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -212,7 +227,16 @@ export function PortalAccessSheet({
           <span className="text-xs text-muted-foreground">Sin usuarios</span>
         )}
 
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog
+          open={open}
+          onOpenChange={(v) => {
+            setOpen(v);
+            if (!v) {
+              setInviteUrl(null);
+              setCopied(false);
+            }
+          }}
+        >
           <DialogTrigger
             className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full")}
           >
@@ -228,107 +252,144 @@ export function PortalAccessSheet({
               </>
             )}
           </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Portal — {clienteNombre}</DialogTitle>
-              <DialogDescription>
-                Usuarios comparten envíos en /cliente
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={mode === "invite" ? "default" : "outline"}
-                className="flex-1"
-                onClick={() => setMode("invite")}
-              >
-                <Mail className="mr-1 size-3.5" />
-                Invitar email
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={mode === "manual" ? "default" : "outline"}
-                className="flex-1"
-                onClick={() => setMode("manual")}
-              >
-                Manual
-              </Button>
-            </div>
-
-            {mode === "invite" ? (
-              <form onSubmit={handleInvite} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="invite-nombre">Nombre</Label>
-                  <Input
-                    id="invite-nombre"
-                    name="nombre"
-                    placeholder={clienteNombre}
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="invite-email">Email *</Label>
-                  <Input
-                    id="invite-email"
-                    name="email"
-                    type="email"
-                    required
-                    className="h-10"
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Se genera contraseña temporal y se envía por email (si BREVO_API_KEY está
-                  configurado).
-                </p>
-                <DialogFooter>
-                  <Button type="submit" disabled={pending}>
-                    {pending ? "Enviando..." : "Enviar invitación"}
+          <FormDialogContent
+            icon={<KeyRound />}
+            title={`Portal — ${clienteNombre}`}
+            description="Compartí un link por WhatsApp o creá el usuario a mano."
+            className="sm:max-w-md"
+          >
+            <div>
+              <FormDialogBody>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={mode === "link" ? "default" : "outline"}
+                    className="flex-1"
+                    onClick={() => setMode("link")}
+                  >
+                    <Link2 className="mr-1 size-3.5" />
+                    Link WhatsApp
                   </Button>
-                </DialogFooter>
-              </form>
-            ) : (
-              <form onSubmit={handleManual} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="portal-nombre">Nombre</Label>
-                  <Input
-                    id="portal-nombre"
-                    name="nombre"
-                    placeholder={clienteNombre}
-                    className="h-10"
-                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={mode === "manual" ? "default" : "outline"}
+                    className="flex-1"
+                    onClick={() => setMode("manual")}
+                  >
+                    Manual
+                  </Button>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="portal-email">Email *</Label>
-                  <Input
-                    id="portal-email"
-                    name="email"
-                    type="email"
-                    required
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="portal-password">Contraseña *</Label>
-                  <Input
-                    id="portal-password"
-                    name="password"
-                    type="password"
-                    required
-                    minLength={6}
-                    className="h-10"
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="submit" disabled={pending}>
+
+                {mode === "link" ? (
+                  <div className="space-y-3">
+                    <p className="text-xs text-muted-foreground">
+                      Link de un solo uso (7 días). La tienda solo elige
+                      contraseña e ingresa con el nombre de la tienda.
+                    </p>
+
+                    {inviteUrl ? (
+                      <div className="space-y-2">
+                        <FormFieldLabel>Link de invitación</FormFieldLabel>
+                        <div className="flex gap-2">
+                          <Input
+                            readOnly
+                            value={inviteUrl}
+                            className="h-11 font-mono text-xs"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="size-11 shrink-0"
+                            onClick={copyLink}
+                          >
+                            {copied ? (
+                              <Check className="size-4" />
+                            ) : (
+                              <Copy className="size-4" />
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <form id="portal-manual-form" onSubmit={handleManual}>
+                    <div className="space-y-3">
+                      <div className="space-y-2">
+                        <FormFieldLabel htmlFor="portal-nombre">Nombre</FormFieldLabel>
+                        <Input
+                          id="portal-nombre"
+                          name="nombre"
+                          placeholder={clienteNombre}
+                          className="h-11"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <FormFieldLabel htmlFor="portal-email">Email *</FormFieldLabel>
+                        <Input
+                          id="portal-email"
+                          name="email"
+                          type="email"
+                          required
+                          className="h-11"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <FormFieldLabel htmlFor="portal-password">
+                          Contraseña *
+                        </FormFieldLabel>
+                        <Input
+                          id="portal-password"
+                          name="password"
+                          type="password"
+                          required
+                          minLength={6}
+                          className="h-11"
+                        />
+                      </div>
+                    </div>
+                  </form>
+                )}
+              </FormDialogBody>
+
+              <FormDialogActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setOpen(false)}
+                  disabled={pending}
+                >
+                  Cerrar
+                </Button>
+                {mode === "link" ? (
+                  <Button
+                    type="button"
+                    disabled={pending}
+                    className="min-w-[140px]"
+                    onClick={handleGenerateLink}
+                  >
+                    {pending
+                      ? "Generando..."
+                      : inviteUrl
+                        ? "Nuevo link"
+                        : "Generar link"}
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    form="portal-manual-form"
+                    disabled={pending}
+                    className="min-w-[140px]"
+                  >
                     {pending ? "Creando..." : "Crear acceso"}
                   </Button>
-                </DialogFooter>
-              </form>
-            )}
-          </DialogContent>
+                )}
+              </FormDialogActions>
+            </div>
+          </FormDialogContent>
         </Dialog>
       </div>
     </AdminWriteOnly>

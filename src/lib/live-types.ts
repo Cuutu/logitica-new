@@ -66,6 +66,7 @@ export type SeguimientoLiveData = {
   updatedAt: string;
   codigo: string;
   destinatario: string;
+  direccion?: string;
   estado: EstadoEnvio;
   eventos: {
     id: string;

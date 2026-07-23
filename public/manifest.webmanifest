@@ -1,12 +1,12 @@
 {
-  "name": "Reparto Chofer",
-  "short_name": "Reparto",
+  "name": "tukit Chofer",
+  "short_name": "tukit",
   "description": "App chofer — rutas, escaneo QR y entregas",
   "start_url": "/chofer",
   "scope": "/chofer",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f766e",
+  "background_color": "#050505",
+  "theme_color": "#050505",
   "orientation": "portrait-primary",
   "categories": ["business", "productivity"],
   "icons": [
@@ -15,12 +15,6 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
-    },
-    {
-      "src": "/icons/icon.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
     },
     {
       "src": "/icons/icon-192.png",

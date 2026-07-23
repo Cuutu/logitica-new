@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "EnvioOrigen" ADD VALUE IF NOT EXISTS 'PORTAL';

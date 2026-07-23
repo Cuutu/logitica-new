@@ -30,7 +30,7 @@ const stateCopy: Record<
   denied: {
     title: "Bloqueadas",
     description:
-      "Habilitá notificaciones para Reparto en ajustes del navegador o del sistema.",
+      "Habilitá notificaciones para tukit en ajustes del navegador o del sistema.",
     icon: BellOff,
   },
   inactive: {
@@ -153,7 +153,7 @@ export function ChoferPushSettings() {
       {state === "denied" && (
         <p className="text-xs text-muted-foreground">
           En Chrome/Android: candado en la barra → Notificaciones → Permitir. En
-          iPhone: Ajustes → Reparto → Notificaciones.
+          iPhone: Ajustes → tukit → Notificaciones.
         </p>
       )}
     </section>

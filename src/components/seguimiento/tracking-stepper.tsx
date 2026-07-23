@@ -1,69 +1,94 @@
+"use client";
+
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import {
-  ESTADO_ENVIO_LABELS,
-  ESTADO_ENVIO_ORDER,
-  ESTADO_ENVIO_STYLE,
-} from "@/lib/constants";
+  SEGUIMIENTO_TIMELINE,
+  SEGUIMIENTO_STATUS_COPY,
+} from "@/lib/seguimiento-copy";
 import { cn } from "@/lib/utils";
 import { Check } from "lucide-react";
 
+const ORDER = SEGUIMIENTO_TIMELINE.map((s) => s.estado);
+
+const SHORT: Record<string, string> = {
+  PENDIENTE: "Recibido",
+  ASIGNADO: "Asignado",
+  EN_CAMINO: "En camino",
+  ENTREGADO: "Entregado",
+};
+
 export function TrackingStepper({ estadoActual }: { estadoActual: EstadoEnvio }) {
   if (estadoActual === "FALLIDO" || estadoActual === "REPROGRAMADO") {
-    const style = ESTADO_ENVIO_STYLE[estadoActual];
+    const copy = SEGUIMIENTO_STATUS_COPY[estadoActual];
     return (
       <div
         className={cn(
-          "rounded-xl border px-4 py-3 text-center text-sm font-medium",
-          style.bg,
-          style.text,
+          "rounded-2xl border px-3.5 py-3 backdrop-blur-xl",
+          estadoActual === "FALLIDO"
+            ? "border-red-400/25 bg-red-500/10"
+            : "border-amber-400/25 bg-amber-500/10",
         )}
       >
-        {ESTADO_ENVIO_LABELS[estadoActual]}
+        <p
+          className={cn(
+            "text-sm font-semibold",
+            estadoActual === "FALLIDO" ? "text-red-300" : "text-amber-200",
+          )}
+        >
+          {copy.label}
+        </p>
+        <p className="mt-1 text-xs text-white/55">{copy.detail}</p>
       </div>
     );
   }
 
-  const currentIdx = ESTADO_ENVIO_ORDER.indexOf(
-    ESTADO_ENVIO_ORDER.includes(estadoActual as (typeof ESTADO_ENVIO_ORDER)[number])
-      ? (estadoActual as (typeof ESTADO_ENVIO_ORDER)[number])
-      : "PENDIENTE",
-  );
+  const currentIdx = Math.max(0, ORDER.indexOf(estadoActual));
 
   return (
-    <div className="flex items-center justify-between gap-1">
-      {ESTADO_ENVIO_ORDER.map((estado, i) => {
+    <ol className="grid grid-cols-4 gap-1">
+      {SEGUIMIENTO_TIMELINE.map((step, i) => {
         const done = i <= currentIdx;
         const active = i === currentIdx;
-        const style = ESTADO_ENVIO_STYLE[estado];
+        const prevDone = i > 0 && i - 1 < currentIdx;
 
         return (
-          <div key={estado} className="flex flex-1 flex-col items-center gap-2">
-            <div
+          <li key={step.estado} className="relative flex flex-col items-center text-center">
+            {i > 0 ? (
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute left-[-50%] right-[50%] top-[9px] h-px",
+                  prevDone || done ? "bg-[#05BA75]/55" : "bg-white/12",
+                )}
+              />
+            ) : null}
+            <span
               className={cn(
-                "flex size-8 items-center justify-center rounded-full border-2 text-xs font-bold transition-colors",
-                done
-                  ? cn(style.bg, style.text, "border-transparent")
-                  : "border-border bg-muted text-muted-foreground",
-                active && "ring-2 ring-primary/30 ring-offset-2",
+                "relative z-[1] flex size-[18px] items-center justify-center rounded-full transition-colors",
+                done ? "bg-[#05BA75] text-[#04150f]" : "bg-white/10 text-transparent",
+                active && "size-5 ring-[3px] ring-[#05BA75]/30 motion-safe:animate-pulse",
               )}
             >
               {done && i < currentIdx ? (
-                <Check className="size-4" />
-              ) : (
-                i + 1
-              )}
-            </div>
-            <span
+                <Check className="size-2.5 stroke-[3px]" aria-hidden />
+              ) : null}
+              {active ? <span className="sr-only">Actual</span> : null}
+            </span>
+            <p
               className={cn(
-                "hidden text-center text-[10px] leading-tight sm:block",
-                active ? "font-semibold text-foreground" : "text-muted-foreground",
+                "mt-1.5 max-w-full truncate text-[10px] leading-tight",
+                active
+                  ? "font-semibold text-white"
+                  : done
+                    ? "text-white/55"
+                    : "text-white/28",
               )}
             >
-              {ESTADO_ENVIO_LABELS[estado].split(" ")[0]}
-            </span>
-          </div>
+              {SHORT[step.estado] ?? step.label}
+            </p>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
 }

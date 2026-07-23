@@ -42,7 +42,7 @@ export function AdminThemeToggle({
         }
       >
         <Icon className="size-4" />
-        <span className="hidden sm:inline">{active.label}</span>
+        <span>{active.label}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {options.map(({ value, label, icon: OptionIcon }) => (

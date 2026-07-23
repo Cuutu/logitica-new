@@ -97,7 +97,7 @@ export async function sendWhatsAppTemplate(input: {
 }
 
 export async function sendWhatsAppForKind(
-  kind: "en_camino" | "entregado" | "fallido",
+  kind: "en_camino" | "entregado" | "fallido" | "seguimiento",
   to: string,
   bodyParams: string[],
 ): Promise<WhatsAppSendResult> {

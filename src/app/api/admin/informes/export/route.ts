@@ -10,13 +10,7 @@ import {
   envioWhereLogistica,
   rutaWhereLogistica,
 } from "@/lib/tenant";
-
-function escapeCsv(value: string) {
-  if (value.includes(",") || value.includes('"') || value.includes("\n")) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
+import { buildCsv, csvResponse, escapeCsvCell, formatCsvDateOnly } from "@/lib/csv";
 
 function periodRange(days: number) {
   const to = new Date();
@@ -51,8 +45,8 @@ async function fetchEnviosRows(from: Date, to: Date, logisticaId: string) {
     direccion: e.direccion,
     estado: e.estado,
     chofer: e.ruta?.chofer.user.nombre ?? "",
-    creado: e.createdAt.toISOString().slice(0, 10),
-    actualizado: e.updatedAt.toISOString().slice(0, 10),
+    creado: formatCsvDateOnly(e.createdAt),
+    actualizado: formatCsvDateOnly(e.updatedAt),
   }));
 }
 
@@ -75,7 +69,7 @@ async function fetchRutasRows(from: Date, to: Date, logisticaId: string) {
     const total = r.envios.length;
     return {
       chofer: r.chofer.user.nombre,
-      fecha: r.fecha.toISOString().slice(0, 10),
+      fecha: formatCsvDateOnly(r.fecha),
       estado: r.estado,
       paradas: total,
       entregados,
@@ -86,40 +80,49 @@ async function fetchRutasRows(from: Date, to: Date, logisticaId: string) {
 }
 
 function buildSummaryCsv(data: Awaited<ReturnType<typeof getInformesData>>) {
+  const DELIM = ";";
   const lines: string[] = [
-    `Informe Reparto,${data.from},${data.to}`,
+    ["Informe tukit", data.from, data.to].map(escapeCsvCell).join(DELIM),
     "",
-    "KPI,valor",
-    `Envíos creados,${data.kpis.creados}`,
-    `Entregados,${data.kpis.entregados}`,
-    `Fallidos,${data.kpis.fallidos}`,
-    `Tasa éxito,${data.kpis.tasaExito}%`,
-    `Rutas,${data.kpis.rutas}`,
-    `Rutas finalizadas,${data.kpis.rutasFinalizadas}`,
+    ["KPI", "valor"].map(escapeCsvCell).join(DELIM),
+    ["Envíos creados", data.kpis.creados].map(escapeCsvCell).join(DELIM),
+    ["Entregados", data.kpis.entregados].map(escapeCsvCell).join(DELIM),
+    ["Fallidos", data.kpis.fallidos].map(escapeCsvCell).join(DELIM),
+    ["Tasa éxito", `${data.kpis.tasaExito}%`].map(escapeCsvCell).join(DELIM),
+    ["Rutas", data.kpis.rutas].map(escapeCsvCell).join(DELIM),
+    ["Rutas finalizadas", data.kpis.rutasFinalizadas]
+      .map(escapeCsvCell)
+      .join(DELIM),
     "",
-    "Día,Entregados,Fallidos,Creados",
-    ...data.daily.map(
-      (d) => `${d.date},${d.entregados},${d.fallidos},${d.creados}`,
+    ["Día", "Entregados", "Fallidos", "Creados"].map(escapeCsvCell).join(DELIM),
+    ...data.daily.map((d) =>
+      [d.date, d.entregados, d.fallidos, d.creados]
+        .map(escapeCsvCell)
+        .join(DELIM),
     ),
     "",
-    "Chofer,Entregados,Fallidos,Tasa",
-    ...data.choferes.map(
-      (r) =>
-        `${escapeCsv(r.nombre)},${r.entregados},${r.fallidos},${r.tasa}%`,
+    ["Chofer", "Entregados", "Fallidos", "Tasa"].map(escapeCsvCell).join(DELIM),
+    ...data.choferes.map((r) =>
+      [r.nombre, r.entregados, r.fallidos, `${r.tasa}%`]
+        .map(escapeCsvCell)
+        .join(DELIM),
     ),
     "",
-    "Cliente,Entregados,Fallidos,Tasa",
-    ...data.clientes.map(
-      (r) =>
-        `${escapeCsv(r.nombre)},${r.entregados},${r.fallidos},${r.tasa}%`,
+    ["Cliente", "Entregados", "Fallidos", "Tasa"]
+      .map(escapeCsvCell)
+      .join(DELIM),
+    ...data.clientes.map((r) =>
+      [r.nombre, r.entregados, r.fallidos, `${r.tasa}%`]
+        .map(escapeCsvCell)
+        .join(DELIM),
     ),
     "",
-    "Motivo fallo,Cantidad",
-    ...data.motivosFallido.map(
-      (m) => `${escapeCsv(m.motivo)},${m.count}`,
+    ["Motivo fallo", "Cantidad"].map(escapeCsvCell).join(DELIM),
+    ...data.motivosFallido.map((m) =>
+      [m.motivo, m.count].map(escapeCsvCell).join(DELIM),
     ),
   ];
-  return lines.join("\n");
+  return "\uFEFF" + lines.join("\r\n");
 }
 
 export async function GET(request: Request) {
@@ -140,7 +143,7 @@ export async function GET(request: Request) {
     const wb = XLSX.utils.book_new();
 
     const resumen = [
-      ["Informe Reparto", data.from, data.to],
+      ["Informe tukit", data.from, data.to],
       [],
       ["KPI", "Valor"],
       ["Envíos creados", data.kpis.creados],
@@ -190,43 +193,60 @@ export async function GET(request: Request) {
 
   if (tipo === "envios") {
     const envios = await fetchEnviosRows(from, to, logisticaId);
-    const header = "codigo,cliente,destinatario,direccion,estado,chofer,creado,actualizado";
-    const rows = envios.map(
-      (e) =>
-        `${escapeCsv(e.codigo)},${escapeCsv(e.cliente)},${escapeCsv(e.destinatario)},${escapeCsv(e.direccion)},${e.estado},${escapeCsv(e.chofer)},${e.creado},${e.actualizado}`,
+    const csv = buildCsv(
+      [
+        "codigo",
+        "cliente",
+        "destinatario",
+        "direccion",
+        "estado",
+        "chofer",
+        "creado",
+        "actualizado",
+      ],
+      envios.map((e) => [
+        e.codigo,
+        e.cliente,
+        e.destinatario,
+        e.direccion,
+        e.estado,
+        e.chofer,
+        e.creado,
+        e.actualizado,
+      ]),
     );
-    const csv = [header, ...rows].join("\n");
-    return new NextResponse(csv, {
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="envios-${data.from}_${data.to}.csv"`,
-      },
-    });
+    const { body, headers } = csvResponse(
+      csv,
+      `envios-${data.from}_${data.to}.csv`,
+    );
+    return new NextResponse(body, { headers });
   }
 
   if (tipo === "rutas") {
     const rutas = await fetchRutasRows(from, to, logisticaId);
-    const header = "chofer,fecha,estado,paradas,entregados,fallidos,tasa";
-    const rows = rutas.map(
-      (r) =>
-        `${escapeCsv(r.chofer)},${r.fecha},${r.estado},${r.paradas},${r.entregados},${r.fallidos},${r.tasa}%`,
+    const csv = buildCsv(
+      ["chofer", "fecha", "estado", "paradas", "entregados", "fallidos", "tasa"],
+      rutas.map((r) => [
+        r.chofer,
+        r.fecha,
+        r.estado,
+        r.paradas,
+        r.entregados,
+        r.fallidos,
+        `${r.tasa}%`,
+      ]),
     );
-    const csv = [header, ...rows].join("\n");
-    return new NextResponse(csv, {
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="rutas-${data.from}_${data.to}.csv"`,
-      },
-    });
+    const { body, headers } = csvResponse(
+      csv,
+      `rutas-${data.from}_${data.to}.csv`,
+    );
+    return new NextResponse(body, { headers });
   }
 
   const csv = buildSummaryCsv(data);
-  const filename = `informe-${data.from}_${data.to}.csv`;
-
-  return new NextResponse(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-    },
-  });
+  const { body, headers } = csvResponse(
+    csv,
+    `informe-${data.from}_${data.to}.csv`,
+  );
+  return new NextResponse(body, { headers });
 }

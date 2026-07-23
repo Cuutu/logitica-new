@@ -110,7 +110,7 @@ export function ChoferQrScanner() {
       <Button
         type="button"
         variant="outline"
-        className="min-h-11 w-full"
+        className="min-h-12 w-full text-sm font-semibold"
         onClick={handleOpen}
       >
         <QrCode className="mr-2 size-4" />

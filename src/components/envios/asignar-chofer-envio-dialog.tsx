@@ -1,0 +1,181 @@
+"use client";
+
+import { useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { RotateCcw, Truck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { updateEnvioEstado } from "@/app/admin/envios/actions";
+import type { EstadoEnvio } from "@/generated/prisma/client";
+import { cn } from "@/lib/utils";
+
+type ChoferOption = { id: string; nombre: string };
+
+export type AsignarChoferEnvioTarget = {
+  id: string;
+  barrio: string;
+  calle: string;
+  estado: EstadoEnvio;
+  choferId?: string | null;
+};
+
+export function AsignarChoferEnvioDialog({
+  envio,
+  choferes,
+  open,
+  onOpenChange,
+}: {
+  envio: AsignarChoferEnvioTarget | null;
+  choferes: ChoferOption[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+
+  const puedeVolverPendiente =
+    envio != null && envio.estado !== "PENDIENTE";
+
+  function assign(choferId: string) {
+    if (!envio || pending) return;
+
+    startTransition(async () => {
+      const result = await updateEnvioEstado({
+        envioId: envio.id,
+        estado: "ASIGNADO",
+        choferId,
+      });
+
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+
+      const chofer = choferes.find((c) => c.id === choferId);
+      toast.success(chofer ? `Asignado a ${chofer.nombre}` : "Envío asignado");
+      onOpenChange(false);
+      router.refresh();
+    });
+  }
+
+  function volverPendiente() {
+    if (!envio || pending) return;
+
+    startTransition(async () => {
+      const result = await updateEnvioEstado({
+        envioId: envio.id,
+        estado: "PENDIENTE",
+      });
+
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+
+      toast.success("Envío pendiente");
+      onOpenChange(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="flex max-h-[min(85dvh,520px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-sm"
+        showCloseButton
+      >
+        <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
+          <DialogTitle>Asignar chofer</DialogTitle>
+          <DialogDescription className="text-xs leading-relaxed sm:text-sm">
+            {envio ? (
+              <>
+                <span className="font-medium text-foreground">{envio.barrio}</span>
+                <span className="block truncate">{envio.calle}</span>
+              </>
+            ) : (
+              "Elegí quién reparte este envío."
+            )}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          {choferes.length === 0 ? (
+            <p className="px-1 py-6 text-center text-sm text-muted-foreground">
+              No hay choferes activos.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {choferes.map((chofer) => {
+                const selected = envio?.choferId === chofer.id;
+                return (
+                  <li key={chofer.id}>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => assign(chofer.id)}
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors touch-manipulation",
+                        "hover:border-primary/30 hover:bg-primary/5 active:bg-primary/10",
+                        selected && "border-primary/40 bg-primary/5",
+                        pending && "opacity-60",
+                      )}
+                    >
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <Truck className="size-4" aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">
+                          {chofer.nombre}
+                        </span>
+                        {selected ? (
+                          <span className="text-xs text-muted-foreground">
+                            Asignado ahora
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {puedeVolverPendiente ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={volverPendiente}
+              className={cn(
+                "mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3 py-3 text-sm font-medium text-muted-foreground transition-colors touch-manipulation",
+                "hover:border-muted-foreground/40 hover:bg-muted/40 hover:text-foreground",
+                pending && "opacity-60",
+              )}
+            >
+              <RotateCcw className="size-4 shrink-0" aria-hidden />
+              Volver a Pendiente
+            </button>
+          ) : null}
+        </div>
+
+        <div className="shrink-0 border-t p-3">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full"
+            onClick={() => onOpenChange(false)}
+            disabled={pending}
+          >
+            Cancelar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

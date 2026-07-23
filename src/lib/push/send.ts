@@ -13,7 +13,13 @@ function configureVapid() {
 
 export async function sendPushToChofer(
   choferId: string,
-  payload: { title: string; body: string; url?: string },
+  payload: {
+    title: string;
+    body: string;
+    url?: string;
+    tag?: string;
+    requireInteraction?: boolean;
+  },
 ) {
   if (!isPushConfigured()) return { sent: 0, skipped: true as const };
 
@@ -29,6 +35,8 @@ export async function sendPushToChofer(
     title: payload.title,
     body: payload.body,
     url: payload.url ?? `${getAppBaseUrl()}/chofer`,
+    tag: payload.tag,
+    requireInteraction: payload.requireInteraction,
   });
 
   let sent = 0;
@@ -61,7 +69,13 @@ export async function sendPushToChofer(
 
 export function sendPushToChoferAsync(
   choferId: string,
-  payload: { title: string; body: string; url?: string },
+  payload: {
+    title: string;
+    body: string;
+    url?: string;
+    tag?: string;
+    requireInteraction?: boolean;
+  },
 ) {
   void sendPushToChofer(choferId, payload);
 }

@@ -307,7 +307,7 @@ export async function markTiendanubeOrderDelivered(input: {
         fo.id,
         {
           status: "delivered",
-          description: "Entregado vía Reparto",
+          description: "Entregado vía tukit",
           address: input.address ?? "Argentina",
           happened_at: now,
         },

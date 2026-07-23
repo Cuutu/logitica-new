@@ -30,18 +30,88 @@ function rowFromRecord(row: Record<string, string>): SpreadsheetEnvioRow {
   };
 
   return {
-    destinatario: get("destinatario", "nombre", "cliente_final"),
-    telefono: get("telefono", "tel", "celular", "phone") || undefined,
-    email: get("email", "mail", "correo") || undefined,
-    direccion: get("direccion", "dirección", "address", "domicilio"),
-    cliente: get("cliente", "tienda", "empresa") || undefined,
-    ventana_desde: get("ventana_desde", "desde") || undefined,
-    ventana_hasta: get("ventana_hasta", "hasta") || undefined,
+    destinatario: get(
+      "destinatario",
+      "nombre",
+      "nombre_completo",
+      "receptor",
+      "cliente_final",
+      "buyer",
+      "comprador",
+    ),
+    telefono:
+      get("telefono", "tel", "celular", "phone", "whatsapp", "mobile") ||
+      undefined,
+    email: get("email", "mail", "correo", "e_mail") || undefined,
+    direccion: get(
+      "direccion",
+      "dirección",
+      "address",
+      "domicilio",
+      "calle",
+      "shipping_address",
+      "direccion_envio",
+    ),
+    cliente:
+      get("cliente", "tienda", "empresa", "seller", "vendedor", "shop") ||
+      undefined,
+    ventana_desde:
+      get("ventana_desde", "desde", "hora_desde", "from", "inicio") || undefined,
+    ventana_hasta:
+      get("ventana_hasta", "hasta", "hora_hasta", "to", "fin") || undefined,
   };
 }
 
 function recordsToRows(records: Record<string, string>[]) {
-  return records.map(rowFromRecord).filter((r) => r.destinatario || r.direccion);
+  return records
+    .map(rowFromRecord)
+    .filter((r) => r.destinatario || r.direccion);
+}
+
+function parseCsvText(text: string): SpreadsheetEnvioRow[] {
+  const result = Papa.parse<Record<string, string>>(text, {
+    header: true,
+    skipEmptyLines: true,
+    transformHeader: normalizeHeader,
+  });
+  return recordsToRows(result.data);
+}
+
+/**
+ * Repara CSV donde cada fila empieza con `"` mal puesto y traga columnas
+ * (ej. pedidos_demo_10.csv).
+ */
+export function repairBrokenCsvText(text: string): string {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines.length < 2) return text;
+
+  const header = lines[0] ?? "";
+  const repaired = lines.slice(1).map((line) => {
+    let L = line.trim();
+    if (!L) return L;
+
+    // Leading quote swallowed into first field: "a,b,c -> a,b,c
+    if (L.startsWith('"') && /^"[^"]*,/.test(L)) {
+      L = L.slice(1);
+      if (L.endsWith('"') && !L.endsWith('""')) {
+        L = L.slice(0, -1);
+      }
+    }
+
+    // ""Calle 123, Barrio"" -> "Calle 123, Barrio"
+    L = L.replace(/""([^"]+)""/g, '"$1"');
+    return L;
+  });
+
+  return [header, ...repaired].join("\n");
+}
+
+function looksLikeBrokenCsvParse(rows: SpreadsheetEnvioRow[]): boolean {
+  if (!rows.length) return true;
+  const usable = rows.filter(
+    (r) => r.destinatario?.trim() && r.direccion?.trim(),
+  ).length;
+  return usable / rows.length < 0.5;
 }
 
 export async function parseSpreadsheetFile(
@@ -50,13 +120,22 @@ export async function parseSpreadsheetFile(
   const name = file.name.toLowerCase();
 
   if (name.endsWith(".csv") || file.type === "text/csv") {
-    const text = await file.text();
-    const result = Papa.parse<Record<string, string>>(text, {
-      header: true,
-      skipEmptyLines: true,
-      transformHeader: normalizeHeader,
-    });
-    return recordsToRows(result.data);
+    const raw = await file.text();
+    let rows = parseCsvText(raw);
+
+    if (looksLikeBrokenCsvParse(rows)) {
+      const repaired = repairBrokenCsvText(raw);
+      const salvaged = parseCsvText(repaired);
+      if (
+        salvaged.filter((r) => r.destinatario?.trim() && r.direccion?.trim())
+          .length >
+        rows.filter((r) => r.destinatario?.trim() && r.direccion?.trim()).length
+      ) {
+        rows = salvaged;
+      }
+    }
+
+    return rows;
   }
 
   if (
@@ -90,4 +169,63 @@ export async function parseSpreadsheetFile(
 }
 
 export const SPREADSHEET_COLUMNS_HINT =
-  "destinatario, telefono, email, direccion, cliente (solo admin)";
+  "mínimo destinatario + dirección (cliente opcional en admin)";
+
+/** ¿La planilla ya tiene destinatario+dirección en la mayoría de filas? */
+export function spreadsheetLooksUsable(
+  rows: SpreadsheetEnvioRow[],
+  _opts?: { requireCliente?: boolean },
+): boolean {
+  if (rows.length === 0) return false;
+  const ok = rows.filter(
+    (r) => r.destinatario?.trim() && r.direccion?.trim(),
+  ).length;
+  return ok / rows.length >= 0.7;
+}
+
+/** ¿Falta columna cliente en la mayoría de filas? */
+export function spreadsheetMissingCliente(rows: SpreadsheetEnvioRow[]): boolean {
+  if (!rows.length) return true;
+  const withCliente = rows.filter((r) => r.cliente?.trim()).length;
+  return withCliente / rows.length < 0.5;
+}
+
+/**
+ * Texto para IA: header + primeras N filas (no el archivo entero).
+ */
+export async function spreadsheetFileToText(
+  file: File,
+  maxRows = 30,
+): Promise<string> {
+  const name = file.name.toLowerCase();
+
+  if (name.endsWith(".csv") || file.type === "text/csv") {
+    let text = await file.text();
+    if (looksLikeBrokenCsvParse(parseCsvText(text))) {
+      text = repairBrokenCsvText(text);
+    }
+    const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+    const header = lines[0] ?? "";
+    const body = lines.slice(1).filter((l) => l.trim()).slice(0, maxRows);
+    return [header, ...body].join("\n").slice(0, 40_000);
+  }
+
+  if (
+    name.endsWith(".xlsx") ||
+    name.endsWith(".xls") ||
+    file.type.includes("spreadsheet") ||
+    file.type.includes("excel")
+  ) {
+    const buffer = await file.arrayBuffer();
+    const wb = XLSX.read(buffer, { type: "array" });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    if (!sheet) return "";
+    const csv = XLSX.utils.sheet_to_csv(sheet);
+    const lines = csv.split(/\r?\n/);
+    const header = lines[0] ?? "";
+    const body = lines.slice(1).filter((l) => l.trim()).slice(0, maxRows);
+    return [header, ...body].join("\n").slice(0, 40_000);
+  }
+
+  throw new Error("Formato no soportado. Usá .xlsx, .xls o .csv");
+}

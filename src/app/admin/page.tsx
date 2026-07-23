@@ -1,26 +1,29 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 import { PageHeader } from "@/components/admin/page-header";
 import { DashboardMetricCard } from "@/components/admin/dashboard/dashboard-metric-card";
 import { DashboardLiveBanner } from "@/components/admin/dashboard/dashboard-live-banner";
-import { DashboardQuickActions } from "@/components/admin/dashboard/dashboard-quick-actions";
-import { TestNotificationsPanel } from "@/components/admin/dashboard/test-notifications-panel";
+// TEMP oculto — no borrar
+// import { DashboardQuickActions } from "@/components/admin/dashboard/dashboard-quick-actions";
+// import { TestNotificationsPanelLazy } from "@/components/admin/dashboard/test-notifications-panel-lazy";
 import { RutasAtrasadasAlert } from "@/components/admin/rutas-atrasadas-alert";
 import { InformesDailyChart } from "@/components/informes/informes-daily-chart";
 import { EstadoBadge } from "@/components/envios/estado-badge";
-import { getInformesData } from "@/lib/informes/query";
+import { getDashboardDailyChart } from "@/lib/informes/query";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
 import {
   envioWhereLogistica,
   rutaWhereLogistica,
 } from "@/lib/tenant";
-import {
-  isWhatsAppConfigured,
-  whatsAppTestPhone,
-  whatsAppTestTemplate,
-} from "@/lib/whatsapp/config";
-import { isEmailConfigured } from "@/lib/email/config";
+// TEMP oculto — no borrar
+// import {
+//   isWhatsAppConfigured,
+//   whatsAppTestPhone,
+//   whatsAppTestTemplate,
+// } from "@/lib/whatsapp/config";
+// import { isEmailConfigured } from "@/lib/email/config";
 import { cn } from "@/lib/utils";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import {
@@ -29,9 +32,9 @@ import {
   CheckCircle2,
   Route,
   Clock,
-  Map,
-  Tag,
-  Radio,
+  // Map,
+  // Tag,
+  // Radio,
 } from "lucide-react";
 
 function dayRange() {
@@ -40,6 +43,31 @@ function dayRange() {
     gte: new Date(`${d}T00:00:00`),
     lt: new Date(`${d}T23:59:59.999`),
   };
+}
+
+async function DashboardChart({ logisticaId }: { logisticaId: string }) {
+  const daily = await getDashboardDailyChart(7, logisticaId);
+  return (
+    <section className="surface-card p-5">
+      <h2 className="font-semibold">Últimos 7 días</h2>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        Entregas, fallos y altas de envíos
+      </p>
+      <div className="mt-4">
+        <InformesDailyChart data={daily} />
+      </div>
+    </section>
+  );
+}
+
+function ChartFallback() {
+  return (
+    <section className="surface-card p-5">
+      <h2 className="font-semibold">Últimos 7 días</h2>
+      <p className="mt-0.5 text-xs text-muted-foreground">Cargando gráfico…</p>
+      <div className="mt-4 h-56 animate-pulse rounded-xl bg-muted/60" />
+    </section>
+  );
 }
 
 export default async function AdminDashboardPage() {
@@ -61,10 +89,8 @@ export default async function AdminDashboardPage() {
     enviosHoy,
     rutasActivas,
     rutasHoy,
-    pendientes,
     recientes,
     rutasAtrasadas,
-    informes7d,
   ] = await Promise.all([
     prisma.envio.groupBy({
       by: ["estado"],
@@ -88,28 +114,32 @@ export default async function AdminDashboardPage() {
       orderBy: { createdAt: "desc" },
       take: 6,
     }),
-    prisma.envio.count({ where: { estado: "PENDIENTE", ...envioScope } }),
     prisma.envio.findMany({
       where: envioScope,
       orderBy: { createdAt: "desc" },
       take: 8,
-      include: { cliente: { select: { nombre: true } } },
+      select: {
+        id: true,
+        destinatario: true,
+        estado: true,
+        cliente: { select: { nombre: true } },
+      },
     }),
     getRutasAtrasadas(logisticaId, 5),
-    getInformesData(7, logisticaId),
   ]);
 
   const byEstado = Object.fromEntries(
     counts.map((c) => [c.estado, c._count._all]),
   ) as Partial<Record<EstadoEnvio, number>>;
 
-  const enCurso =
-    (byEstado.EN_CAMINO ?? 0) + (byEstado.ASIGNADO ?? 0);
+  const pendientes = byEstado.PENDIENTE ?? 0;
+  const enCurso = (byEstado.EN_CAMINO ?? 0) + (byEstado.ASIGNADO ?? 0);
 
   const intentosHoy = entregadosHoy + fallidosHoy;
   const tasaEntregaHoy =
     intentosHoy > 0 ? Math.round((entregadosHoy / intentosHoy) * 100) : null;
 
+  /* TEMP oculto — no borrar
   const quickActions = [
     {
       href: "/admin/en-vivo",
@@ -143,10 +173,14 @@ export default async function AdminDashboardPage() {
       icon: Map,
     },
   ];
+  */
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      <PageHeader title="Dashboard" description={`Resumen operativo — ${fechaLabel}`} />
+      <PageHeader
+        title="Dashboard"
+        description={`Resumen operativo — ${fechaLabel}`}
+      />
 
       <DashboardLiveBanner
         rutasActivas={rutasActivas}
@@ -155,9 +189,9 @@ export default async function AdminDashboardPage() {
         tasaEntregaHoy={tasaEntregaHoy}
       />
 
-      {rutasAtrasadas.length > 0 && (
+      {rutasAtrasadas.length > 0 ? (
         <RutasAtrasadasAlert rutas={rutasAtrasadas} compact />
-      )}
+      ) : null}
 
       <section aria-labelledby="dashboard-kpis">
         <h2 id="dashboard-kpis" className="sr-only">
@@ -194,7 +228,9 @@ export default async function AdminDashboardPage() {
             href="/admin/envios?estado=ENTREGADO"
             icon={CheckCircle2}
             tone="green"
-            hint={tasaEntregaHoy != null ? `${tasaEntregaHoy}% éxito` : undefined}
+            hint={
+              tasaEntregaHoy != null ? `${tasaEntregaHoy}% éxito` : undefined
+            }
           />
           <DashboardMetricCard
             label="Rutas activas"
@@ -207,15 +243,9 @@ export default async function AdminDashboardPage() {
         </div>
       </section>
 
-      <section className="surface-card p-5">
-        <h2 className="font-semibold">Últimos 7 días</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Entregas, fallos y altas de envíos
-        </p>
-        <div className="mt-4">
-          <InformesDailyChart data={informes7d.daily} />
-        </div>
-      </section>
+      <Suspense fallback={<ChartFallback />}>
+        <DashboardChart logisticaId={logisticaId} />
+      </Suspense>
 
       <div className="grid gap-6 xl:grid-cols-12">
         <section className="surface-card p-5 xl:col-span-7">
@@ -235,7 +265,7 @@ export default async function AdminDashboardPage() {
           </div>
 
           {rutasHoy.length === 0 ? (
-            <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-10 text-center">
+            <div className="rounded-2xl border border-dashed bg-muted/30 px-4 py-10 text-center">
               <Route className="mx-auto size-8 text-muted-foreground/50" />
               <p className="mt-2 text-sm font-medium text-muted-foreground">
                 Sin rutas hoy
@@ -264,12 +294,14 @@ export default async function AdminDashboardPage() {
                   <li key={ruta.id}>
                     <Link
                       href={`/admin/rutas/${ruta.id}`}
-                      className="interactive block rounded-lg border p-3 transition-colors duration-200 hover:bg-muted/40"
+                      className="interactive block rounded-xl border border-border/80 p-3.5 transition-colors duration-200 hover:bg-muted/40"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-medium">{ruta.chofer.user.nombre}</p>
+                            <p className="font-medium">
+                              {ruta.chofer.user.nombre}
+                            </p>
                             <span
                               className={cn(
                                 "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
@@ -297,10 +329,10 @@ export default async function AdminDashboardPage() {
                           className={cn(
                             "h-full rounded-full transition-[width] duration-300",
                             pct >= 80
-                              ? "bg-emerald-500"
+                              ? "bg-primary"
                               : pct >= 40
                                 ? "bg-amber-500"
-                                : "bg-slate-400",
+                                : "bg-muted-foreground/40",
                           )}
                           style={{ width: `${pct}%` }}
                         />
@@ -345,15 +377,17 @@ export default async function AdminDashboardPage() {
         </section>
       </div>
 
+      {/* TEMP oculto — no borrar
       <DashboardQuickActions actions={quickActions} />
 
-      <TestNotificationsPanel
+      <TestNotificationsPanelLazy
         whatsAppConfigured={isWhatsAppConfigured()}
         emailConfigured={isEmailConfigured()}
         defaultPhone={whatsAppTestPhone()}
         defaultEmail={process.env.EMAIL_TEST_TO?.trim() ?? ""}
         template={whatsAppTestTemplate()}
       />
+      */}
     </div>
   );
 }

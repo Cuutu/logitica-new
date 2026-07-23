@@ -22,7 +22,8 @@ export async function fetchPlaceSuggestions(
   url.searchParams.set("key", apiKey());
   url.searchParams.set("components", "country:ar");
   url.searchParams.set("language", "es");
-  url.searchParams.set("types", "address");
+  // geocode = calles + puntos; mejor para AR que solo "address"
+  url.searchParams.set("types", "geocode");
 
   const res = await fetch(url.toString(), { cache: "no-store" });
   if (!res.ok) return [];

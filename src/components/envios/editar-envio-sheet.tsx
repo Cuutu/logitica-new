@@ -2,23 +2,29 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AddressAutocomplete } from "@/components/envios/address-autocomplete";
+import { VentanaTextField } from "@/components/envios/ventana-text-field";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
-import { updateEnvio } from "@/app/admin/envios/actions";
+  ZonaSelectField,
+  type ZonaOption,
+} from "@/components/envios/zona-select-field";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import {
+  FormDialogActions,
+  FormDialogBody,
+  FormDialogContent,
+  FormFieldLabel,
+} from "@/components/admin/form-dialog";
+import { updateEnvio } from "@/app/admin/envios/detail-actions";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { toDatetimeLocalAr } from "@/lib/timezone-ar";
 
 type Envio = {
   id: string;
@@ -30,18 +36,22 @@ type Envio = {
   ventanaDesde: Date | null;
   ventanaHasta: Date | null;
   estado: string;
+  zonaId?: string | null;
+  zonaManual?: boolean;
 };
 
-function toDatetimeLocal(d: Date | null) {
-  if (!d) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-export function EditarEnvioSheet({ envio }: { envio: Envio }) {
+export function EditarEnvioSheet({
+  envio,
+  zonas = [],
+}: {
+  envio: Envio;
+  zonas?: ZonaOption[];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [zonaId, setZonaId] = useState<string | null>(envio.zonaId ?? null);
+  const [zonaManual, setZonaManual] = useState(envio.zonaManual ?? false);
 
   if (envio.estado === "ENTREGADO") return null;
 
@@ -66,6 +76,8 @@ export function EditarEnvioSheet({ envio }: { envio: Envio }) {
         ventanaHasta: (form.get("ventanaHasta") as string) || undefined,
         lat: Number.isFinite(lat) ? lat : null,
         lng: Number.isFinite(lng) ? lng : null,
+        zonaId,
+        zonaManual,
       });
 
       if ("error" in result && result.error) {
@@ -73,7 +85,7 @@ export function EditarEnvioSheet({ envio }: { envio: Envio }) {
         return;
       }
 
-      toast.success("Envío actualizado — dirección re-geocodificada si cambió");
+      toast.success("Envío actualizado");
       setOpen(false);
       router.refresh();
     });
@@ -81,82 +93,139 @@ export function EditarEnvioSheet({ envio }: { envio: Envio }) {
 
   return (
     <AdminWriteOnly>
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
-        Editar
-      </SheetTrigger>
-      <SheetContent className="overflow-y-auto sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle>Editar envío</SheetTitle>
-        </SheetHeader>
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="destinatario">Destinatario *</Label>
-            <Input
-              id="destinatario"
-              name="destinatario"
-              defaultValue={envio.destinatario}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="telefono">Teléfono</Label>
-            <Input
-              id="telefono"
-              name="telefono"
-              defaultValue={envio.telefono ?? ""}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              defaultValue={envio.email ?? ""}
-            />
-          </div>
-          <AddressAutocomplete
-            id={`direccion-${envio.id}`}
-            label="Dirección *"
-            defaultValue={envio.direccion}
-            required
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="ventanaDesde">Ventana desde</Label>
-              <Input
-                id="ventanaDesde"
-                name="ventanaDesde"
-                type="datetime-local"
-                defaultValue={toDatetimeLocal(envio.ventanaDesde)}
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) {
+            setZonaId(envio.zonaId ?? null);
+            setZonaManual(envio.zonaManual ?? false);
+          }
+        }}
+      >
+        <DialogTrigger
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+        >
+          Editar
+        </DialogTrigger>
+
+        {open ? (
+        <FormDialogContent
+          icon={<Pencil />}
+          title="Editar envío"
+          description="Si cambiás la dirección, se vuelve a geocodificar."
+          className="sm:max-w-xl"
+        >
+          <form onSubmit={handleSubmit}>
+            <FormDialogBody>
+              <div className="space-y-2">
+                <FormFieldLabel htmlFor="destinatario">
+                  Destinatario *
+                </FormFieldLabel>
+                <Input
+                  id="destinatario"
+                  name="destinatario"
+                  required
+                  defaultValue={envio.destinatario}
+                  className="h-11"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <FormFieldLabel htmlFor="telefono">Teléfono</FormFieldLabel>
+                  <Input
+                    id="telefono"
+                    name="telefono"
+                    type="tel"
+                    defaultValue={envio.telefono ?? ""}
+                    className="h-11"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <FormFieldLabel htmlFor="email">Email</FormFieldLabel>
+                  <Input
+                    id="email"
+                    name="email"
+                    type="email"
+                    defaultValue={envio.email ?? ""}
+                    className="h-11"
+                  />
+                </div>
+              </div>
+
+              <AddressAutocomplete
+                id={`direccion-${envio.id}`}
+                label="Dirección *"
+                defaultValue={envio.direccion}
+                required
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="ventanaHasta">Ventana hasta</Label>
-              <Input
-                id="ventanaHasta"
-                name="ventanaHasta"
-                type="datetime-local"
-                defaultValue={toDatetimeLocal(envio.ventanaHasta)}
+
+              <ZonaSelectField
+                zonas={zonas}
+                value={zonaId}
+                zonaManual={zonaManual}
+                onChange={(id, manual) => {
+                  setZonaId(id);
+                  setZonaManual(manual);
+                }}
               />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="notasEntrega">Notas</Label>
-            <Textarea
-              id="notasEntrega"
-              name="notasEntrega"
-              defaultValue={envio.notasEntrega ?? ""}
-              rows={2}
-            />
-          </div>
-          <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Guardando..." : "Guardar cambios"}
-          </Button>
-        </form>
-      </SheetContent>
-    </Sheet>
+
+              <div className="rounded-xl border bg-muted/30 p-4">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Ventana horaria (hora Argentina)
+                </p>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  El chofer ve el límite. 15 min antes del “Hasta”, si no
+                  entregó, recibe alerta push.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <VentanaTextField
+                    id="ventanaDesde"
+                    name="ventanaDesde"
+                    label="Desde"
+                    defaultValue={toDatetimeLocalAr(envio.ventanaDesde)}
+                    placeholder="hoy 9:00"
+                  />
+                  <VentanaTextField
+                    id="ventanaHasta"
+                    name="ventanaHasta"
+                    label="Hasta (límite)"
+                    defaultValue={toDatetimeLocalAr(envio.ventanaHasta)}
+                    placeholder="hoy 19:00"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <FormFieldLabel htmlFor="notasEntrega">Notas</FormFieldLabel>
+                <Textarea
+                  id="notasEntrega"
+                  name="notasEntrega"
+                  defaultValue={envio.notasEntrega ?? ""}
+                  rows={2}
+                  className="resize-none"
+                />
+              </div>
+            </FormDialogBody>
+
+            <FormDialogActions>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(false)}
+                disabled={pending}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={pending} className="min-w-[120px]">
+                {pending ? "Guardando..." : "Guardar"}
+              </Button>
+            </FormDialogActions>
+          </form>
+        </FormDialogContent>
+        ) : null}
+      </Dialog>
     </AdminWriteOnly>
   );
 }

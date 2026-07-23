@@ -6,7 +6,7 @@ export function homeForRol(
   if (rol === "SUPERADMIN") return "/superadmin";
   if (rol === "ADMIN" || rol === "SUPERVISOR") {
     if (!logisticaId || logisticaActiva === false) return "/login?relogin=1";
-    return "/admin";
+    return "/admin/inicio";
   }
   if (rol === "CLIENTE") {
     if (logisticaActiva === false) return "/login?relogin=1";

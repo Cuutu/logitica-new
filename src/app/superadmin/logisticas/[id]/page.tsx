@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/tenant";
-import { toggleLogisticaActiva, updateLogistica } from "@/app/superadmin/actions";
+import { toggleLogisticaActiva, updateLogistica, updateLogisticaBranding } from "@/app/superadmin/actions";
 import { LogisticaAdminUsersPanel } from "@/components/superadmin/logistica-admin-users-panel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -126,6 +126,57 @@ export default async function LogisticaDetailPage({
               />
             </div>
             <Button type="submit">Guardar</Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Branding</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form
+            action={async (fd) => {
+              "use server";
+              await updateLogisticaBranding(id, {
+                logoUrl: String(fd.get("logoUrl") ?? ""),
+                colorPrimary: String(fd.get("colorPrimary") ?? ""),
+              });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="logoUrl">Logo URL</Label>
+              <Input
+                id="logoUrl"
+                name="logoUrl"
+                type="url"
+                placeholder="https://…/logo.png"
+                defaultValue={logistica.logoUrl ?? ""}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="colorPrimary">Color primario</Label>
+              <div className="flex items-center gap-3">
+                <Input
+                  id="colorPrimary"
+                  name="colorPrimary"
+                  placeholder="#2563eb"
+                  defaultValue={logistica.colorPrimary ?? ""}
+                  className="max-w-xs"
+                />
+                {logistica.colorPrimary && (
+                  <span
+                    className="size-8 rounded-md border"
+                    style={{ backgroundColor: logistica.colorPrimary }}
+                  />
+                )}
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Se ve en panel /admin de esta logística (logo + color ícono).
+            </p>
+            <Button type="submit">Guardar branding</Button>
           </form>
         </CardContent>
       </Card>

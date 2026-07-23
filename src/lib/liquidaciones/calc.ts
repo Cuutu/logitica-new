@@ -7,14 +7,16 @@ export type LiquidacionPreview = {
   entregas: number;
   fallidos: number;
   rutas: number;
+  colectas: number;
   total: number;
   montoPorEntrega: number;
-  montoPorRuta: number;
+  montoPorColecta: number;
   lineas: {
     rutaId: string;
     fecha: Date;
     entregas: number;
     fallidos: number;
+    colectas: number;
     monto: number;
   }[];
 };
@@ -42,7 +44,7 @@ export async function previewLiquidacion(input: {
   }
 
   const montoPorEntrega = toNum(tarifa.montoPorEntrega);
-  const montoPorRuta = toNum(tarifa.montoPorRuta);
+  const montoPorColecta = toNum(tarifa.montoPorColecta);
 
   const rutas = await prisma.ruta.findMany({
     where: {
@@ -60,18 +62,23 @@ export async function previewLiquidacion(input: {
   const lineas = rutas.map((r) => {
     const entregas = r.envios.filter((e) => e.estado === "ENTREGADO").length;
     const fallidos = r.envios.filter((e) => e.estado === "FALLIDO").length;
-    const monto = entregas * montoPorEntrega + montoPorRuta;
+    // 1 colecta por ruta (retiro en origen del día)
+    const colectas = 1;
+    const monto =
+      entregas * montoPorEntrega + colectas * montoPorColecta;
     return {
       rutaId: r.id,
       fecha: r.fecha,
       entregas,
       fallidos,
+      colectas,
       monto,
     };
   });
 
   const entregas = lineas.reduce((a, l) => a + l.entregas, 0);
   const fallidos = lineas.reduce((a, l) => a + l.fallidos, 0);
+  const colectas = lineas.reduce((a, l) => a + l.colectas, 0);
   const total = lineas.reduce((a, l) => a + l.monto, 0);
 
   return {
@@ -80,9 +87,10 @@ export async function previewLiquidacion(input: {
     entregas,
     fallidos,
     rutas: rutas.length,
+    colectas,
     total,
     montoPorEntrega,
-    montoPorRuta,
+    montoPorColecta,
     lineas,
   };
 }
@@ -140,10 +148,4 @@ export async function createLiquidacion(input: {
   return { liquidacionId: liquidacion.id, total: preview.total };
 }
 
-export function formatMoney(n: number) {
-  return new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency: "ARS",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
+export { formatMoney } from "@/lib/liquidaciones/format";

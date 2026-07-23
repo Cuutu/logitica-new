@@ -1,3 +1,4 @@
+import { LogOut } from "lucide-react";
 import { requireAdmin } from "@/lib/session";
 import { signOut } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -13,19 +14,33 @@ export default async function AdminLayout({
 
   const canWrite = session.user.rol === "ADMIN";
 
-  const signOutForm = (
-    <form
-      action={async () => {
-        "use server";
-        await signOut({ redirectTo: "/login" });
-      }}
-    >
+  async function doSignOut() {
+    "use server";
+    await signOut({ redirectTo: "/login" });
+  }
+
+  const signOutHeader = (
+    <form action={doSignOut}>
       <Button
         type="submit"
         variant="outline"
         size="sm"
-        className="w-full border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-sidebar-accent"
+        className="h-9 rounded-full px-4 text-sm font-medium"
       >
+        Salir
+      </Button>
+    </form>
+  );
+
+  const signOutSidebar = (
+    <form action={doSignOut}>
+      <Button
+        type="submit"
+        variant="outline"
+        size="sm"
+        className="w-full justify-start gap-3 rounded-xl border-sidebar-border/70 bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      >
+        <LogOut className="size-4" />
         Salir
       </Button>
     </form>
@@ -36,8 +51,17 @@ export default async function AdminLayout({
       <AdminShell
         userName={session.user.nombre}
         rol={session.user.rol}
-        logisticaNombre={session.user.logisticaNombre}
-        signOutForm={signOutForm}
+        branding={
+          session.user.logisticaNombre
+            ? {
+                nombre: session.user.logisticaNombre,
+                logoUrl: session.user.logisticaLogoUrl,
+                colorPrimary: session.user.logisticaColorPrimary,
+              }
+            : null
+        }
+        signOutHeader={signOutHeader}
+        signOutForm={signOutSidebar}
       >
         {children}
       </AdminShell>

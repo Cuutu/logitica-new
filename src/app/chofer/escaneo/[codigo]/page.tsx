@@ -24,7 +24,7 @@ function EscaneoShell({
   codigo?: string;
 }) {
   return (
-    <div className="min-h-dvh overscroll-contain-y bg-gradient-to-b from-teal-50/80 to-background pb-safe">
+    <div className="overscroll-contain-y bg-background bg-[radial-gradient(ellipse_at_top,rgba(5,186,117,0.11),transparent_42%)] pb-safe">
       <div className="mx-auto flex min-h-screen max-w-lg flex-col px-4 pb-10 pt-6">
         <header className="mb-6">
           <Link

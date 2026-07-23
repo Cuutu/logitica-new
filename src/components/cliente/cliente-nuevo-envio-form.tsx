@@ -3,15 +3,15 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { PackagePlus } from "lucide-react";
 import { AddressAutocomplete } from "@/components/envios/address-autocomplete";
+import { VentanaTextField } from "@/components/envios/ventana-text-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createEnvioCliente } from "@/app/cliente/actions";
 
-export function ClienteNuevoEnvioForm() {
+export function ClienteNuevoEnvioForm({ onSuccess }: { onSuccess?: () => void }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -43,6 +43,11 @@ export function ClienteNuevoEnvioForm() {
       }
 
       toast.success("Envío creado — queda pendiente de asignación");
+      if (onSuccess) {
+        onSuccess();
+        router.refresh();
+        return;
+      }
       router.push(result.envioId ? `/cliente/envios/${result.envioId}` : "/cliente/envios");
       router.refresh();
     });
@@ -50,18 +55,6 @@ export function ClienteNuevoEnvioForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="flex items-start gap-3">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <PackagePlus className="size-5" />
-        </div>
-        <div>
-          <h1 className="text-xl font-bold">Nuevo envío</h1>
-          <p className="text-sm text-muted-foreground">
-            Se geocodifica al guardar. El operador lo asigna a ruta.
-          </p>
-        </div>
-      </div>
-
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="destinatario">Destinatario *</Label>
@@ -77,14 +70,18 @@ export function ClienteNuevoEnvioForm() {
         </div>
         <AddressAutocomplete id="cliente-direccion" required />
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="ventanaDesde">Ventana desde</Label>
-            <Input id="ventanaDesde" name="ventanaDesde" type="datetime-local" className="h-10" />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="ventanaHasta">Ventana hasta</Label>
-            <Input id="ventanaHasta" name="ventanaHasta" type="datetime-local" className="h-10" />
-          </div>
+          <VentanaTextField
+            id="ventanaDesde"
+            name="ventanaDesde"
+            label="Ventana desde"
+            placeholder="hoy 9:00"
+          />
+          <VentanaTextField
+            id="ventanaHasta"
+            name="ventanaHasta"
+            label="Ventana hasta"
+            placeholder="hoy 19:00"
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="notasEntrega">Notas para el chofer</Label>

@@ -4,10 +4,41 @@ import {
   isMarcarEventoIdempotent,
 } from "@/lib/envio/marcar-evento";
 import { normalizeWhatsAppPhone, getWhatsAppTestCandidates } from "@/lib/whatsapp/phone";
+import { parseTrackingInput } from "@/lib/seguimiento-parse";
 import { sortParadasMerged } from "@/lib/rutas/chofer-dia";
 import { applyLocalOverrides } from "@/lib/chofer-offline/route-cache";
 import { choferPhoneHref } from "@/lib/chofer-offline/utils";
 import type { ChoferDiaView } from "@/lib/rutas/chofer-dia";
+
+describe("parseTrackingInput", () => {
+  it("acepta código crudo y con #", () => {
+    expect(parseTrackingInput("DRCW3XNV")).toBe("DRCW3XNV");
+    expect(parseTrackingInput("#abc123xyz")).toBe("abc123xyz");
+  });
+
+  it("extrae código desde URL", () => {
+    expect(
+      parseTrackingInput("https://www.tukit.app/seguimiento/cm123abc"),
+    ).toBe("cm123abc");
+    expect(parseTrackingInput("tukit.app/seguimiento/cm123abc?x=1")).toBe(
+      "cm123abc",
+    );
+  });
+
+  it("rechaza basura", () => {
+    expect(parseTrackingInput("")).toBeNull();
+    expect(parseTrackingInput("ab")).toBeNull();
+    expect(parseTrackingInput("hola@mundo")).toBeNull();
+  });
+});
+
+describe("formatNumeroEnvio", () => {
+  it("muestra últimos 8 en mayúsculas", async () => {
+    const { formatNumeroEnvio } = await import("@/lib/etiquetas/format");
+    expect(formatNumeroEnvio("cmabcdefghijklmnop")).toBe("IJKLMNOP");
+    expect(formatNumeroEnvio("corto")).toBe("CORTO");
+  });
+});
 
 describe("normalizeWhatsAppPhone", () => {
   it("normaliza celular CABA con 0 y 15", () => {
@@ -86,6 +117,28 @@ describe("sortParadasMerged", () => {
   });
 });
 
+describe("esProximaParadaEnRuta", () => {
+  it("solo la primera no entregada ve GPS", async () => {
+    const { esProximaParadaEnRuta } = await import("@/lib/seguimiento-mapa");
+    const siblings = [
+      { id: "julieta", estado: "EN_CAMINO" as const, orden: 1 },
+      { id: "agustin", estado: "EN_CAMINO" as const, orden: 2 },
+    ];
+    expect(esProximaParadaEnRuta("julieta", siblings)).toBe(true);
+    expect(esProximaParadaEnRuta("agustin", siblings)).toBe(false);
+  });
+
+  it("pasa al siguiente cuando la actual se entrega", async () => {
+    const { esProximaParadaEnRuta } = await import("@/lib/seguimiento-mapa");
+    const siblings = [
+      { id: "julieta", estado: "ENTREGADO" as const, orden: 1 },
+      { id: "agustin", estado: "EN_CAMINO" as const, orden: 2 },
+    ];
+    expect(esProximaParadaEnRuta("julieta", siblings)).toBe(false);
+    expect(esProximaParadaEnRuta("agustin", siblings)).toBe(true);
+  });
+});
+
 describe("applyLocalOverrides", () => {
   const base: ChoferDiaView = {
     rutas: [{ id: "r1", createdAt: new Date() }],
@@ -98,6 +151,8 @@ describe("applyLocalOverrides", () => {
         estado: "EN_CAMINO",
         orden: 1,
         notasEntrega: null,
+        ventanaDesde: null,
+        ventanaHasta: null,
         rutaId: "r1",
         ordenDisplay: 1,
       },
@@ -109,6 +164,8 @@ describe("applyLocalOverrides", () => {
         estado: "ASIGNADO",
         orden: 2,
         notasEntrega: null,
+        ventanaDesde: null,
+        ventanaHasta: null,
         rutaId: "r1",
         ordenDisplay: 2,
       },

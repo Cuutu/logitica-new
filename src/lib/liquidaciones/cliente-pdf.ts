@@ -14,6 +14,7 @@ export type LiquidacionPdfData = {
   notas: string | null;
   cerradaAt: Date | null;
   pagadaAt: Date | null;
+  porZona?: { zonaNombre: string; cantidad: number; subtotal: number }[];
 };
 
 function fmtDate(d: Date) {
@@ -41,7 +42,7 @@ export async function buildLiquidacionClientePdf(
 
   let y = 780;
 
-  page.drawText("REPARTO", { x: 50, y, size: 22, font: bold, color: accent });
+  page.drawText("TUKIT", { x: 50, y, size: 22, font: bold, color: accent });
   y -= 28;
   page.drawText("Liquidación de entregas", { x: 50, y, size: 14, font: bold });
   y -= 36;
@@ -52,7 +53,7 @@ export async function buildLiquidacionClientePdf(
     ["Estado", ESTADO_LABEL[data.estado] ?? data.estado],
     ["Entregas exitosas", String(data.entregas)],
     ["Entregas fallidas", String(data.fallidos)],
-    ["Tarifa unitaria", formatMoney(data.tarifaUnit)],
+    ["Tarifa promedio", formatMoney(data.tarifaUnit)],
     ["Total", formatMoney(data.total)],
   ];
 
@@ -67,6 +68,25 @@ export async function buildLiquidacionClientePdf(
     page.drawText(label, { x: 50, y, size: 10, font: bold, color: rgb(0.35, 0.35, 0.35) });
     page.drawText(value, { x: 220, y, size: 11, font });
     y -= 22;
+  }
+
+  if (data.porZona?.length) {
+    y -= 8;
+    page.drawText("Desglose por cordón", {
+      x: 50,
+      y,
+      size: 11,
+      font: bold,
+    });
+    y -= 18;
+    for (const z of data.porZona) {
+      page.drawText(
+        `${z.zonaNombre}: ${z.cantidad} × → ${formatMoney(z.subtotal)}`,
+        { x: 50, y, size: 10, font },
+      );
+      y -= 16;
+      if (y < 80) break;
+    }
   }
 
   y -= 10;

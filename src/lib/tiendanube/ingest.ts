@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { geocodeAddress } from "@/lib/geocoding";
+import { backfillEnvioCoords } from "@/lib/import-geocode";
 import { decryptSecret } from "@/lib/integraciones/crypto";
 import { logIntegracion } from "@/lib/integraciones/log";
 import {
@@ -99,6 +100,8 @@ export async function ingestTiendanubeOrder(
   void import("@/lib/notifications/envio").then((m) =>
     m.notifyEnvioCreadoAsync(envio.id),
   );
+
+  backfillEnvioCoords([envio.id]);
 
   return { status: "created", envioId: envio.id, externalId };
 }

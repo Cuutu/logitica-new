@@ -113,7 +113,7 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
           <div>
             <h2 className="font-semibold">Mercado Libre Flex — OAuth</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Vendedor ML con Flex autoriza Reparto. Pedidos Flex entran como
+              Vendedor ML con Flex autoriza tukit. Pedidos Flex entran como
               envíos pendientes.
             </p>
           </div>
@@ -140,7 +140,7 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
           <div>
             <h2 className="font-semibold">Tiendanube — OAuth</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Flujo oficial. El dueño de la tienda autoriza Reparto.
+              Flujo oficial. El dueño de la tienda autoriza tukit.
             </p>
           </div>
           <AdminWriteOnly>
@@ -174,7 +174,7 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
           <p className="mt-1 text-sm text-muted-foreground">
             Si la URL de TN tiene{" "}
             <code className="rounded bg-muted px-1">code=...</code> pero no llega
-            a Reparto, pegalo acá. Vence en ~5 min.
+            a tukit, pegalo acá. Vence en ~5 min.
           </p>
         </div>
         <AdminWriteOnly>
@@ -346,7 +346,7 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
             <code className="rounded bg-muted px-1">read_fulfillment_orders</code>,{" "}
             <code className="rounded bg-muted px-1">write_fulfillment_orders</code>
           </li>
-          <li>Entregado en Reparto → sync auto a TN (pedido marcado entregado)</li>
+          <li>Entregado en tukit → sync auto a TN (pedido marcado entregado)</li>
           <li>Redirect URL = callback de arriba</li>
           <li>Webhooks LGPD en pestaña Privacidad (ver abajo)</li>
           <li>Variables Vercel: TIENDANUBE_APP_ID, TIENDANUBE_APP_SECRET, TIENDANUBE_USER_AGENT</li>

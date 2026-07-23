@@ -60,7 +60,7 @@ export function ConectarTiendanubeOAuth({
   return (
     <div className="space-y-3">
       <div className="space-y-2">
-        <Label>Cliente Reparto (marca / vendedor)</Label>
+        <Label>Cliente tukit (marca / vendedor)</Label>
         <Select value={clienteId} onValueChange={(v) => v && setClienteId(v)}>
           <SelectTrigger className="min-h-10">
             <SelectValue placeholder="Elegir cliente" />

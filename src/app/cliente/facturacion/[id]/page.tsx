@@ -3,6 +3,10 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { formatMoney } from "@/lib/liquidaciones/calc";
+import {
+  saldoPendiente,
+  totalACobrar,
+} from "@/lib/liquidaciones/cliente-liquidacion-utils";
 import { ENVIO_ORIGEN_LABELS } from "@/lib/constants";
 import { LiquidacionPdfLink } from "@/components/cliente/liquidacion-pdf-link";
 import { Badge } from "@/components/ui/badge";
@@ -29,31 +33,31 @@ export default async function ClienteLiquidacionDetailPage({ params }: PageProps
       id,
       clienteId: session.user.clienteId!,
       estado: { not: "BORRADOR" },
+      consolidadaEnId: null,
+    },
+    include: {
+      lineas: {
+        orderBy: { monto: "desc" },
+        include: {
+          envio: {
+            select: {
+              id: true,
+              codigo: true,
+              destinatario: true,
+              direccion: true,
+              estado: true,
+              origen: true,
+              updatedAt: true,
+            },
+          },
+        },
+      },
     },
   });
 
   if (!liquidacion) notFound();
 
-  const envios = await prisma.envio.findMany({
-    where: {
-      clienteId: session.user.clienteId!,
-      estado: { in: ["ENTREGADO", "FALLIDO"] },
-      updatedAt: {
-        gte: liquidacion.periodoDesde,
-        lte: liquidacion.periodoHasta,
-      },
-    },
-    orderBy: { updatedAt: "desc" },
-    select: {
-      id: true,
-      codigo: true,
-      destinatario: true,
-      direccion: true,
-      estado: true,
-      origen: true,
-      updatedAt: true,
-    },
-  });
+  const envios = liquidacion.lineas.map((l) => l.envio);
 
   return (
     <div className="space-y-6">
@@ -68,7 +72,7 @@ export default async function ClienteLiquidacionDetailPage({ params }: PageProps
         <div>
           <h1 className="text-2xl font-bold">Liquidación</h1>
           <p className="text-sm text-muted-foreground">
-            {fmtDate(liquidacion.periodoDesde)} – {fmtDate(liquidacion.periodoHasta)}
+            {fmtDate(liquidacion.createdAt)}
           </p>
         </div>
         <LiquidacionPdfLink id={liquidacion.id} />
@@ -80,20 +84,32 @@ export default async function ClienteLiquidacionDetailPage({ params }: PageProps
           <p className="text-2xl font-bold tabular-nums">{liquidacion.entregas}</p>
         </div>
         <div className="surface-card p-4">
-          <p className="text-xs text-muted-foreground">Fallidos</p>
-          <p className="text-2xl font-bold tabular-nums">{liquidacion.fallidos}</p>
-        </div>
-        <div className="surface-card p-4">
-          <p className="text-xs text-muted-foreground">Tarifa unit.</p>
+          <p className="text-xs text-muted-foreground">Envíos nuevos</p>
           <p className="text-lg font-bold tabular-nums">
-            {formatMoney(Number(liquidacion.tarifaUnit))}
-          </p>
-        </div>
-        <div className="surface-card p-4">
-          <p className="text-xs text-muted-foreground">Total</p>
-          <p className="text-2xl font-bold tabular-nums">
             {formatMoney(Number(liquidacion.total))}
           </p>
+        </div>
+        {Number(liquidacion.saldoAnterior) > 0 ? (
+          <div className="surface-card p-4">
+            <p className="text-xs text-muted-foreground">Deuda anterior</p>
+            <p className="text-lg font-bold tabular-nums">
+              {formatMoney(Number(liquidacion.saldoAnterior))}
+            </p>
+          </div>
+        ) : null}
+        <div className="surface-card p-4">
+          <p className="text-xs text-muted-foreground">Total a cobrar</p>
+          <p className="text-2xl font-bold tabular-nums">
+            {formatMoney(totalACobrar(liquidacion))}
+          </p>
+          {Number(liquidacion.montoPagado) > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Pagado {formatMoney(Number(liquidacion.montoPagado))}
+              {saldoPendiente(liquidacion) > 0
+                ? ` · Pend. ${formatMoney(saldoPendiente(liquidacion))}`
+                : ""}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -119,7 +135,7 @@ export default async function ClienteLiquidacionDetailPage({ params }: PageProps
       </div>
 
       <section className="space-y-3">
-        <h2 className="font-semibold">Envíos del período ({envios.length})</h2>
+        <h2 className="font-semibold">Envíos incluidos ({envios.length})</h2>
         {envios.length === 0 ? (
           <p className="text-sm text-muted-foreground">Sin envíos en este rango</p>
         ) : (

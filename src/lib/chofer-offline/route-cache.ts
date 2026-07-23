@@ -25,6 +25,14 @@ export function dispatchLocalEstado(override: LocalEstadoOverride) {
   );
 }
 
+function serializeParada(e: ChoferDiaView["envios"][number]) {
+  return {
+    ...e,
+    ventanaDesde: e.ventanaDesde?.toISOString() ?? null,
+    ventanaHasta: e.ventanaHasta?.toISOString() ?? null,
+  };
+}
+
 export function serializeChoferDia(dia: ChoferDiaView): CachedChoferDia {
   return {
     ...dia,
@@ -32,19 +40,39 @@ export function serializeChoferDia(dia: ChoferDiaView): CachedChoferDia {
       id: r.id,
       createdAt: r.createdAt.toISOString(),
     })),
+    envios: dia.envios.map(serializeParada),
+    paradaActiva: dia.paradaActiva
+      ? serializeParada(dia.paradaActiva)
+      : undefined,
     cachedAt: new Date().toISOString(),
   };
 }
 
 export function deserializeChoferDia(cached: CachedChoferDia): ChoferDiaView {
   const { cachedAt: _c, ...rest } = cached;
+  const envios = cached.envios.map((e) => ({
+    ...e,
+    ventanaDesde: e.ventanaDesde ? new Date(e.ventanaDesde) : null,
+    ventanaHasta: e.ventanaHasta ? new Date(e.ventanaHasta) : null,
+  }));
   return {
     ...rest,
+    envios,
     rutas: cached.rutas.map((r) => ({
       id: r.id,
       createdAt: new Date(r.createdAt),
     })),
-    paradaActiva: cached.paradaActiva,
+    paradaActiva: cached.paradaActiva
+      ? envios.find((e) => e.id === cached.paradaActiva!.id) ?? {
+          ...cached.paradaActiva,
+          ventanaDesde: cached.paradaActiva.ventanaDesde
+            ? new Date(cached.paradaActiva.ventanaDesde)
+            : null,
+          ventanaHasta: cached.paradaActiva.ventanaHasta
+            ? new Date(cached.paradaActiva.ventanaHasta)
+            : null,
+        }
+      : undefined,
   };
 }
 

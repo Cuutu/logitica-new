@@ -8,7 +8,7 @@ export function isEmailConfigured() {
 
 export function emailFrom() {
   const email = process.env.EMAIL_FROM?.trim() ?? "";
-  const name = process.env.EMAIL_FROM_NAME?.trim() || "Reparto";
+  const name = process.env.EMAIL_FROM_NAME?.trim() || "tukit.app";
   return { email, name, formatted: `${name} <${email}>` };
 }
 
@@ -17,5 +17,5 @@ export function appUrl() {
 }
 
 export function brandName() {
-  return process.env.EMAIL_BRAND_NAME?.trim() || "Reparto";
+  return process.env.EMAIL_BRAND_NAME?.trim() || "tukit.app";
 }

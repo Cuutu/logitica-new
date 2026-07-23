@@ -119,7 +119,7 @@ ${emailHead(input.title)}
                   <td valign="middle">${logoMark(40)}</td>
                   <td valign="middle" style="padding-left:14px;">
                     <div style="font-size:18px;font-weight:700;color:${C.text};letter-spacing:-0.02em;">${brand}</div>
-                    <div style="font-size:12px;font-weight:500;color:${C.muted};margin-top:2px;">Logística última milla</div>
+                    <div style="font-size:12px;font-weight:500;color:${C.muted};margin-top:2px;">Operación logística</div>
                   </td>
                 </tr></table>
               </td>
@@ -159,8 +159,8 @@ ${emailHead(input.title)}
                 <div style="font-size:13px;font-weight:600;color:${C.text};margin-bottom:12px;">Información</div>
                 <div style="font-size:12px;line-height:1.7;color:${C.muted};">
                   Correo automático — no responder.<br/>
-                  <a href="${base}" style="color:${C.muted};text-decoration:underline;">Términos</a> ·
-                  <a href="${base}" style="color:${C.muted};text-decoration:underline;">Privacidad</a>
+                  <a href="${base}/terminos" style="color:${C.muted};text-decoration:underline;">Términos</a> ·
+                  <a href="${base}/privacidad" style="color:${C.muted};text-decoration:underline;">Privacidad</a>
                 </div>
               </td>
             </tr>

@@ -16,3 +16,29 @@ export function notifyChoferParadasAgregadas(choferId: string, nuevas: number) {
     url: `${getAppBaseUrl()}/chofer`,
   });
 }
+
+/** Aviso ~15 min antes de que venza la ventana de entrega. */
+export function notifyChoferVentanaPorVencer(
+  choferId: string,
+  input: { destinatarios: string[]; minutos: number },
+) {
+  const n = input.destinatarios.length;
+  const mins = Math.max(1, input.minutos);
+  const lista =
+    n === 1
+      ? input.destinatarios[0]
+      : n === 2
+        ? `${input.destinatarios[0]} y ${input.destinatarios[1]}`
+        : `${input.destinatarios[0]} y ${n - 1} más`;
+
+  sendPushToChoferAsync(choferId, {
+    title:
+      n === 1
+        ? `Quedan ${mins} min para entregar`
+        : `${n} pedidos vencen en ${mins} min`,
+    body: `${lista}. ¿Llegás o lo dejás para mañana? Abrí la app.`,
+    url: `${getAppBaseUrl()}/chofer`,
+    tag: "ventana-por-vencer",
+    requireInteraction: true,
+  });
+}

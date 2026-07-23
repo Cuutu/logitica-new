@@ -4,20 +4,19 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 import { envioWhereLogistica } from "@/lib/tenant";
 import { EstadoBadge } from "@/components/envios/estado-badge";
-import { MapaEnvios } from "@/components/mapas/mapa-envios";
+import { EnvioDetailMap } from "@/components/envios/envio-detail-map";
 import { EditarEnvioSheet } from "@/components/envios/editar-envio-sheet";
 import { CancelarEnvioButton } from "@/components/envios/cancelar-envio-button";
 import { EnvioTimeline } from "@/components/envios/envio-timeline";
+import { EnvioCodigoSharePanel } from "@/components/cliente/envio-codigo-actions";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { MapPoint } from "@/lib/map-utils";
 import { ReprogramarFallidoButton } from "@/components/envios/reprogramar-fallido-button";
-import { EtiquetasFormatMenu } from "@/components/etiquetas/etiquetas-format-menu";
 import { ENVIO_ORIGEN_LABELS } from "@/lib/constants";
-import { Badge } from "@/components/ui/badge";
-import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import { SyncTiendanubeEntregaButton } from "@/components/integraciones/sync-tiendanube-entrega-button";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
+import { formatNumeroEnvio } from "@/lib/etiquetas/format";
+import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -28,72 +27,99 @@ export default async function EnvioDetailPage({ params }: PageProps) {
   const logisticaId = session.user.logisticaId!;
   const { id } = await params;
 
-  const envio = await prisma.envio.findFirst({
-    where: { id, ...envioWhereLogistica(logisticaId) },
-    include: {
-      cliente: true,
-      eventos: { orderBy: { createdAt: "desc" } },
-    },
-  });
+  const [envio, zonas] = await Promise.all([
+    prisma.envio.findFirst({
+      where: { id, ...envioWhereLogistica(logisticaId) },
+      select: {
+        id: true,
+        codigo: true,
+        destinatario: true,
+        telefono: true,
+        email: true,
+        direccion: true,
+        lat: true,
+        lng: true,
+        notasEntrega: true,
+        ventanaDesde: true,
+        ventanaHasta: true,
+        zonaId: true,
+        zonaManual: true,
+        zona: { select: { id: true, nombre: true } },
+        estado: true,
+        origen: true,
+        externalId: true,
+        cliente: { select: { id: true, nombre: true } },
+        eventos: {
+          orderBy: { createdAt: "desc" },
+          take: 20,
+          select: {
+            id: true,
+            estado: true,
+            createdAt: true,
+            nota: true,
+          },
+        },
+      },
+    }),
+    prisma.zona.findMany({
+      where: { logisticaId, activo: true },
+      orderBy: { orden: "asc" },
+      select: { id: true, nombre: true },
+    }),
+  ]);
 
   if (!envio) notFound();
 
-  const [envioConCoords] = await ensureEnviosCoords([
-    {
-      id: envio.id,
-      direccion: envio.direccion,
-      lat: envio.lat,
-      lng: envio.lng,
-    },
-  ]);
-
-  const mapPoints: MapPoint[] =
-    envioConCoords.lat != null && envioConCoords.lng != null
-      ? [
-          {
-            id: envio.id,
-            lat: envioConCoords.lat,
-            lng: envioConCoords.lng,
-            label: envio.destinatario,
-            estado: envio.estado,
-          },
-        ]
-      : [];
+  const numero = formatNumeroEnvio(envio.codigo);
+  const trackingUrl = buildTrackingUrl(envio.codigo);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start gap-3">
+    <div className="space-y-5">
+      <div className="space-y-3">
         <Link
           href="/admin/envios"
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+          prefetch={false}
         >
           ← Volver
         </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold">{envio.destinatario}</h1>
-          <p className="font-mono text-sm text-muted-foreground">
-            {envio.codigo}
-          </p>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {envio.destinatario}
+              </h1>
+              <EstadoBadge estado={envio.estado} />
+            </div>
+            <p className="font-mono text-sm font-semibold text-primary">
+              Nº {numero}
+            </p>
+            {envio.origen !== "MANUAL" ? (
+              <p className="text-xs text-muted-foreground">
+                Origen: {ENVIO_ORIGEN_LABELS[envio.origen]}
+                {envio.externalId ? ` · #${envio.externalId}` : ""}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {envio.estado === "FALLIDO" && (
+              <ReprogramarFallidoButton envioId={envio.id} />
+            )}
+            <EditarEnvioSheet envio={envio} zonas={zonas} />
+            {envio.origen === "TIENDANUBE" && envio.estado === "ENTREGADO" && (
+              <AdminWriteOnly>
+                <SyncTiendanubeEntregaButton envioId={envio.id} />
+              </AdminWriteOnly>
+            )}
+            <CancelarEnvioButton envioId={envio.id} estado={envio.estado} />
+          </div>
         </div>
-        <EstadoBadge estado={envio.estado} />
-        {envio.origen !== "MANUAL" && (
-          <Badge variant="outline">{ENVIO_ORIGEN_LABELS[envio.origen]}</Badge>
-        )}
-        {envio.estado === "FALLIDO" && (
-          <ReprogramarFallidoButton envioId={envio.id} />
-        )}
-        <EditarEnvioSheet envio={envio} />
-        <EtiquetasFormatMenu envioId={envio.id} label="Etiqueta" />
-        {envio.origen === "TIENDANUBE" && envio.estado === "ENTREGADO" && (
-          <AdminWriteOnly>
-            <SyncTiendanubeEntregaButton envioId={envio.id} />
-          </AdminWriteOnly>
-        )}
-        <CancelarEnvioButton envioId={envio.id} estado={envio.estado} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="surface-card space-y-4 p-5 lg:col-span-2">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="surface-card space-y-4 p-5">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Datos
           </h2>
@@ -105,6 +131,19 @@ export default async function EnvioDetailPage({ params }: PageProps) {
             <div>
               <dt className="text-muted-foreground">Dirección</dt>
               <dd className="font-medium">{envio.direccion}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Cordón</dt>
+              <dd className="font-medium">
+                {envio.zona?.nombre ?? "Sin zona"}
+                {envio.zonaManual ? (
+                  <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">
+                    (manual)
+                  </span>
+                ) : envio.zona ? (
+                  <span className="ml-2 text-xs text-muted-foreground">(auto)</span>
+                ) : null}
+              </dd>
             </div>
             {envio.externalId && (
               <div>
@@ -124,14 +163,6 @@ export default async function EnvioDetailPage({ params }: PageProps) {
                 <dd>{envio.email}</dd>
               </div>
             )}
-            {envioConCoords.lat && envioConCoords.lng && (
-              <div>
-                <dt className="text-muted-foreground">Coordenadas</dt>
-                <dd className="font-mono text-xs">
-                  {envioConCoords.lat.toFixed(5)}, {envioConCoords.lng.toFixed(5)}
-                </dd>
-              </div>
-            )}
             {envio.notasEntrega && (
               <div>
                 <dt className="text-muted-foreground">Notas</dt>
@@ -139,28 +170,30 @@ export default async function EnvioDetailPage({ params }: PageProps) {
               </div>
             )}
           </dl>
-          <p className="border-t pt-3 text-xs text-muted-foreground">
-            Tracking:{" "}
-            <Link
-              href={`/seguimiento/${envio.codigo}`}
-              className="font-medium text-primary hover:underline"
-              target="_blank"
-            >
-              /seguimiento/{envio.codigo}
-            </Link>
-          </p>
+
+          <EnvioDetailMap
+            envioId={envio.id}
+            lat={envio.lat}
+            lng={envio.lng}
+            label={envio.destinatario}
+            estado={envio.estado}
+            height="280px"
+          />
         </div>
 
-        <div className="surface-card overflow-hidden lg:col-span-3">
-          <MapaEnvios points={mapPoints} height="280px" showLegend={false} />
-        </div>
-      </div>
+        <div className="space-y-4">
+          <EnvioCodigoSharePanel
+            codigo={envio.codigo}
+            trackingUrl={trackingUrl}
+          />
 
-      <div className="surface-card p-5">
-        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Historial
-        </h2>
-        <EnvioTimeline eventos={envio.eventos} />
+          <div className="surface-card p-5">
+            <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Historial
+            </h2>
+            <EnvioTimeline eventos={envio.eventos} />
+          </div>
+        </div>
       </div>
     </div>
   );

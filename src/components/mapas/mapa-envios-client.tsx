@@ -15,6 +15,7 @@ import {
   DEFAULT_MAP_CENTER,
   ESTADO_ENVIO_MAP_COLOR,
   type MapPoint,
+  type MapRouteLayer,
 } from "@/lib/map-utils";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
 import type { EstadoEnvio } from "@/generated/prisma/client";
@@ -24,17 +25,23 @@ type MapaEnviosProps = {
   height?: string;
   showLegend?: boolean;
   showRoutePath?: boolean;
+  /** Una sola ruta (detalle de ruta) */
   routeGeometry?: [number, number][];
+  /** Varias rutas del día (mapa admin) */
+  routes?: MapRouteLayer[];
   highlightedId?: string | null;
+  highlightedRouteId?: string | null;
   onHighlight?: (id: string | null) => void;
 };
 
 function FitBounds({
   points,
   routeGeometry,
+  routes,
 }: {
   points: MapPoint[];
   routeGeometry?: [number, number][];
+  routes?: MapRouteLayer[];
 }) {
   const map = useMap();
 
@@ -43,6 +50,9 @@ function FitBounds({
 
     const coords: [number, number][] = points.map((p) => [p.lat, p.lng]);
     if (routeGeometry?.length) coords.push(...routeGeometry);
+    for (const r of routes ?? []) {
+      if (r.geometry.length) coords.push(...r.geometry);
+    }
 
     if (coords.length === 1) {
       map.setView(coords[0], 14);
@@ -51,7 +61,7 @@ function FitBounds({
 
     const bounds = L.latLngBounds(coords);
     map.fitBounds(bounds, { padding: [48, 48] });
-  }, [points, routeGeometry, map]);
+  }, [points, routeGeometry, routes, map]);
 
   return null;
 }
@@ -109,15 +119,18 @@ export function MapaEnviosClient({
   showLegend = true,
   showRoutePath = false,
   routeGeometry,
+  routes,
   highlightedId,
+  highlightedRouteId,
   onHighlight,
 }: MapaEnviosProps) {
   const validPoints = points.filter((p) => p.lat != null && p.lng != null);
   const routePoints = showRoutePath
     ? [...validPoints].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
     : [];
-  const roadPath =
+  const singleRoadPath =
     routeGeometry && routeGeometry.length > 1 ? routeGeometry : null;
+  const multiRoutes = (routes ?? []).filter((r) => r.geometry.length > 1);
 
   if (validPoints.length === 0) {
     return (
@@ -139,9 +152,14 @@ export function MapaEnviosClient({
       ? [validPoints[0].lat, validPoints[0].lng]
       : [DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng];
 
+  const showRouteLegend = multiRoutes.length > 0;
+
   return (
     <div className="space-y-2">
-      <div className="relative isolate z-0 overflow-hidden rounded-lg border lg:rounded-none lg:border-0" style={{ height }}>
+      <div
+        className="relative isolate z-0 overflow-hidden rounded-lg border lg:rounded-none lg:border-0"
+        style={{ height }}
+      >
         <MapContainer
           center={center}
           zoom={12}
@@ -152,92 +170,141 @@ export function MapaEnviosClient({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <FitBounds points={validPoints} routeGeometry={roadPath ?? undefined} />
+          <FitBounds
+            points={validPoints}
+            routeGeometry={singleRoadPath ?? undefined}
+            routes={multiRoutes}
+          />
           <FlyToHighlight points={validPoints} highlightedId={highlightedId} />
-          {roadPath ? (
-            <Polyline
-              positions={roadPath}
-              pathOptions={{
-                color: "#0f766e",
-                weight: 4,
-                opacity: 0.85,
-              }}
-            />
-          ) : (
-            showRoutePath &&
-            routePoints.length > 1 && (
+
+          {multiRoutes.map((route) => {
+            const dimmed =
+              highlightedRouteId != null && highlightedRouteId !== route.id;
+            return (
               <Polyline
-                positions={routePoints.map(
-                  (p) => [p.lat, p.lng] as [number, number],
-                )}
+                key={route.id}
+                positions={route.geometry}
                 pathOptions={{
-                  color: "#94a3b8",
-                  weight: 2,
-                  opacity: 0.5,
-                  dashArray: "8 8",
+                  color: route.color,
+                  weight: dimmed ? 3 : 5,
+                  opacity: dimmed ? 0.25 : 0.9,
+                  dashArray: route.dashed ? "8 8" : undefined,
                 }}
               />
-            )
-          )}
+            );
+          })}
+
+          {!multiRoutes.length &&
+            (singleRoadPath ? (
+              <Polyline
+                positions={singleRoadPath}
+                pathOptions={{
+                  color: "#0f766e",
+                  weight: 4,
+                  opacity: 0.85,
+                }}
+              />
+            ) : (
+              showRoutePath &&
+              routePoints.length > 1 && (
+                <Polyline
+                  positions={routePoints.map(
+                    (p) => [p.lat, p.lng] as [number, number],
+                  )}
+                  pathOptions={{
+                    color: "#94a3b8",
+                    weight: 2,
+                    opacity: 0.5,
+                    dashArray: "8 8",
+                  }}
+                />
+              )
+            ))}
+
           {validPoints.map((point) => {
             const highlighted = highlightedId === point.id;
             const isChofer = point.kind === "chofer";
+            const dimmed =
+              highlightedRouteId != null &&
+              point.rutaId != null &&
+              point.rutaId !== highlightedRouteId;
             const color = isChofer
               ? "#0d9488"
-              : ESTADO_ENVIO_MAP_COLOR[point.estado ?? "PENDIENTE"];
+              : point.routeColor ??
+                ESTADO_ENVIO_MAP_COLOR[point.estado ?? "PENDIENTE"];
             return (
-            <Marker
-              key={point.id}
-              position={[point.lat, point.lng]}
-              icon={makeIcon(
-                color,
-                String(point.orden ?? ""),
-                highlighted,
-                point.kind ?? "destino",
-              )}
-              zIndexOffset={isChofer ? 1000 : 0}
-              eventHandlers={{
-                click: () =>
-                  onHighlight?.(
-                    highlightedId === point.id ? null : point.id,
-                  ),
-              }}
-            >
-              {point.label && (
-                <Popup>
-                  <strong>{point.label}</strong>
-                  {point.sublabel && (
-                    <p className="mt-1 text-xs">{point.sublabel}</p>
-                  )}
-                  {isChofer && (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Chofer en ruta
-                    </p>
-                  )}
-                </Popup>
-              )}
-            </Marker>
+              <Marker
+                key={point.id}
+                position={[point.lat, point.lng]}
+                opacity={dimmed ? 0.35 : 1}
+                icon={makeIcon(
+                  color,
+                  String(point.orden ?? ""),
+                  highlighted,
+                  point.kind ?? "destino",
+                )}
+                zIndexOffset={isChofer ? 1000 : highlighted ? 500 : 0}
+                eventHandlers={{
+                  click: () =>
+                    onHighlight?.(
+                      highlightedId === point.id ? null : point.id,
+                    ),
+                }}
+              >
+                {point.label && (
+                  <Popup>
+                    <strong>{point.label}</strong>
+                    {point.choferNombre && (
+                      <p className="mt-1 text-xs font-medium" style={{ color }}>
+                        {point.choferNombre}
+                      </p>
+                    )}
+                    {point.sublabel && (
+                      <p className="mt-1 text-xs">{point.sublabel}</p>
+                    )}
+                    {isChofer && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Chofer en ruta
+                      </p>
+                    )}
+                  </Popup>
+                )}
+              </Marker>
             );
           })}
         </MapContainer>
       </div>
-      {showLegend && (estados.length > 0 || validPoints.some((p) => p.kind === "chofer")) && (
-        <div className="flex flex-wrap gap-3 text-xs">
-          {validPoints.some((p) => p.kind === "chofer") && (
-            <span className="flex items-center gap-1.5">
-              <span className="size-3 rounded-sm bg-teal-600" />
-              Chofer
-            </span>
-          )}
-          {estados.map((estado) => (
-            <span key={estado} className="flex items-center gap-1.5">
-              <span
-                className="size-3 rounded-full"
-                style={{ backgroundColor: ESTADO_ENVIO_MAP_COLOR[estado] }}
-              />
-              {ESTADO_ENVIO_LABELS[estado]}
-            </span>
-          ))}
+      {showLegend && (
+        <div className="flex flex-wrap gap-3 px-1 text-xs">
+          {showRouteLegend
+            ? multiRoutes.map((route) => (
+                <span key={route.id} className="flex items-center gap-1.5">
+                  <span
+                    className="h-1 w-4 rounded-full"
+                    style={{ backgroundColor: route.color }}
+                  />
+                  {route.label}
+                  {route.dashed ? " · aprox." : ""}
+                </span>
+              ))
+            : null}
+          {!showRouteLegend &&
+            validPoints.some((p) => p.kind === "chofer") && (
+              <span className="flex items-center gap-1.5">
+                <span className="size-3 rounded-sm bg-teal-600" />
+                Chofer
+              </span>
+            )}
+          {!showRouteLegend &&
+            estados.map((estado) => (
+              <span key={estado} className="flex items-center gap-1.5">
+                <span
+                  className="size-3 rounded-full"
+                  style={{ backgroundColor: ESTADO_ENVIO_MAP_COLOR[estado] }}
+                />
+                {ESTADO_ENVIO_LABELS[estado]}
+              </span>
+            ))}
         </div>
       )}
     </div>

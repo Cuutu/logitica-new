@@ -28,6 +28,26 @@ import {
 
 export { getOfflineCounts, isDeliveryQueued, isRouteStartQueued };
 
+export async function discardPendingDelivery(envioId: string) {
+  const all = await listPendingDeliveries();
+  const match = all.find((d) => d.envioId === envioId);
+  if (!match) return { error: "No hay entrega pendiente" };
+  if (match.fotoBlobId) await removeOfflineBlob(match.fotoBlobId);
+  if (match.firmaBlobId) await removeOfflineBlob(match.firmaBlobId);
+  await removePendingDelivery(match.id);
+  return { success: true as const };
+}
+
+export async function discardAllPendingDeliveries() {
+  const all = await listPendingDeliveries();
+  for (const item of all) {
+    if (item.fotoBlobId) await removeOfflineBlob(item.fotoBlobId);
+    if (item.firmaBlobId) await removeOfflineBlob(item.firmaBlobId);
+    await removePendingDelivery(item.id);
+  }
+  return { success: true as const, discarded: all.length };
+}
+
 export async function queueGpsPing(input: Omit<PendingGpsPing, "id">) {
   await addGpsPing({ ...input, id: newOfflineId() });
 }
@@ -67,6 +87,7 @@ export async function queueDelivery(
 export async function queueEntregaOffline(input: {
   envioId: string;
   destinatario: string;
+  dni: string;
   nota?: string;
   lat?: number;
   lng?: number;
@@ -88,6 +109,7 @@ export async function queueEntregaOffline(input: {
     envioId: input.envioId,
     destinatario: input.destinatario,
     estado: "ENTREGADO",
+    dni: input.dni,
     fotoBlobId,
     firmaBlobId,
     fotoMime: input.fotoMime ?? "image/jpeg",
@@ -165,6 +187,12 @@ async function flushGpsPing(ping: PendingGpsPing) {
 }
 
 async function flushDelivery(item: PendingDelivery) {
+  if (item.estado === "ENTREGADO" && !item.dni?.trim()) {
+    throw new Error(
+      "Esta entrega se guardó sin documento. Descartala y volvé a marcarla con DNI.",
+    );
+  }
+
   let fotoUrl: string | undefined;
   let firmaUrl: string | undefined;
 
@@ -190,18 +218,36 @@ async function flushDelivery(item: PendingDelivery) {
     if (item.firmaBlobId) await removeOfflineBlob(item.firmaBlobId);
   }
 
-  const result = await marcarEvento({
-    envioId: item.envioId,
-    estado: item.estado,
-    foto: fotoUrl,
-    firma: firmaUrl,
-    nota: item.nota,
-    lat: item.lat,
-    lng: item.lng,
-  });
+  let result: Awaited<ReturnType<typeof marcarEvento>>;
+  try {
+    result = await marcarEvento({
+      envioId: item.envioId,
+      estado: item.estado,
+      foto: fotoUrl,
+      firma: firmaUrl,
+      dni: item.dni,
+      nota: item.nota,
+      lat: item.lat,
+      lng: item.lng,
+    });
+  } catch (e) {
+    throw new Error(friendlyActionError(e));
+  }
 
   if ("error" in result && result.error) throw new Error(result.error);
   await removePendingDelivery(item.id);
+}
+
+function friendlyActionError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (
+    msg.includes("Server Components render") ||
+    msg.includes("digest") ||
+    msg.includes("omitted in production")
+  ) {
+    return "Error del servidor al sincronizar. Revisá que la DB tenga la migración dniLast4.";
+  }
+  return msg || "Error al sincronizar";
 }
 
 async function flushRouteStart() {

@@ -31,7 +31,7 @@ export function DuplicarRutaButton({ rutaId }: { rutaId: string }) {
         }
       >
         <Copy className="size-3.5" />
-        {pending ? "Duplicando..." : "Duplicar ruta"}
+        {pending ? "Duplicando..." : "Duplicar"}
       </Button>
     </AdminWriteOnly>
   );

@@ -4,8 +4,11 @@ import { ESTADO_ENVIO_LABELS, ESTADO_ENVIO_STYLE } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type KpiCardsProps = {
-  counts: Record<EstadoEnvio, number>;
+  counts: Record<EstadoEnvio, number> | Partial<Record<EstadoEnvio, number>>;
   activeEstado?: EstadoEnvio;
+  estados?: EstadoEnvio[];
+  /** Prefijo de ruta para filtrar por estado (default admin) */
+  basePath?: string;
 };
 
 const KPI_ESTADOS: EstadoEnvio[] = [
@@ -15,12 +18,22 @@ const KPI_ESTADOS: EstadoEnvio[] = [
   "FALLIDO",
 ];
 
-export function KpiCards({ counts, activeEstado }: KpiCardsProps) {
+export function KpiCards({
+  counts,
+  activeEstado,
+  estados = KPI_ESTADOS,
+  basePath = "/admin/envios",
+}: KpiCardsProps) {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {KPI_ESTADOS.map((estado) => {
+    <div
+      className={cn(
+        "grid gap-3",
+        estados.length === 3 ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-4",
+      )}
+    >
+      {estados.map((estado) => {
         const style = ESTADO_ENVIO_STYLE[estado];
-        const href = `/admin/envios?estado=${estado}`;
+        const href = `${basePath}?estado=${estado}`;
         const active = activeEstado === estado;
 
         return (
@@ -28,22 +41,27 @@ export function KpiCards({ counts, activeEstado }: KpiCardsProps) {
             key={estado}
             href={href}
             className={cn(
-              "surface-card group p-4 transition-all hover:shadow-md",
+              "surface-card group min-w-0 p-2.5 transition-all hover:shadow-md sm:p-4",
               active && "ring-2 ring-primary/40",
             )}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-start justify-between gap-1">
               <span
                 className={cn(
-                  "text-xs font-medium uppercase tracking-wide",
+                  "truncate text-[9px] font-medium uppercase tracking-wide sm:text-xs",
                   style.text,
                 )}
               >
                 {ESTADO_ENVIO_LABELS[estado]}
               </span>
-              <span className={cn("size-2 rounded-full", style.dot)} />
+              <span
+                className={cn(
+                  "mt-0.5 size-1.5 shrink-0 rounded-full sm:size-2",
+                  style.dot,
+                )}
+              />
             </div>
-            <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight">
+            <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight sm:mt-2 sm:text-3xl">
               {counts[estado] ?? 0}
             </p>
           </Link>

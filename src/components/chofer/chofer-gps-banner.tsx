@@ -32,7 +32,7 @@ export function ChoferGpsBanner() {
   if (!state || state === "granted" || state === "prompt") return null;
 
   return (
-    <div className="border-b border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-950">
+    <div className="border-b border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-950 dark:border-red-900/60 dark:bg-red-950 dark:text-red-100">
       <div className="mx-auto flex max-w-lg items-center gap-2">
         <MapPinOff className="size-4 shrink-0" />
         <p className="text-xs leading-snug">

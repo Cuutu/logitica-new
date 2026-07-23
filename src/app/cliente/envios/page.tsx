@@ -1,12 +1,17 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { ClienteHistorialFilters } from "@/components/cliente/cliente-historial-filters";
 import { ClienteEnviosTable } from "@/components/cliente/cliente-envios-table";
 import { ClienteImportActions } from "@/components/cliente/cliente-import-actions";
 import { ClienteExportEnviosButton } from "@/components/cliente/cliente-export-button";
+import { PageHeader } from "@/components/admin/page-header";
 import { PaginationNav } from "@/components/ui/pagination-nav";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { DEFAULT_PAGE_SIZE, paginationMeta, parsePage } from "@/lib/pagination";
+import { Plus } from "lucide-react";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 
 type PageProps = {
@@ -60,10 +65,18 @@ export default async function ClienteEnviosPage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Mis envíos</h1>
-        <p className="text-sm text-muted-foreground">{meta.total} envío(s)</p>
-      </div>
+      <PageHeader
+        title="Mis envíos"
+        description={`${meta.total} envío${meta.total === 1 ? "" : "s"}`}
+      >
+        <Link
+          href="/cliente/nuevo"
+          className={cn(buttonVariants(), "min-h-11")}
+        >
+          <Plus className="size-4" />
+          Nuevo
+        </Link>
+      </PageHeader>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ClienteImportActions />
@@ -72,8 +85,15 @@ export default async function ClienteEnviosPage({ searchParams }: PageProps) {
         </Suspense>
       </div>
 
-      <Suspense fallback={<div className="h-14 animate-pulse rounded-lg bg-muted/60" />}>
-        <ClienteHistorialFilters basePath="/cliente/envios" showDateRange={false} />
+      <Suspense
+        fallback={
+          <div className="h-14 animate-pulse rounded-2xl bg-muted/60" />
+        }
+      >
+        <ClienteHistorialFilters
+          basePath="/cliente/envios"
+          showDateRange={false}
+        />
       </Suspense>
 
       <ClienteEnviosTable envios={envios} />

@@ -7,7 +7,7 @@ export function InformesDailyChart({ data }: { data: DailyPoint[] }) {
   );
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 w-full space-y-3">
       <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm bg-emerald-500" />
@@ -24,7 +24,7 @@ export function InformesDailyChart({ data }: { data: DailyPoint[] }) {
       </div>
 
       <div
-        className="flex items-end gap-1 overflow-x-auto pb-1"
+        className="flex min-w-0 w-full items-end gap-1 overflow-x-auto overscroll-x-contain pb-1"
         style={{ minHeight: 180 }}
         role="img"
         aria-label="Gráfico de entregas por día"
@@ -39,7 +39,7 @@ export function InformesDailyChart({ data }: { data: DailyPoint[] }) {
           return (
             <div
               key={d.date}
-              className="flex min-w-[22px] flex-1 flex-col items-center gap-1"
+              className="flex w-[22px] shrink-0 flex-col items-center gap-1 sm:w-auto sm:min-w-[22px] sm:flex-1"
               title={`${d.label}: ${d.entregados} entregados, ${d.fallidos} fallidos, ${d.creados} creados`}
             >
               <div className="flex h-[140px] items-end gap-0.5">

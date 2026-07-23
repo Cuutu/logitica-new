@@ -6,17 +6,21 @@ export function EstadoBadge({
   estado,
   className,
   showDot = true,
+  label,
 }: {
   estado: EstadoEnvio;
   className?: string;
   showDot?: boolean;
+  /** Reemplaza el texto por defecto (ej. nombre del chofer si ASIGNADO). */
+  label?: string;
 }) {
   const style = ESTADO_ENVIO_STYLE[estado];
+  const text = label?.trim() || ESTADO_ENVIO_LABELS[estado];
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex max-w-[9rem] items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
         style.bg,
         style.text,
         className,
@@ -25,7 +29,7 @@ export function EstadoBadge({
       {showDot && (
         <span className={cn("size-1.5 shrink-0 rounded-full", style.dot)} />
       )}
-      {ESTADO_ENVIO_LABELS[estado]}
+      <span className="truncate">{text}</span>
     </span>
   );
 }

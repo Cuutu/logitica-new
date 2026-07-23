@@ -1,261 +1,93 @@
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
+import { Building2, Truck, ChevronRight, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { requireAdmin } from "@/lib/session";
 import { PageHeader } from "@/components/admin/page-header";
-import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
-import { GenerarLiquidacionForm } from "@/components/liquidaciones/generar-liquidacion-form";
-import { GenerarLiquidacionClienteForm } from "@/components/liquidaciones/generar-liquidacion-cliente-form";
-import { TarifasChoferTable } from "@/components/liquidaciones/tarifas-chofer-table";
-import { LiquidacionActions } from "@/components/liquidaciones/liquidacion-actions";
-import { LiquidacionClienteActions } from "@/components/liquidaciones/liquidacion-cliente-actions";
-import { formatMoney } from "@/lib/liquidaciones/calc";
-import {
-  choferWhereLogistica,
-  clienteWhereLogistica,
-} from "@/lib/tenant";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 
-function fmtDate(d: Date) {
-  return new Intl.DateTimeFormat("es-AR", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(d);
-}
+const opciones = [
+  {
+    href: "/admin/liquidaciones/clientes",
+    title: "Clientes",
+    subtitle: "Lo que te deben las tiendas",
+    detail: "Envíos sin liquidar y facturas pendientes de cobro.",
+    icon: Building2,
+    accent: "text-emerald-600 dark:text-emerald-400",
+    iconBg: "bg-emerald-500/15",
+    badge: "Cobrar",
+    badgeIcon: ArrowDownLeft,
+  },
+  {
+    href: "/admin/liquidaciones/choferes",
+    title: "Choferes",
+    subtitle: "Lo que vas a pagar",
+    detail: "Liquidá rutas y marcá pagado a cada chofer.",
+    icon: Truck,
+    accent: "text-amber-600 dark:text-amber-400",
+    iconBg: "bg-amber-500/15",
+    badge: "Pagar",
+    badgeIcon: ArrowUpRight,
+  },
+] as const;
 
-export default async function LiquidacionesPage() {
-  const session = await requireAdmin();
-  const logisticaId = session.user.logisticaId!;
-  const choferScope = choferWhereLogistica(logisticaId);
-  const clienteScope = clienteWhereLogistica(logisticaId);
-
-  const [choferes, liquidaciones, clientes, liquidacionesCliente] = await Promise.all([
-    prisma.chofer.findMany({
-      where: { activo: true, ...choferScope },
-      include: { user: { select: { nombre: true } }, tarifa: true },
-      orderBy: { user: { nombre: "asc" } },
-    }),
-    prisma.liquidacion.findMany({
-      where: { chofer: choferScope },
-      include: {
-        chofer: { include: { user: { select: { nombre: true } } } },
-        lineas: {
-          include: { ruta: { select: { fecha: true } } },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
-    prisma.cliente.findMany({
-      where: clienteScope,
-      orderBy: { nombre: "asc" },
-      select: { id: true, nombre: true },
-    }),
-    prisma.liquidacionCliente.findMany({
-      where: { cliente: clienteScope },
-      include: { cliente: { select: { nombre: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
-  ]);
-
-  const choferOptions = choferes.map((c) => ({
-    id: c.id,
-    nombre: c.user.nombre,
-  }));
-
-  const tarifaRows = choferes.map((c) => ({
-    choferId: c.id,
-    nombre: c.user.nombre,
-    montoPorEntrega: c.tarifa ? Number(c.tarifa.montoPorEntrega) : 0,
-    montoPorRuta: c.tarifa?.montoPorRuta ? Number(c.tarifa.montoPorRuta) : 0,
-  }));
-
-  const pendientesPago = liquidaciones.filter((l) => l.estado === "CERRADA");
-  const totalPendiente = pendientesPago.reduce(
-    (a, l) => a + Number(l.total),
-    0,
-  );
+export default async function LiquidacionesHubPage() {
+  await requireAdmin();
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-lg space-y-6">
       <PageHeader
         title="Liquidaciones"
-        description="Tarifas choferes · generar · cerrar · pagar"
+        description="Cobrá tiendas y pagá choferes desde acá."
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="surface-card p-4">
-          <p className="text-xs uppercase text-muted-foreground">Pendiente pago</p>
-          <p className="text-2xl font-bold tabular-nums">
-            {formatMoney(totalPendiente)}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {pendientesPago.length} liquidación(es) cerrada(s)
-          </p>
-        </div>
-        <div className="surface-card p-4">
-          <p className="text-xs uppercase text-muted-foreground">Choferes activos</p>
-          <p className="text-2xl font-bold">{choferes.length}</p>
-        </div>
-        <div className="surface-card p-4">
-          <p className="text-xs uppercase text-muted-foreground">Con tarifa</p>
-          <p className="text-2xl font-bold">
-            {choferes.filter((c) => c.tarifa).length}
-          </p>
-        </div>
-      </div>
-
-      <div className="surface-card overflow-hidden">
-        <div className="border-b px-4 py-3">
-          <h2 className="font-semibold">Tarifas por chofer</h2>
-          <p className="text-sm text-muted-foreground">
-            Monto por entrega exitosa + bonus fijo por ruta del día
-          </p>
-        </div>
-        <AdminWriteOnly>
-          <TarifasChoferTable rows={tarifaRows} />
-        </AdminWriteOnly>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="surface-card space-y-4 p-5">
-          <div>
-            <h2 className="font-semibold">Generar liquidación chofer</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Suma rutas del período × tarifa configurada
-            </p>
-          </div>
-          <AdminWriteOnly>
-            <GenerarLiquidacionForm choferes={choferOptions} />
-          </AdminWriteOnly>
-        </div>
-
-        <div className="surface-card space-y-4 p-5">
-          <div>
-            <h2 className="font-semibold">Generar liquidación cliente</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Entregas exitosas × tarifa del cliente (visible en portal)
-            </p>
-          </div>
-          <AdminWriteOnly>
-            <GenerarLiquidacionClienteForm clientes={clientes} />
-          </AdminWriteOnly>
-        </div>
-      </div>
-
-      <div className="surface-card overflow-hidden">
-        <div className="border-b px-4 py-3">
-          <h2 className="font-semibold">Historial</h2>
-        </div>
-        {liquidaciones.length === 0 ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            Sin liquidaciones todavía
-          </p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Chofer</TableHead>
-                <TableHead>Período</TableHead>
-                <TableHead>Rutas</TableHead>
-                <TableHead>Entregas</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Estado</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {liquidaciones.map((l) => (
-                <TableRow key={l.id}>
-                  <TableCell className="font-medium">
-                    {l.chofer.user.nombre}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {fmtDate(l.periodoDesde)} – {fmtDate(l.periodoHasta)}
-                  </TableCell>
-                  <TableCell>{l.rutas}</TableCell>
-                  <TableCell>
-                    {l.entregas}
-                    {l.fallidos > 0 && (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        / {l.fallidos} fall.
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="font-semibold tabular-nums">
-                    {formatMoney(Number(l.total))}
-                  </TableCell>
-                  <TableCell>
-                    <LiquidacionActions id={l.id} estado={l.estado} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </div>
-
-      <p className="text-xs text-muted-foreground">
-        Solo cuentan entregas <strong>ENTREGADO</strong>. Fallidos no suman $
-        pero aparecen en detalle. Ver rutas en{" "}
-        <Link href="/admin/rutas" className="underline">
-          Rutas
-        </Link>
-        .
-      </p>
-
-      <div className="surface-card overflow-hidden">
-        <div className="border-b px-4 py-3">
-          <h2 className="font-semibold">Liquidaciones clientes</h2>
-        </div>
-        {liquidacionesCliente.length === 0 ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            Sin liquidaciones de clientes
-          </p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Período</TableHead>
-                <TableHead>Entregas</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Estado</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {liquidacionesCliente.map((l) => (
-                <TableRow key={l.id}>
-                  <TableCell className="font-medium">{l.cliente.nombre}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {fmtDate(l.periodoDesde)} – {fmtDate(l.periodoHasta)}
-                  </TableCell>
-                  <TableCell>
-                    {l.entregas}
-                    {l.fallidos > 0 && (
-                      <span className="text-muted-foreground"> / {l.fallidos} fall.</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="font-semibold tabular-nums">
-                    {formatMoney(Number(l.total))}
-                  </TableCell>
-                  <TableCell>
-                    <LiquidacionClienteActions id={l.id} estado={l.estado} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </div>
+      <ul className="space-y-3">
+        {opciones.map((o) => {
+          const Icon = o.icon;
+          const BadgeIcon = o.badgeIcon;
+          return (
+            <li key={o.href}>
+              <Link
+                href={o.href}
+                className={cn(
+                  "surface-card flex items-start gap-4 p-4 transition-colors",
+                  "active:bg-muted/40 hover:bg-muted/30",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-12 shrink-0 items-center justify-center rounded-2xl",
+                    o.iconBg,
+                    o.accent,
+                  )}
+                >
+                  <Icon className="size-6" />
+                </span>
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-semibold">{o.title}</span>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                        o.iconBg,
+                        o.accent,
+                      )}
+                    >
+                      <BadgeIcon className="size-3" />
+                      {o.badge}
+                    </span>
+                  </span>
+                  <span className={cn("block text-sm font-medium", o.accent)}>
+                    {o.subtitle}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {o.detail}
+                  </span>
+                </span>
+                <ChevronRight className="mt-1 size-5 shrink-0 text-muted-foreground" />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

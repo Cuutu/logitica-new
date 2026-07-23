@@ -1,22 +1,25 @@
 import type { Metadata, Viewport } from "next";
-import { Package } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { signOut } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-import { ClienteNav } from "@/components/cliente/cliente-nav";
+import { ClienteDesktopNav } from "@/components/cliente/cliente-nav";
+import { ClienteGlassBottomNav } from "@/components/cliente/cliente-glass-bottom-nav";
 
 export const metadata: Metadata = {
-  title: "Portal cliente — Reparto",
+  title: "Portal cliente — tukit",
   description: "Tus envíos y pedidos",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Reparto",
+    title: "tukit",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f766e",
+  themeColor: "#050505",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -28,34 +31,62 @@ export default async function ClienteLayout({
   children: React.ReactNode;
 }) {
   const session = await requireCliente();
+  const cliente = await prisma.cliente.findUnique({
+    where: { id: session.user.clienteId! },
+    select: { nombre: true },
+  });
 
   return (
-    <div className="min-h-dvh bg-gradient-to-b from-teal-50/60 to-background pb-safe">
-      <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Package className="size-4" />
+    <div className="min-h-dvh bg-background">
+      <div className="pointer-events-none fixed inset-x-0 top-0 h-48 bg-[radial-gradient(ellipse_at_top,rgba(5,186,117,0.12),transparent_70%)]" />
+
+      <header className="sticky top-0 z-30 border-b border-border/70 bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
+        <div className="relative mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+          <Link
+            href="/cliente"
+            className="flex min-w-0 items-center gap-3 transition-opacity hover:opacity-90"
+            aria-label="Inicio portal"
+          >
+            <Image
+              src="/brand/tukit-mark.png"
+              alt=""
+              width={36}
+              height={36}
+              className="size-9 shrink-0 rounded-xl"
+              priority
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold leading-tight tracking-tight">
+                {cliente?.nombre ?? "Portal"}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {session.user.nombre}
+              </p>
             </div>
-            <div>
-              <p className="text-sm font-bold leading-none">Portal cliente</p>
-              <p className="text-xs text-muted-foreground">{session.user.nombre}</p>
-            </div>
-          </div>
+          </Link>
           <form
             action={async () => {
               "use server";
               await signOut({ redirectTo: "/login" });
             }}
           >
-            <Button type="submit" variant="ghost" size="sm">
+            <Button type="submit" variant="ghost" size="sm" className="shrink-0">
               Salir
             </Button>
           </form>
         </div>
-        <ClienteNav />
+        <div className="relative mx-auto max-w-3xl">
+          <ClienteDesktopNav />
+        </div>
       </header>
-      <main className="mx-auto max-w-3xl px-4 py-6">{children}</main>
+
+      <main className="relative mx-auto max-w-3xl px-4 py-6 pb-28 md:pb-8">
+        {children}
+      </main>
+
+      <div className="md:hidden">
+        <ClienteGlassBottomNav />
+      </div>
     </div>
   );
 }

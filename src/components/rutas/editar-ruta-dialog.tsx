@@ -141,7 +141,7 @@ export function EditarRutaDialog({
         return;
       }
 
-      toast.success("Ruta actualizada");
+      toast.success("Ruta guardada");
       setOpen(false);
       router.refresh();
     });
@@ -164,8 +164,8 @@ export function EditarRutaDialog({
         if (!next) resetForm();
       }}
     >
-      <DialogTrigger className={cn(buttonVariants({ variant: "outline" }))}>
-        Editar ruta
+      <DialogTrigger className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+        Editar
       </DialogTrigger>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <div className="border-b bg-gradient-to-br from-primary/12 via-primary/5 to-transparent px-6 pb-5 pt-6">
@@ -179,8 +179,7 @@ export function EditarRutaDialog({
                   Editar ruta
                 </DialogTitle>
                 <DialogDescription>
-                  Cambiá chofer, fecha, paradas u orden. No podés quitar paradas
-                  ya iniciadas.
+                  Agregá o quitá paradas. No podés quitar paradas ya iniciadas.
                 </DialogDescription>
               </div>
             </div>
@@ -355,7 +354,7 @@ export function EditarRutaDialog({
               Cancelar
             </Button>
             <Button type="submit" disabled={pending || ordered.length === 0}>
-              {pending ? "Guardando..." : "Guardar cambios"}
+              {pending ? "Guardando..." : "Guardar"}
             </Button>
           </DialogFooter>
         </form>

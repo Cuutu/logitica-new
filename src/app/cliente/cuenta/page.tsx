@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { ClienteCambiarPasswordForm } from "@/components/cliente/cliente-cambiar-password-form";
-import { formatMoney } from "@/lib/liquidaciones/calc";
+import { PageHeader } from "@/components/admin/page-header";
 
 export default async function ClienteCuentaPage() {
   const session = await requireCliente();
@@ -13,7 +13,6 @@ export default async function ClienteCuentaPage() {
         nombre: true,
         email: true,
         telefono: true,
-        tarifaPorEnvio: true,
         _count: { select: { portalUsers: true, envios: true } },
       },
     }),
@@ -27,14 +26,12 @@ export default async function ClienteCuentaPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Mi cuenta</h1>
-        <p className="text-sm text-muted-foreground">
-          Datos de tu empresa y acceso al portal
-        </p>
-      </div>
+      <PageHeader
+        title="Mi cuenta"
+        description="Datos de tu empresa y acceso al portal"
+      />
 
-      <dl className="surface-card divide-y text-sm">
+      <dl className="surface-card divide-y overflow-hidden text-sm">
         <div className="grid gap-1 p-4 sm:grid-cols-3">
           <dt className="text-muted-foreground">Empresa</dt>
           <dd className="font-medium sm:col-span-2">{cliente.nombre}</dd>
@@ -51,28 +48,18 @@ export default async function ClienteCuentaPage() {
           </dd>
         </div>
         <div className="grid gap-1 p-4 sm:grid-cols-3">
-          <dt className="text-muted-foreground">Tarifa por entrega</dt>
-          <dd className="sm:col-span-2">
-            {cliente.tarifaPorEnvio
-              ? formatMoney(Number(cliente.tarifaPorEnvio))
-              : "Consultar operador"}
-          </dd>
-        </div>
-        <div className="grid gap-1 p-4 sm:grid-cols-3">
           <dt className="text-muted-foreground">Envíos totales</dt>
-          <dd className="sm:col-span-2">{cliente._count.envios}</dd>
+          <dd className="sm:col-span-2 tabular-nums">{cliente._count.envios}</dd>
         </div>
       </dl>
 
-      <section className="surface-card space-y-4 p-5">
-        <div>
-          <h2 className="font-semibold">Notificaciones</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Avisos de envíos (creado, en camino, entregado, incidencia) van al
-            email de la empresa y usuarios del portal. Configurá el email de
-            contacto con tu operador logístico.
-          </p>
-        </div>
+      <section className="surface-card space-y-3 p-5">
+        <h2 className="font-semibold">Notificaciones</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Avisos de envíos (creado, en camino, entregado, incidencia) van al
+          email de la empresa y usuarios del portal. Configurá el email de
+          contacto con tu operador logístico.
+        </p>
       </section>
 
       <section className="surface-card space-y-4 p-5">

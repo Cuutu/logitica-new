@@ -1,7 +1,9 @@
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import type { SeguimientoMapa } from "@/lib/live-types";
+import { sortParadasMerged } from "@/lib/rutas/chofer-dia";
 
 const MAPA_ESTADOS: EstadoEnvio[] = ["ASIGNADO", "EN_CAMINO"];
+const TERMINADO: EstadoEnvio[] = ["ENTREGADO", "FALLIDO", "REPROGRAMADO"];
 const CHOFER_STALE_MS = 3 * 60 * 60 * 1000;
 
 type EnvioMapaInput = {
@@ -10,6 +12,8 @@ type EnvioMapaInput = {
   direccion: string;
   lat: number | null;
   lng: number | null;
+  /** Solo la parada "Actual" (próxima a entregar) ve GPS del chofer. */
+  esProximaParada: boolean;
   ruta: {
     estado: string;
     chofer: {
@@ -20,6 +24,26 @@ type EnvioMapaInput = {
     };
   } | null;
 };
+
+/**
+ * Misma idea que paradaActiva en chofer: primera no terminada
+ * según orden de ruta (EN_CAMINO → ASIGNADO → orden).
+ */
+export function esProximaParadaEnRuta(
+  envioId: string,
+  siblings: Array<{ id: string; estado: EstadoEnvio; orden: number | null }>,
+): boolean {
+  if (siblings.length === 0) return false;
+  const ranked = sortParadasMerged(
+    siblings.map((e) => ({
+      ...e,
+      rutaCreatedAt: 0,
+      rutaIndex: 0,
+    })),
+  );
+  const activa = ranked.find((e) => !TERMINADO.includes(e.estado));
+  return activa?.id === envioId;
+}
 
 export function buildSeguimientoMapa(envio: EnvioMapaInput): SeguimientoMapa | null {
   if (!MAPA_ESTADOS.includes(envio.estado)) return null;
@@ -34,17 +58,14 @@ export function buildSeguimientoMapa(envio: EnvioMapaInput): SeguimientoMapa | n
     },
   };
 
-  if (envio.ruta?.estado === "EN_CURSO") {
+  // GPS del chofer solo si este envío es el próximo a entregar
+  if (envio.esProximaParada && envio.ruta?.estado === "EN_CURSO") {
     const { chofer } = envio.ruta;
     const fresh =
       chofer.ultimaUbicAt &&
       Date.now() - chofer.ultimaUbicAt.getTime() < CHOFER_STALE_MS;
 
-    if (
-      fresh &&
-      chofer.ultimaLat != null &&
-      chofer.ultimaLng != null
-    ) {
+    if (fresh && chofer.ultimaLat != null && chofer.ultimaLng != null) {
       mapa.chofer = {
         lat: chofer.ultimaLat,
         lng: chofer.ultimaLng,

@@ -2,6 +2,7 @@ import { requireSuperAdmin } from "@/lib/tenant";
 import { signOut } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { TukitLogo } from "@/components/landing/tukit-logo";
 
 export default async function SuperAdminLayout({
   children,
@@ -15,10 +16,11 @@ export default async function SuperAdminLayout({
       <header className="border-b bg-background">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Plataforma
-            </p>
-            <h1 className="text-lg font-semibold">Reparto — Superadmin</h1>
+            <TukitLogo
+              compact
+              className="text-foreground [&_span]:text-foreground [&_span_span]:text-foreground/45"
+            />
+            <p className="mt-1 text-xs text-muted-foreground">Superadmin</p>
           </div>
           <nav className="flex items-center gap-2">
             <Link

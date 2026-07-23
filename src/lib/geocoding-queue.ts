@@ -5,7 +5,7 @@ import {
   isGoogleGeocodingConfigured,
 } from "@/lib/geocoding-google";
 
-const USER_AGENT = "Reparto-MVP/1.0 (logistica ultima milla)";
+const USER_AGENT = "tukit.app/1.0 (logistica)";
 const MIN_INTERVAL_MS = 1100;
 
 let lastRequestAt = 0;

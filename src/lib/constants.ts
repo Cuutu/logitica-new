@@ -14,38 +14,38 @@ export const ESTADO_ENVIO_STYLE: Record<
   { bg: string; text: string; dot: string; map: string }
 > = {
   PENDIENTE: {
-    bg: "bg-slate-100",
-    text: "text-slate-700",
+    bg: "bg-slate-100 dark:bg-slate-400/15",
+    text: "text-slate-700 dark:text-slate-300",
     dot: "bg-slate-400",
     map: "#94a3b8",
   },
   ASIGNADO: {
-    bg: "bg-blue-50",
-    text: "text-blue-700",
+    bg: "bg-blue-50 dark:bg-blue-500/15",
+    text: "text-blue-700 dark:text-blue-300",
     dot: "bg-blue-500",
     map: "#3b82f6",
   },
   EN_CAMINO: {
-    bg: "bg-amber-50",
-    text: "text-amber-800",
+    bg: "bg-amber-50 dark:bg-amber-500/15",
+    text: "text-amber-800 dark:text-amber-300",
     dot: "bg-amber-500",
     map: "#f59e0b",
   },
   ENTREGADO: {
-    bg: "bg-emerald-50",
-    text: "text-emerald-800",
+    bg: "bg-emerald-50 dark:bg-emerald-500/15",
+    text: "text-emerald-800 dark:text-emerald-300",
     dot: "bg-emerald-500",
     map: "#10b981",
   },
   FALLIDO: {
-    bg: "bg-red-50",
-    text: "text-red-700",
+    bg: "bg-red-50 dark:bg-red-500/15",
+    text: "text-red-700 dark:text-red-300",
     dot: "bg-red-500",
     map: "#ef4444",
   },
   REPROGRAMADO: {
-    bg: "bg-violet-50",
-    text: "text-violet-700",
+    bg: "bg-violet-50 dark:bg-violet-500/15",
+    text: "text-violet-700 dark:text-violet-300",
     dot: "bg-violet-500",
     map: "#8b5cf6",
   },
@@ -85,6 +85,7 @@ export const ENVIO_ORIGEN_LABELS: Record<
   CAPTURA: "Captura IA",
   TIENDANUBE: "Tiendanube",
   MERCADOLIBRE: "Mercado Libre Flex",
+  PORTAL: "Portal cliente",
 };
 
 export const MOTIVOS_FALLIDO = [

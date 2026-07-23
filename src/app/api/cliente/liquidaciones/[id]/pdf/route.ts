@@ -19,11 +19,22 @@ export async function GET(_req: Request, { params }: Params) {
       clienteId: session.user.clienteId,
       estado: { not: "BORRADOR" },
     },
-    include: { cliente: { select: { nombre: true } } },
+    include: {
+      cliente: { select: { nombre: true } },
+      lineas: { select: { zonaNombre: true, monto: true } },
+    },
   });
 
   if (!liquidacion) {
     return NextResponse.json({ error: "No encontrada" }, { status: 404 });
+  }
+
+  const porZonaMap = new Map<string, { cantidad: number; subtotal: number }>();
+  for (const l of liquidacion.lineas) {
+    const cur = porZonaMap.get(l.zonaNombre) ?? { cantidad: 0, subtotal: 0 };
+    cur.cantidad += 1;
+    cur.subtotal += Number(l.monto);
+    porZonaMap.set(l.zonaNombre, cur);
   }
 
   const pdf = await buildLiquidacionClientePdf({
@@ -39,6 +50,11 @@ export async function GET(_req: Request, { params }: Params) {
     notas: liquidacion.notas,
     cerradaAt: liquidacion.cerradaAt,
     pagadaAt: liquidacion.pagadaAt,
+    porZona: [...porZonaMap.entries()].map(([zonaNombre, v]) => ({
+      zonaNombre,
+      cantidad: v.cantidad,
+      subtotal: v.subtotal,
+    })),
   });
 
   const filename = `liquidacion-${liquidacion.id.slice(0, 8)}.pdf`;

@@ -1,8 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import type { ReactNode } from "react";
 import type { SeguimientoMapa } from "@/lib/live-types";
 import type { MapPoint } from "@/lib/map-utils";
+import { cn } from "@/lib/utils";
+
+const MAP_HEIGHT = "min(46dvh, 340px)";
 
 const MapaEnvios = dynamic(
   () =>
@@ -12,7 +16,10 @@ const MapaEnvios = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[240px] animate-pulse rounded-lg bg-muted/50" />
+      <div
+        className="animate-pulse rounded-[1.35rem] bg-white/[0.04]"
+        style={{ height: MAP_HEIGHT }}
+      />
     ),
   },
 );
@@ -24,7 +31,15 @@ function choferUpdatedLabel(iso: string) {
   return `hace ${Math.floor(sec / 3600)} h`;
 }
 
-export function SeguimientoMapaPanel({ mapa }: { mapa: SeguimientoMapa }) {
+export function SeguimientoMapaPanel({
+  mapa,
+  overlay,
+  className,
+}: {
+  mapa: SeguimientoMapa;
+  overlay?: ReactNode;
+  className?: string;
+}) {
   const points: MapPoint[] = [
     {
       id: "destino",
@@ -49,21 +64,42 @@ export function SeguimientoMapaPanel({ mapa }: { mapa: SeguimientoMapa }) {
   }
 
   return (
-    <div className="surface-card mb-4 overflow-hidden p-4">
-      <div className="mb-3">
-        <h2 className="text-sm font-semibold">Ubicación en vivo</h2>
-        <p className="text-xs text-muted-foreground">
+    <section
+      className={cn(
+        "relative shrink-0 overflow-hidden rounded-[1.35rem]",
+        "border border-white/12 bg-white/[0.04] shadow-[0_20px_50px_-28px_rgba(0,0,0,0.85)]",
+        className,
+      )}
+    >
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex p-2.5">
+        <span className="rounded-full border border-white/12 bg-black/50 px-2.5 py-1 text-[10px] font-medium text-white/70 backdrop-blur-md">
           {mapa.chofer
-            ? `Repartidor actualizado ${choferUpdatedLabel(mapa.chofer.updatedAt)}`
-            : "Tu pedido está en camino — ubicación del repartidor pronto"}
-        </p>
+            ? `Repartidor · ${choferUpdatedLabel(mapa.chofer.updatedAt)}`
+            : "Mapa · esperando tu turno"}
+        </span>
       </div>
-      <MapaEnvios
-        points={points}
-        height="240px"
-        showLegend={false}
-        showRoutePath={!!mapa.chofer}
-      />
-    </div>
+
+      <div
+        className={cn(
+          "[&>div]:space-y-0",
+          "[&_.rounded-lg]:rounded-none [&_.border]:border-0",
+        )}
+      >
+        <MapaEnvios
+          points={points}
+          height={MAP_HEIGHT}
+          showLegend={false}
+          showRoutePath={!!mapa.chofer}
+        />
+      </div>
+
+      {overlay ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2 pb-2 pt-16">
+          <div className="pointer-events-auto rounded-2xl border border-white/14 bg-black/55 p-3 shadow-lg shadow-black/40 backdrop-blur-2xl supports-[backdrop-filter]:bg-black/42">
+            {overlay}
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }

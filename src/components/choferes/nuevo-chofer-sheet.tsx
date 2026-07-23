@@ -1,17 +1,17 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+  FormDialogActions,
+  FormDialogBody,
+  FormDialogContent,
+  FormFieldLabel,
+} from "@/components/admin/form-dialog";
 import { createChofer } from "@/app/admin/actions";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,8 @@ export function NuevoChoferSheet() {
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
+    const formEl = e.currentTarget;
+    const form = new FormData(formEl);
 
     startTransition(async () => {
       const result = await createChofer({
@@ -38,38 +39,90 @@ export function NuevoChoferSheet() {
       }
       toast.success("Chofer creado");
       setOpen(false);
+      formEl.reset();
     });
   }
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger className={cn(buttonVariants())}>Nuevo chofer</SheetTrigger>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>Nuevo chofer</SheetTitle>
-        </SheetHeader>
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="nombre">Nombre *</Label>
-            <Input id="nombre" name="nombre" required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="email">Email *</Label>
-            <Input id="email" name="email" type="email" required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="password">Contraseña *</Label>
-            <Input id="password" name="password" type="password" required minLength={6} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="telefono">Teléfono *</Label>
-            <Input id="telefono" name="telefono" required />
-          </div>
-          <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Creando..." : "Crear chofer"}
-          </Button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger className={cn(buttonVariants({ size: "sm" }))}>
+        Nuevo chofer
+      </DialogTrigger>
+
+      <FormDialogContent
+        icon={<Truck />}
+        title="Nuevo chofer"
+        description="Creá acceso para que vea rutas y marque entregas desde el celular."
+      >
+        <form onSubmit={handleSubmit}>
+          <FormDialogBody>
+            <div className="space-y-2">
+              <FormFieldLabel htmlFor="nombre">Nombre *</FormFieldLabel>
+              <Input
+                id="nombre"
+                name="nombre"
+                required
+                className="h-11"
+                placeholder="Nombre completo"
+                autoComplete="name"
+              />
+            </div>
+            <div className="space-y-2">
+              <FormFieldLabel htmlFor="email">Email *</FormFieldLabel>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                required
+                className="h-11"
+                autoComplete="email"
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <FormFieldLabel htmlFor="password">Contraseña *</FormFieldLabel>
+                <Input
+                  id="password"
+                  name="password"
+                  type="password"
+                  required
+                  minLength={6}
+                  className="h-11"
+                  autoComplete="new-password"
+                />
+              </div>
+              <div className="space-y-2">
+                <FormFieldLabel htmlFor="telefono">Teléfono *</FormFieldLabel>
+                <Input
+                  id="telefono"
+                  name="telefono"
+                  type="tel"
+                  required
+                  className="h-11"
+                  autoComplete="tel"
+                />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Mínimo 6 caracteres. El chofer entra en /chofer con este email.
+            </p>
+          </FormDialogBody>
+
+          <FormDialogActions>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={pending} className="min-w-[120px]">
+              {pending ? "Creando..." : "Crear chofer"}
+            </Button>
+          </FormDialogActions>
         </form>
-      </SheetContent>
-    </Sheet>
+      </FormDialogContent>
+    </Dialog>
   );
 }

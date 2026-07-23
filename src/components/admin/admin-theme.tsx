@@ -56,6 +56,17 @@ export function AdminThemeProvider({ children }: { children: React.ReactNode }) 
     return () => mq.removeEventListener("change", apply);
   }, [theme, mounted]);
 
+  // Los componentes con portal (Dialog, Sheet, Dropdown, Select) se montan
+  // directo en <body>, fuera del div con la clase "dark" de acá abajo. Sin
+  // esto quedaban siempre en paleta clara sin importar el tema elegido.
+  useEffect(() => {
+    if (!mounted) return;
+    document.documentElement.classList.toggle("dark", resolved === "dark");
+    return () => {
+      document.documentElement.classList.remove("dark");
+    };
+  }, [resolved, mounted]);
+
   const setTheme = useCallback((next: AdminTheme) => {
     setThemeState(next);
     localStorage.setItem(STORAGE_KEY, next);

@@ -1,16 +1,19 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { MapPoint } from "@/lib/map-utils";
+import type { MapPoint, MapRouteLayer } from "@/lib/map-utils";
 
 type MapaEnviosProps = {
   points: MapPoint[];
   height?: string;
   showLegend?: boolean;
   showRoutePath?: boolean;
-  /** Geometría por calles OSRM [lat, lng] */
+  /** Geometría por calles OSRM [lat, lng] — una ruta */
   routeGeometry?: [number, number][];
+  /** Varias rutas (mapa del día) */
+  routes?: MapRouteLayer[];
   highlightedId?: string | null;
+  highlightedRouteId?: string | null;
   onHighlight?: (id: string | null) => void;
 };
 

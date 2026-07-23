@@ -14,9 +14,19 @@ export function whatsAppTemplateLanguage() {
   return process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "es_AR";
 }
 
-export function templateName(kind: "en_camino" | "entregado" | "fallido") {
+export function templateName(
+  kind: "en_camino" | "entregado" | "fallido" | "seguimiento",
+) {
   const testTemplate = process.env.WHATSAPP_TEST_TEMPLATE?.trim();
   if (testTemplate) return testTemplate;
+
+  if (kind === "seguimiento") {
+    return (
+      process.env.WHATSAPP_TEMPLATE_SEGUIMIENTO?.trim() ||
+      process.env.WHATSAPP_TEMPLATE_EN_CAMINO?.trim() ||
+      ""
+    );
+  }
 
   const key =
     kind === "en_camino"

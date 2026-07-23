@@ -1,9 +1,7 @@
-import Link from "next/link";
 import { requireChofer } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getHistorialChofer } from "@/lib/chofer-historial";
-import { formatMoney } from "@/lib/liquidaciones/calc";import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { formatMoney } from "@/lib/liquidaciones/calc";
 
 export default async function ChoferHistorialPage() {
   const session = await requireChofer();
@@ -20,15 +18,8 @@ export default async function ChoferHistorialPage() {
     }),
   ]);
   return (
-    <div className="min-h-screen bg-gradient-to-b from-teal-50/80 to-background">
+    <div className="bg-background bg-[radial-gradient(ellipse_at_top,rgba(5,186,117,0.11),transparent_42%)]">
       <div className="mx-auto max-w-lg px-4 py-6">
-        <Link
-          href="/chofer"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "mb-4")}
-        >
-          ← Mi ruta
-        </Link>
-
         <h1 className="text-xl font-bold">Mi historial</h1>
         <p className="text-sm text-muted-foreground">Últimas 30 rutas</p>
 
@@ -39,7 +30,7 @@ export default async function ChoferHistorialPage() {
           </div>
           <div className="surface-card p-3 text-center">
             <p className="text-xs text-muted-foreground">Entregas</p>
-            <p className="text-xl font-bold text-green-600">{stats.totalEntregas}</p>
+            <p className="text-xl font-bold text-emerald-400">{stats.totalEntregas}</p>
           </div>
           <div className="surface-card p-3 text-center">
             <p className="text-xs text-muted-foreground">Éxito</p>
@@ -66,8 +57,8 @@ export default async function ChoferHistorialPage() {
                   <span
                     className={
                       l.estado === "PAGADA"
-                        ? "text-xs font-medium text-green-700"
-                        : "text-xs font-medium text-amber-700"
+                        ? "text-xs font-medium text-emerald-400"
+                        : "text-xs font-medium text-amber-300"
                     }
                   >
                     {l.estado === "PAGADA" ? "Pagada" : "Pendiente pago"}
@@ -78,26 +69,36 @@ export default async function ChoferHistorialPage() {
           </section>
         )}
 
-        <ul className="mt-6 space-y-3">          {rutas.map((ruta) => {
-            const ok = ruta.envios.filter((e) => e.estado === "ENTREGADO").length;
-            const fail = ruta.envios.filter((e) => e.estado === "FALLIDO").length;
-            return (
-              <li key={ruta.id} className="surface-card p-4">
-                <p className="font-medium">
-                  {new Intl.DateTimeFormat("es-AR", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                  }).format(ruta.fecha)}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {ok}/{ruta.envios.length} entregados
-                  {fail > 0 && ` · ${fail} fallidos`}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
+        {rutas.length === 0 ? (
+          <section className="surface-card mt-6 p-6 text-center">
+            <p className="font-semibold">Todavía no hay recorridos</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Tus rutas finalizadas van a aparecer acá.
+            </p>
+          </section>
+        ) : (
+          <ul className="mt-6 space-y-3">
+            {rutas.map((ruta) => {
+              const ok = ruta.envios.filter((e) => e.estado === "ENTREGADO").length;
+              const fail = ruta.envios.filter((e) => e.estado === "FALLIDO").length;
+              return (
+                <li key={ruta.id} className="surface-card p-4">
+                  <p className="font-medium">
+                    {new Intl.DateTimeFormat("es-AR", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                    }).format(ruta.fecha)}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {ok}/{ruta.envios.length} entregados
+                    {fail > 0 && ` · ${fail} fallidos`}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </div>
   );

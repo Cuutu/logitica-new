@@ -1,172 +1,181 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import { ChevronRight, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
-import { getClienteDashboardStats } from "@/app/cliente/actions";
-import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
-import { formatMoney } from "@/lib/liquidaciones/calc";
+import {
+  getClientePaquetesHoy,
+  searchClienteEnvios,
+} from "@/lib/cliente-paquetes-hoy";
+import { todayRange } from "@/lib/rutas/chofer-dia";
+import { InicioSearchBar } from "@/components/admin/inicio-search-bar";
+import { ClienteInicioQuickActions } from "@/components/cliente/cliente-inicio-quick-actions";
+import { ClientePaquetesHoy } from "@/components/cliente/cliente-paquetes-hoy";
+import { ClienteKpiFlip } from "@/components/cliente/cliente-kpi-flip";
 import { EstadoBadge } from "@/components/envios/estado-badge";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { Plus, Plug, Receipt } from "lucide-react";
+import { EnvioNumeroBadge } from "@/components/cliente/envio-codigo-actions";
+import { PageHeader } from "@/components/admin/page-header";
 import type { EstadoEnvio } from "@/generated/prisma/client";
+import { cn } from "@/lib/utils";
 
-export default async function ClienteDashboardPage() {
-  const session = await requireCliente();
-  const clienteId = session.user.clienteId!;
+type PageProps = {
+  searchParams: Promise<{ q?: string }>;
+};
 
-  const [stats, recientes, cliente, integracionesCount, liquidacionesCerradas] =
+function formatDate(date: Date) {
+  return new Intl.DateTimeFormat("es-AR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(date));
+}
+
+async function getClienteKpiCounts(clienteId: string) {
+  const today = todayRange();
+
+  const [pendienteHoy, enCaminoHoy, entregadoHoy, entregadosTotal] =
     await Promise.all([
-      getClienteDashboardStats(clienteId),
-      prisma.envio.findMany({
-        where: { clienteId },
-        orderBy: { createdAt: "desc" },
-        take: 8,
-        select: {
-          id: true,
-          codigo: true,
-          destinatario: true,
-          estado: true,
-          createdAt: true,
+      prisma.envio.count({
+        where: {
+          clienteId,
+          estado: { in: ["PENDIENTE", "ASIGNADO", "REPROGRAMADO"] },
         },
       }),
-      prisma.cliente.findUnique({
-        where: { id: clienteId },
-        select: { nombre: true },
+      prisma.envio.count({
+        where: { clienteId, estado: "EN_CAMINO" },
       }),
-      prisma.integracion.count({ where: { clienteId, activa: true } }),
-      prisma.liquidacionCliente.findMany({
-        where: { clienteId, estado: "CERRADA" },
-        select: { id: true, total: true, periodoDesde: true },
-        orderBy: { periodoDesde: "desc" },
-        take: 1,
+      prisma.envio.count({
+        where: {
+          clienteId,
+          estado: "ENTREGADO",
+          updatedAt: today,
+        },
+      }),
+      prisma.envio.count({
+        where: { clienteId, estado: "ENTREGADO" },
       }),
     ]);
 
-  const activos =
-    stats.PENDIENTE + stats.ASIGNADO + stats.EN_CAMINO + stats.REPROGRAMADO;
+  return {
+    hoy: {
+      PENDIENTE: pendienteHoy,
+      EN_CAMINO: enCaminoHoy,
+      ENTREGADO: entregadoHoy,
+    } satisfies Partial<Record<EstadoEnvio, number>>,
+    entregadosTotal,
+  };
+}
 
-  const pendientePago = liquidacionesCerradas.reduce(
-    (a, l) => a + Number(l.total),
-    0,
-  );
-  const ultimaLiquidacion = liquidacionesCerradas[0];
+export default async function ClienteDashboardPage({ searchParams }: PageProps) {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+  const { q: rawQ } = await searchParams;
+  const q = rawQ?.trim() ?? "";
+
+  const [cliente, kpi, paquetesHoy, searchHits] = await Promise.all([
+    prisma.cliente.findUnique({
+      where: { id: clienteId },
+      select: { nombre: true },
+    }),
+    getClienteKpiCounts(clienteId),
+    getClientePaquetesHoy(clienteId),
+    q.length >= 2
+      ? searchClienteEnvios(clienteId, q)
+      : Promise.resolve([]),
+  ]);
+
+  const hasQuery = q.length >= 2;
+  const emptySearch = hasQuery && searchHits.length === 0;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{cliente?.nombre ?? "Mi cuenta"}</h1>
-        <p className="text-sm text-muted-foreground">
-          {stats.total} envío(s) en total · {activos} activo(s)
-        </p>
+    <div className="mx-auto max-w-4xl space-y-8">
+      <PageHeader
+        title="Inicio"
+        description={cliente?.nombre ?? "Tus envíos"}
+      />
+
+      <div className="space-y-4">
+        <ClienteInicioQuickActions />
+        <Suspense
+          fallback={
+            <div className="h-12 animate-pulse rounded-2xl bg-muted/60 sm:h-14" />
+          }
+        >
+          <InicioSearchBar
+            defaultQ={q}
+            basePath="/cliente"
+            placeholder="Destinatario, teléfono, código…"
+          />
+        </Suspense>
+        <ClienteKpiFlip
+          hoy={kpi.hoy}
+          entregadosTotal={kpi.entregadosTotal}
+          basePath="/cliente/envios"
+        />
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Link
-          href="/cliente/nuevo"
-          className={cn(buttonVariants(), "min-h-11 justify-start gap-2")}
-        >
-          <Plus className="size-4 shrink-0" />
-          Nuevo envío
-        </Link>
-        <Link
-          href="/cliente/integraciones"
-          className={cn(
-            buttonVariants({ variant: "outline" }),
-            "min-h-11 justify-start gap-2",
-          )}
-        >
-          <Plug className="size-4 shrink-0" />
-          {integracionesCount > 0 ? `${integracionesCount} tienda(s)` : "Conectar tienda"}
-        </Link>
-        <Link
-          href="/cliente/facturacion"
-          className={cn(
-            buttonVariants({ variant: "outline" }),
-            "min-h-11 justify-start gap-2 col-span-2 sm:col-span-2",
-          )}
-        >
-          <Receipt className="size-4 shrink-0" />
-          {pendientePago > 0
-            ? `Pendiente ${formatMoney(pendientePago)}`
-            : "Facturación"}
-        </Link>
-      </div>
+      {!hasQuery ? (
+        <ClientePaquetesHoy
+          choferes={paquetesHoy.choferes}
+          sinAsignar={paquetesHoy.sinAsignar}
+        />
+      ) : null}
 
-      {ultimaLiquidacion && pendientePago > 0 && (
-        <Link
-          href={`/cliente/facturacion/${ultimaLiquidacion.id}`}
-          className="surface-card block p-4 hover:bg-muted/30"
-        >
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">
-            Liquidación pendiente
+      {emptySearch ? (
+        <div className="rounded-2xl border bg-card px-6 py-10 text-center">
+          <p className="font-medium">Sin resultados para “{q}”</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Probá con menos letras, otro teléfono o el código del envío.
           </p>
-          <p className="mt-1 text-lg font-bold tabular-nums">
-            {formatMoney(pendientePago)}
-          </p>
-          <p className="text-xs text-primary">Ver detalle →</p>
-        </Link>
-      )}
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {(
-          [
-            "PENDIENTE",
-            "EN_CAMINO",
-            "ENTREGADO",
-            "FALLIDO",
-          ] as EstadoEnvio[]
-        ).map((estado) => (
-          <Link
-            key={estado}
-            href={`/cliente/envios?estado=${estado}`}
-            className="surface-card p-4 transition-shadow hover:shadow-md"
-          >
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">
-              {ESTADO_ENVIO_LABELS[estado]}
-            </p>
-            <p className="mt-1 text-2xl font-bold tabular-nums">{stats[estado]}</p>
-          </Link>
-        ))}
-      </div>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">Recientes</h2>
-          <Link
-            href="/cliente/envios"
-            className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-          >
-            Ver todos
-          </Link>
         </div>
-        {recientes.length === 0 ? (
-          <div className="surface-muted rounded-xl p-8 text-center text-sm text-muted-foreground">
-            Todavía no cargaste envíos.{" "}
-            <Link href="/cliente/nuevo" className="font-medium text-primary hover:underline">
-              Crear el primero
-            </Link>
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {recientes.map((e) => (
+      ) : null}
+
+      {searchHits.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            <Package className="size-3.5" />
+            Pedidos ({searchHits.length}
+            {searchHits.length >= 40 ? "+" : ""})
+          </h2>
+          <ul className="surface-card divide-y overflow-hidden">
+            {searchHits.map((e, i) => (
               <li key={e.id}>
                 <Link
                   href={`/cliente/envios/${e.id}`}
-                  className="surface-card flex items-center justify-between gap-3 p-4 hover:bg-muted/30"
+                  className={cn(
+                    "flex items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/40",
+                    i % 2 === 1 && "bg-muted/10",
+                  )}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{e.destinatario}</p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {e.codigo.slice(0, 10)}
-                    </p>
-                  </div>
-                  <EstadoBadge estado={e.estado} />
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <EnvioNumeroBadge codigo={e.codigo} stopPropagation />
+                      <EstadoBadge estado={e.estado} />
+                      <span className="text-xs text-muted-foreground">
+                        {formatDate(e.createdAt)}
+                      </span>
+                    </span>
+                    <span className="block truncate font-medium">
+                      {e.destinatario}
+                      {e.telefono ? (
+                        <span className="ml-2 font-normal text-muted-foreground">
+                          {e.telefono}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {e.choferNombre ? `Chofer ${e.choferNombre} · ` : ""}
+                      {e.direccion}
+                    </span>
+                  </span>
+                  <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
                 </Link>
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 }

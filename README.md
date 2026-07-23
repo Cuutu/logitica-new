@@ -1,6 +1,6 @@
-# Reparto
+# tukit.app
 
-MVP logística última milla — carga manual/CSV, rutas, app chofer, tracking público.
+Operación logística — carga manual/CSV, rutas, app chofer, tracking público.
 
 ## Stack
 
@@ -46,30 +46,11 @@ npm run dev
 
 Guía paso a paso: **[DEPLOY.md](./DEPLOY.md)**
 
-Resumen:
-
-1. Push repo a GitHub
-2. Import en [vercel.com/new](https://vercel.com/new)
-3. Variables de entorno (Production + Preview):
-
-| Variable | Valor |
-|----------|-------|
-| `DATABASE_URL` | Connection string Neon |
-| `AUTH_SECRET` | `openssl rand -base64 32` |
-| `AUTH_URL` | `https://tu-app.vercel.app` |
-| `BLOB_READ_WRITE_TOKEN` | Desde Vercel Blob store |
-
-4. Después del primer deploy, migrar DB:
-
-```bash
-npx vercel env pull .env.production
-npm run db:deploy
-```
-
-5. (Opcional) Cambiar passwords demo en prod — no uses `admin123` en producción.
+**Prod:** https://tukit.app
 
 ## Rutas
 
+- `/` — landing
 - `/login` — acceso
 - `/admin/*` — panel operador
 - `/chofer` — app chofer (mobile-first)

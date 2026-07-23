@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { authConfig } from "@/lib/auth.config";
 import { isLogisticaOperativa } from "@/lib/logistica-access";
+import { findUserByLoginIdentifier } from "@/lib/portal-login.server";
 import type { Rol } from "@/generated/prisma/client";
 
 declare module "next-auth" {
@@ -15,6 +16,8 @@ declare module "next-auth" {
     logisticaId?: string;
     logisticaNombre?: string;
     logisticaActiva?: boolean;
+    logisticaLogoUrl?: string;
+    logisticaColorPrimary?: string;
     userActivo?: boolean;
   }
 
@@ -29,6 +32,8 @@ declare module "next-auth" {
       logisticaId?: string;
       logisticaNombre?: string;
       logisticaActiva?: boolean;
+      logisticaLogoUrl?: string;
+      logisticaColorPrimary?: string;
       userActivo?: boolean;
     };
   }
@@ -44,16 +49,30 @@ declare module "@auth/core/jwt" {
     logisticaId?: string;
     logisticaNombre?: string;
     logisticaActiva?: boolean;
+    logisticaLogoUrl?: string;
+    logisticaColorPrimary?: string;
     userActivo?: boolean;
   }
 }
 
 function resolveLogisticaFromUser(user: {
   logisticaId: string | null;
-  logistica: { id: string; nombre: string; activa: boolean } | null;
+  logistica: {
+    id: string;
+    nombre: string;
+    activa: boolean;
+    logoUrl: string | null;
+    colorPrimary: string | null;
+  } | null;
   cliente: {
     logisticaId: string;
-    logistica: { id: string; nombre: string; activa: boolean };
+    logistica: {
+      id: string;
+      nombre: string;
+      activa: boolean;
+      logoUrl: string | null;
+      colorPrimary: string | null;
+    };
   } | null;
 }) {
   const logistica = user.logistica ?? user.cliente?.logistica ?? null;
@@ -61,6 +80,8 @@ function resolveLogisticaFromUser(user: {
     logisticaId: user.logisticaId ?? user.cliente?.logisticaId ?? undefined,
     logisticaNombre: logistica?.nombre,
     logisticaActiva: logistica ? logistica.activa : undefined,
+    logisticaLogoUrl: logistica?.logoUrl ?? undefined,
+    logisticaColorPrimary: logistica?.colorPrimary ?? undefined,
   };
 }
 
@@ -78,6 +99,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.logisticaId = user.logisticaId;
         token.logisticaNombre = user.logisticaNombre;
         token.logisticaActiva = user.logisticaActiva;
+        token.logisticaLogoUrl = user.logisticaLogoUrl;
+        token.logisticaColorPrimary = user.logisticaColorPrimary;
         token.userActivo = user.userActivo;
         return token;
       }
@@ -107,6 +130,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.logisticaId = ctx.logisticaId;
           token.logisticaNombre = ctx.logisticaNombre;
           token.logisticaActiva = ctx.logisticaActiva;
+          token.logisticaLogoUrl = ctx.logisticaLogoUrl;
+          token.logisticaColorPrimary = ctx.logisticaColorPrimary;
         }
       }
 
@@ -116,23 +141,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Credentials({
       credentials: {
-        email: { label: "Email", type: "email" },
+        email: { label: "Email o usuario", type: "text" },
         password: { label: "Contraseña", type: "password" },
       },
       async authorize(credentials) {
-        const email = credentials?.email as string | undefined;
+        const identifier = credentials?.email as string | undefined;
         const password = credentials?.password as string | undefined;
 
-        if (!email || !password) return null;
+        if (!identifier || !password) return null;
 
-        const user = await prisma.user.findUnique({
-          where: { email },
-          include: {
-            chofer: true,
-            cliente: { include: { logistica: true } },
-            logistica: true,
-          },
-        });
+        const user = await findUserByLoginIdentifier(identifier);
 
         if (!user) return null;
 
@@ -172,6 +190,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           logisticaId: ctx.logisticaId,
           logisticaNombre: ctx.logisticaNombre,
           logisticaActiva: ctx.logisticaActiva,
+          logisticaLogoUrl: ctx.logisticaLogoUrl,
+          logisticaColorPrimary: ctx.logisticaColorPrimary,
           userActivo: true,
         };
       },

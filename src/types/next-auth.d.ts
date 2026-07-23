@@ -12,6 +12,8 @@ declare module "next-auth" {
       logisticaId?: string;
       logisticaNombre?: string;
       logisticaActiva?: boolean;
+      logisticaLogoUrl?: string;
+      logisticaColorPrimary?: string;
       userActivo?: boolean;
     };
   }

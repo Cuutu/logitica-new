@@ -1,0 +1,2 @@
+ALTER TABLE "Logistica" ADD COLUMN IF NOT EXISTS "logoUrl" TEXT;
+ALTER TABLE "Logistica" ADD COLUMN IF NOT EXISTS "colorPrimary" TEXT;

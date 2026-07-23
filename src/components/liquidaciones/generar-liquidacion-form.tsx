@@ -42,8 +42,17 @@ export function GenerarLiquidacionForm({
   const [notas, setNotas] = useState("");
   const [pending, startTransition] = useTransition();
 
+  const selectItems = choferes.map((c) => ({
+    value: c.id,
+    label: c.nombre,
+  }));
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!choferId) {
+      toast.error("Elegí un chofer");
+      return;
+    }
     startTransition(async () => {
       const result = await generarLiquidacion({
         choferId,
@@ -60,24 +69,37 @@ export function GenerarLiquidacionForm({
     });
   }
 
+  if (choferes.length === 0) {
+    return (
+      <p className="rounded-xl bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
+        No hay choferes activos.
+      </p>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label>Chofer</Label>
-        <Select value={choferId} onValueChange={(v) => v && setChoferId(v)}>
-          <SelectTrigger className="min-h-10">
+        <Label htmlFor="liq-chofer">Chofer</Label>
+        <Select
+          value={choferId}
+          onValueChange={(v) => v && setChoferId(v)}
+          items={selectItems}
+        >
+          <SelectTrigger id="liq-chofer" className="h-11 w-full">
             <SelectValue placeholder="Elegir chofer" />
           </SelectTrigger>
           <SelectContent>
             {choferes.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
+              <SelectItem key={c.id} value={c.id} label={c.nombre}>
                 {c.nombre}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="liq-desde">Desde</Label>
           <Input
@@ -85,7 +107,7 @@ export function GenerarLiquidacionForm({
             type="date"
             value={desde}
             onChange={(e) => setDesde(e.target.value)}
-            className="min-h-10"
+            className="h-11"
           />
         </div>
         <div className="space-y-2">
@@ -95,10 +117,11 @@ export function GenerarLiquidacionForm({
             type="date"
             value={hasta}
             onChange={(e) => setHasta(e.target.value)}
-            className="min-h-10"
+            className="h-11"
           />
         </div>
       </div>
+
       <div className="space-y-2">
         <Label htmlFor="liq-notas">Notas (opcional)</Label>
         <Input
@@ -106,10 +129,15 @@ export function GenerarLiquidacionForm({
           value={notas}
           onChange={(e) => setNotas(e.target.value)}
           placeholder="Semana 27, adelanto, etc."
-          className="min-h-10"
+          className="h-11"
         />
       </div>
-      <Button type="submit" disabled={pending || !choferId} className="min-h-10">
+
+      <Button
+        type="submit"
+        disabled={pending || !choferId}
+        className="h-12 w-full"
+      >
         {pending ? "Generando..." : "Generar liquidación"}
       </Button>
     </form>

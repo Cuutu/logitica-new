@@ -1,4 +1,4 @@
-# Deploy Reparto en Vercel
+# Deploy tukit.app en Vercel
 
 ## CLI rápido (`vercel --prod`)
 
@@ -10,7 +10,7 @@ vercel --prod                        # deploy producción
 
 Env vars en Vercel (una vez): `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, `BLOB_READ_WRITE_TOKEN`
 
-**Prod:** https://reparto-three.vercel.app
+**Prod:** https://tukit.app
 
 ---
 
@@ -104,7 +104,7 @@ npm run db:seed   # solo primera vez / demo
 |----------|-------|
 | `BREVO_API_KEY` | API key Brevo |
 | `EMAIL_FROM` | Email verificado |
-| `EMAIL_FROM_NAME` | `Reparto` |
+| `EMAIL_FROM_NAME` | `tukit.app` |
 | `EMAIL_TEST_TO` | (opcional) email para botón test dashboard |
 
 5. Dashboard admin → **Test email** para probar template

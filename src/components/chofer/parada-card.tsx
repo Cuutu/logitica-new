@@ -17,14 +17,15 @@ import { EstadoBadge } from "@/components/envios/estado-badge";
 import {
   marcarEvento,
   uploadFotoEntrega,
-  uploadFirmaEntrega,
 } from "@/app/chofer/actions";
 import {
+  flushOfflineQueue,
   isDeliveryQueued,
   queueEntregaOffline,
   queueFalloOffline,
   shouldUseOfflineQueue,
 } from "@/lib/chofer-offline/sync";
+import { listPendingDeliveries } from "@/lib/chofer-offline/db";
 import {
   choferPhoneHref,
   isLikelyNetworkError,
@@ -33,9 +34,15 @@ import { getCurrentPosition, gpsReasonLabel } from "@/lib/chofer-offline/geoloca
 import { OFFLINE_CHANGED_EVENT } from "@/lib/chofer-offline/types";
 import { MOTIVOS_FALLIDO } from "@/lib/constants";
 import type { EstadoEnvio } from "@/generated/prisma/client";
-import { MapPin, Navigation, ChevronDown, ChevronUp, Camera, MessageCircle } from "lucide-react";
-import { SignaturePad } from "@/components/chofer/signature-pad";
+import { MapPin, Navigation, ChevronDown, ChevronUp, Camera, MessageCircle, Clock, IdCard } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { parseDni } from "@/lib/envio/dni";
+import { Input } from "@/components/ui/input";
+import {
+  formatVentanaChofer,
+  ventanaUrgencia,
+  type VentanaUrgencia,
+} from "@/lib/timezone-ar";
 
 type Parada = {
   id: string;
@@ -45,7 +52,57 @@ type Parada = {
   estado: EstadoEnvio;
   orden: number | null;
   notasEntrega: string | null;
+  ventanaDesde?: Date | string | null;
+  ventanaHasta?: Date | string | null;
 };
+
+function asDate(v: Date | string | null | undefined): Date | null {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function VentanaBanner({
+  desde,
+  hasta,
+  terminado,
+  compact,
+}: {
+  desde: Date | null;
+  hasta: Date | null;
+  terminado: boolean;
+  compact?: boolean;
+}) {
+  const label = formatVentanaChofer(desde, hasta);
+  if (!label || terminado) return null;
+
+  const urgencia: VentanaUrgencia | null = ventanaUrgencia(hasta);
+  if (!urgencia) return null;
+
+  const copy =
+    urgencia === "vencida"
+      ? `Pasó la hora (${label}) — entregá ahora o dejalo para mañana`
+      : urgencia === "pronto"
+        ? `¡Quedan pocos minutos! ${label}`
+        : `Entregar ${label}`;
+
+  return (
+    <div
+      className={cn(
+        "flex items-start gap-2 rounded-xl px-3 py-2 text-sm font-medium",
+        compact && "px-2 py-1 text-xs",
+        urgencia === "ok" && "bg-muted/60 text-foreground",
+        urgencia === "pronto" &&
+          "bg-amber-100 text-amber-950 dark:bg-amber-500/20 dark:text-amber-100",
+        urgencia === "vencida" &&
+          "bg-red-100 text-red-950 dark:bg-red-500/20 dark:text-red-100",
+      )}
+    >
+      <Clock className={cn("mt-0.5 shrink-0", compact ? "size-3.5" : "size-4")} />
+      <span>{copy}</span>
+    </div>
+  );
+}
 
 function navUrl(direccion: string, provider: "google" | "waze") {
   const q = encodeURIComponent(direccion);
@@ -69,15 +126,14 @@ export function ParadaCard({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [modo, setModo] = useState<"none" | "entregar" | "fallar">("none");
-  const [entregaModo, setEntregaModo] = useState<"foto" | "firma">("foto");
   const [motivo, setMotivo] = useState("");
   const [nota, setNota] = useState("");
-  const [hasFirma, setHasFirma] = useState(false);
+  const [dni, setDni] = useState("");
+  const [fotoNombre, setFotoNombre] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(!collapsed);
   const [queuedSync, setQueuedSync] = useState(false);
   const [localTerminal, setLocalTerminal] = useState<EstadoEnvio | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const estadoVisible = localTerminal ?? parada.estado;
   const terminado = estadoVisible === "ENTREGADO" || estadoVisible === "FALLIDO";
@@ -89,15 +145,24 @@ export function ParadaCard({
 
   useEffect(() => {
     if (autoOpenEntrega && puedeActuar) {
-      setModo("entregar");
+      queueMicrotask(() => setModo("entregar"));
     }
   }, [autoOpenEntrega, puedeActuar]);
 
   useEffect(() => {
-    void isDeliveryQueued(parada.id).then(setQueuedSync);
-    const refresh = () => void isDeliveryQueued(parada.id).then(setQueuedSync);
-    window.addEventListener(OFFLINE_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(OFFLINE_CHANGED_EVENT, refresh);
+    async function refresh() {
+      const queued = await isDeliveryQueued(parada.id);
+      setQueuedSync(queued);
+      if (queued) {
+        const all = await listPendingDeliveries();
+        const item = all.find((d) => d.envioId === parada.id);
+        if (item) setLocalTerminal(item.estado);
+      }
+    }
+    void refresh();
+    const onChange = () => void refresh();
+    window.addEventListener(OFFLINE_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(OFFLINE_CHANGED_EVENT, onChange);
   }, [parada.id]);
 
   const showExpanded = isActive || expanded;
@@ -111,41 +176,45 @@ export function ParadaCard({
     return { lat: gps.lat, lng: gps.lng };
   }
 
-  function openQuickPhoto() {
+  async function afterQueuedLocally(kind: "entrega" | "fallo") {
+    setModo("none");
+    setQueuedSync(true);
+    setLocalTerminal(kind === "entrega" ? "ENTREGADO" : "FALLIDO");
+
+    // Intentá sync ya — si hay señal y Blob OK, no queda colgado el banner.
+    const flush = await flushOfflineQueue();
+    if (flush.deliveriesSynced > 0) {
+      setQueuedSync(false);
+      toast.success(kind === "entrega" ? "Entrega registrada ✓" : "Incidencia registrada");
+      router.refresh();
+      return;
+    }
+    if (flush.errors.length) {
+      toast.error(flush.errors[0]);
+      toast.message("Quedó guardado en el celular — tocá Sync cuando se pueda");
+      return;
+    }
+    toast.success("Guardado en el celular — se sincroniza al tener señal");
+  }
+
+  function openEntregar() {
     setModo("entregar");
-    setEntregaModo("foto");
-    setTimeout(() => fileRef.current?.click(), 50);
+    setDni("");
+    setFotoNombre(null);
+    if (fileRef.current) fileRef.current.value = "";
   }
 
   async function handleEntregar() {
     startTransition(async () => {
-      const loc = await captureLocation();
-
-      let fotoBlob: Blob | undefined;
-      let firmaBlob: Blob | undefined;
-
-      if (entregaModo === "foto") {
-        const file = fileRef.current?.files?.[0];
-        if (!file) {
-          toast.error("Sacá una foto de la entrega");
-          return;
-        }
-        fotoBlob = file;
-      } else {
-        const canvas = canvasRef.current;
-        if (!canvas || !hasFirma) {
-          toast.error("Pedí firma al destinatario");
-          return;
-        }
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), "image/png"),
-        );
-        if (!blob) {
-          toast.error("Error al capturar firma");
-          return;
-        }
-        firmaBlob = blob;
+      const parsed = parseDni(dni);
+      if (!parsed.ok) {
+        toast.error(parsed.error);
+        return;
       }
+
+      const loc = await captureLocation();
+      const fotoFile = fileRef.current?.files?.[0];
+      const fotoBlob = fotoFile || undefined;
 
       const offline = await shouldUseOfflineQueue();
 
@@ -153,26 +222,22 @@ export function ParadaCard({
         const q = await queueEntregaOffline({
           envioId: parada.id,
           destinatario: parada.destinatario,
+          dni: parsed.dni,
           nota: nota.trim() || undefined,
           lat: loc?.lat,
           lng: loc?.lng,
           fotoBlob,
           fotoMime: fotoBlob?.type,
-          firmaBlob,
         });
         if ("error" in q && q.error) {
           toast.error(q.error);
           return;
         }
-        toast.success("Guardado en el celular — se sincroniza al tener señal");
-        setModo("none");
-        setQueuedSync(true);
-        setLocalTerminal("ENTREGADO");
+        await afterQueuedLocally("entrega");
         return;
       }
 
       let fotoUrl: string | undefined;
-      let firmaUrl: string | undefined;
 
       try {
         if (fotoBlob) {
@@ -184,23 +249,14 @@ export function ParadaCard({
           if ("error" in upload && upload.error) throw new Error(upload.error);
           if (!("url" in upload) || !upload.url) throw new Error("Error al subir foto");
           fotoUrl = upload.url;
-        } else if (firmaBlob) {
-          toast.loading("Guardando firma...", { id: "upload" });
-          const fd = new FormData();
-          fd.append("file", new File([firmaBlob], "firma.png", { type: "image/png" }));
-          const upload = await uploadFirmaEntrega(fd);
-          toast.dismiss("upload");
-          if ("error" in upload && upload.error) throw new Error(upload.error);
-          if (!("url" in upload) || !upload.url) throw new Error("Error al guardar firma");
-          firmaUrl = upload.url;
         }
 
         toast.loading("Registrando entrega...", { id: "save" });
         const result = await marcarEvento({
           envioId: parada.id,
           estado: "ENTREGADO",
+          dni: parsed.dni,
           foto: fotoUrl,
-          firma: firmaUrl,
           nota: nota.trim() || undefined,
           lat: loc?.lat,
           lng: loc?.lng,
@@ -219,21 +275,21 @@ export function ParadaCard({
         const q = await queueEntregaOffline({
           envioId: parada.id,
           destinatario: parada.destinatario,
+          dni: parsed.dni,
           nota: nota.trim() || undefined,
           lat: loc?.lat,
           lng: loc?.lng,
           fotoBlob,
           fotoMime: fotoBlob?.type,
-          firmaBlob,
         });
         if ("error" in q && q.error) {
           toast.error(isLikelyNetworkError(err) ? "Sin conexión — no se pudo guardar" : (err instanceof Error ? err.message : "Error"));
           return;
         }
-        toast.success("Guardado en el celular — se sincroniza al tener señal");
-        setModo("none");
-        setQueuedSync(true);
-        setLocalTerminal("ENTREGADO");
+        if (!isLikelyNetworkError(err) && err instanceof Error) {
+          toast.error(err.message);
+        }
+        await afterQueuedLocally("entrega");
       }
     });
   }
@@ -261,10 +317,7 @@ export function ParadaCard({
           toast.error(q.error);
           return;
         }
-        toast.success("Guardado en el celular — se sincroniza al tener señal");
-        setModo("none");
-        setQueuedSync(true);
-        setLocalTerminal("FALLIDO");
+        await afterQueuedLocally("fallo");
         return;
       }
 
@@ -285,7 +338,7 @@ export function ParadaCard({
         setModo("none");
         setLocalTerminal("FALLIDO");
         router.refresh();
-      } catch {
+      } catch (err) {
         toast.dismiss("fail");
         const q = await queueFalloOffline({
           envioId: parada.id,
@@ -298,15 +351,19 @@ export function ParadaCard({
           toast.error(q.error);
           return;
         }
-        toast.success("Guardado en el celular — se sincroniza al tener señal");
-        setModo("none");
-        setQueuedSync(true);
-        setLocalTerminal("FALLIDO");
+        if (!isLikelyNetworkError(err) && err instanceof Error) {
+          toast.error(err.message);
+        }
+        await afterQueuedLocally("fallo");
       }
     });
   }
 
   if (!showExpanded && !terminado) {
+    const desde = asDate(parada.ventanaDesde);
+    const hasta = asDate(parada.ventanaHasta);
+    const urgencia = ventanaUrgencia(hasta);
+
     return (
       <button
         type="button"
@@ -316,9 +373,17 @@ export function ParadaCard({
         <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-bold">
           {parada.orden}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <p className="truncate font-medium">{parada.destinatario}</p>
           <p className="truncate text-xs text-muted-foreground">{parada.direccion}</p>
+          {urgencia === "pronto" || urgencia === "vencida" ? (
+            <VentanaBanner
+              desde={desde}
+              hasta={hasta}
+              terminado={false}
+              compact
+            />
+          ) : null}
         </div>
         <EstadoBadge estado={estadoVisible} />
         <ChevronDown className="size-4 text-muted-foreground" />
@@ -354,7 +419,7 @@ export function ParadaCard({
               </span>
             )}
             {queuedSync && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-100">
                 Pendiente sync
               </span>
             )}
@@ -371,7 +436,7 @@ export function ParadaCard({
                 href={choferPhoneHref(parada.telefono, "whatsapp")}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="interactive inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-900"
+                className="interactive inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-200"
               >
                 <MessageCircle className="size-4" />
                 WhatsApp
@@ -400,13 +465,26 @@ export function ParadaCard({
         {parada.direccion}
       </p>
 
+      <div className="mb-3">
+        <VentanaBanner
+          desde={asDate(parada.ventanaDesde)}
+          hasta={asDate(parada.ventanaHasta)}
+          terminado={terminado}
+        />
+      </div>
+
       {parada.notasEntrega && (
         <p className="mb-3 rounded-md bg-muted/50 p-2 text-sm">{parada.notasEntrega}</p>
       )}
 
       {!terminado && queuedSync && (
-        <p className="mb-3 rounded-md bg-amber-50 p-3 text-center text-sm text-amber-950">
-          Guardado en el celular — se envía al tener señal
+        <p className="mb-3 rounded-md bg-amber-50 p-3 text-center text-sm text-amber-950 dark:bg-amber-950/70 dark:text-amber-100">
+          Guardado en el celular — aún no llegó al servidor (falló el sync)
+        </p>
+      )}
+      {terminado && queuedSync && (
+        <p className="mb-3 rounded-md bg-amber-50 p-3 text-center text-sm text-amber-950 dark:bg-amber-950/70 dark:text-amber-100">
+          Entrega local OK — falta sincronizar con el servidor
         </p>
       )}
 
@@ -446,36 +524,23 @@ export function ParadaCard({
                   <Button
                     size="lg"
                     className="min-h-16 text-base"
-                    onClick={openQuickPhoto}
+                    onClick={openEntregar}
                   >
-                    <Camera className="mr-2 size-5" />
-                    Sacar foto y entregar
+                    <IdCard className="mr-2 size-5" />
+                    Entregar con documento
                   </Button>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      className="min-h-12"
-                      onClick={() => {
-                        setModo("entregar");
-                        setEntregaModo("firma");
-                      }}
-                    >
-                      Firma
-                    </Button>
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      className="min-h-12"
-                      onClick={() => setModo("fallar")}
-                    >
-                      No entregó
-                    </Button>
-                  </div>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="min-h-12"
+                    onClick={() => setModo("fallar")}
+                  >
+                    No entregó
+                  </Button>
                 </>
               ) : (
                 <>
-                  <Button size="lg" className="min-h-14 text-base" onClick={() => setModo("entregar")}>
+                  <Button size="lg" className="min-h-14 text-base" onClick={openEntregar}>
                     Marcar entregado
                   </Button>
                   <Button
@@ -493,50 +558,45 @@ export function ParadaCard({
 
           {modo === "entregar" && (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <Button
-                  type="button"
-                  className="min-h-11 flex-1"
-                  variant={entregaModo === "foto" ? "default" : "outline"}
-                  onClick={() => setEntregaModo("foto")}
-                >
-                  Foto
-                </Button>
-                <Button
-                  type="button"
-                  className="min-h-11 flex-1"
-                  variant={entregaModo === "firma" ? "default" : "outline"}
-                  onClick={() => setEntregaModo("firma")}
-                >
-                  Firma
-                </Button>
+              <div>
+                <Label htmlFor={`dni-${parada.id}`}>Documento del receptor *</Label>
+                <Input
+                  id={`dni-${parada.id}`}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="DNI 7 u 8 dígitos"
+                  value={dni}
+                  onChange={(e) => setDni(e.target.value)}
+                  className="mt-1 min-h-12 text-base"
+                  autoFocus
+                />
               </div>
 
-              {entregaModo === "foto" ? (
-                <div>
-                  <Label htmlFor={`foto-${parada.id}`}>Foto de entrega *</Label>
-                  <input
-                    ref={fileRef}
-                    id={`foto-${parada.id}`}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="mt-1 block w-full text-sm"
-                    onChange={() => {
-                      if (isActive && fileRef.current?.files?.[0]) {
-                        toast.message("Foto lista — confirmá abajo");
-                      }
-                    }}
-                  />
-                </div>
-              ) : (
-                <div>
-                  <Label>Firma destinatario *</Label>
-                  <div className="mt-1">
-                    <SignaturePad canvasRef={canvasRef} onChange={setHasFirma} />
-                  </div>
-                </div>
-              )}
+              <div>
+                <Label htmlFor={`foto-${parada.id}`}>Foto (opcional)</Label>
+                <input
+                  ref={fileRef}
+                  id={`foto-${parada.id}`}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="mt-1 block w-full text-sm"
+                  onChange={() => {
+                    const f = fileRef.current?.files?.[0];
+                    setFotoNombre(f?.name ?? null);
+                  }}
+                />
+                {fotoNombre ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Camera className="size-3.5" />
+                    {fotoNombre}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Podés agregar una foto del paquete si querés
+                  </p>
+                )}
+              </div>
 
               <div>
                 <Label htmlFor={`nota-${parada.id}`}>Nota (opcional)</Label>
@@ -552,7 +612,7 @@ export function ParadaCard({
                   Cancelar
                 </Button>
                 <Button onClick={handleEntregar} disabled={pending} className="min-h-12">
-                  {pending ? "..." : "Confirmar"}
+                  {pending ? "..." : "Confirmar entrega"}
                 </Button>
               </div>
             </div>

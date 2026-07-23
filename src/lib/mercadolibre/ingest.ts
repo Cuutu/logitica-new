@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { geocodeAddress } from "@/lib/geocoding";
+import { backfillEnvioCoords } from "@/lib/import-geocode";
 import { logIntegracion } from "@/lib/integraciones/log";
 import {
   fetchMercadolibreOrder,
@@ -122,6 +123,8 @@ export async function ingestMercadolibreOrder(
     mensaje: `Envío creado desde pedido ML #${externalId}`,
     detalle: envio.id,
   });
+
+  backfillEnvioCoords([envio.id]);
 
   return { status: "created", envioId: envio.id, externalId };
 }
