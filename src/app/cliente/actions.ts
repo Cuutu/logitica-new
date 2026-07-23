@@ -18,14 +18,19 @@ import { syncTiendanubeRecentOrders } from "@/lib/tiendanube/ingest";
 import { syncMercadolibreRecentOrders } from "@/lib/mercadolibre/ingest";
 import {
   extractPedidosFromImage,
+  normalizeSpreadsheetWithAi,
+  buildEnvioNotas,
   type ExtractedPedido,
 } from "@/lib/vision-extract";
+import { backfillEnvioCoords } from "@/lib/import-geocode";
+import { parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
 import type { SpreadsheetEnvioRow } from "@/lib/import-spreadsheet";
 
+const NO_AI_KEY_MSG =
+  "No se pudo leer el archivo ahora. Probá de nuevo en un momento.";
+
 function parseOptionalDate(value?: string | null) {
-  if (!value?.trim()) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+  return parseDatetimeLocalAsAr(value);
 }
 
 type CreateEnvioClienteInput = {
@@ -53,6 +58,20 @@ export async function createEnvioCliente(input: CreateEnvioClienteInput) {
       ? { lat: input.lat, lng: input.lng }
       : await geocodeAddress(input.direccion);
 
+  const cliente = await prisma.cliente.findUnique({
+    where: { id: clienteId },
+    select: { logisticaId: true },
+  });
+  const { resolveZonaIdForNewEnvio } = await import("@/lib/zonas/assign");
+  const zona = cliente
+    ? await resolveZonaIdForNewEnvio({
+        logisticaId: cliente.logisticaId,
+        direccion: input.direccion.trim(),
+        lat: coords?.lat,
+        lng: coords?.lng,
+      })
+    : { zonaId: null, zonaManual: false };
+
   const envio = await prisma.envio.create({
     data: {
       clienteId,
@@ -65,13 +84,18 @@ export async function createEnvioCliente(input: CreateEnvioClienteInput) {
       notasEntrega: input.notasEntrega?.trim() || null,
       ventanaDesde: parseOptionalDate(input.ventanaDesde),
       ventanaHasta: parseOptionalDate(input.ventanaHasta),
-      origen: "MANUAL",
+      origen: "PORTAL",
+      zonaId: zona.zonaId,
+      zonaManual: zona.zonaManual,
     },
   });
 
   revalidatePath("/cliente");
   revalidatePath("/cliente/envios");
   revalidatePath("/admin/envios");
+  revalidatePath("/admin/inicio");
+  revalidatePath("/admin");
+  backfillEnvioCoords([envio.id]);
   void import("@/lib/notifications/envio").then((m) => m.notifyEnvioCreadoAsync(envio.id));
   return { success: true, envioId: envio.id };
 }
@@ -110,7 +134,7 @@ export async function importEnviosClienteSpreadsheet(
   if (!rows.length) return { error: "No hay filas para importar" };
 
   const errors: string[] = [];
-  let created = 0;
+  const createdIds: string[] = [];
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -121,29 +145,33 @@ export async function importEnviosClienteSpreadsheet(
       continue;
     }
 
-    const coords = await geocodeAddress(row.direccion);
-
-    await prisma.envio.create({
+    const envio = await prisma.envio.create({
       data: {
         clienteId,
         destinatario: row.destinatario.trim(),
         telefono: row.telefono?.trim() || null,
         email: row.email?.trim() || null,
         direccion: row.direccion.trim(),
-        lat: coords?.lat ?? null,
-        lng: coords?.lng ?? null,
+        lat: null,
+        lng: null,
         ventanaDesde: row.ventana_desde ? new Date(row.ventana_desde) : null,
         ventanaHasta: row.ventana_hasta ? new Date(row.ventana_hasta) : null,
-        origen: "CSV",
+        origen: "PORTAL",
       },
+      select: { id: true },
     });
 
-    created++;
+    createdIds.push(envio.id);
   }
+
+  const created = createdIds.length;
+  backfillEnvioCoords(createdIds);
 
   revalidatePath("/cliente");
   revalidatePath("/cliente/envios");
   revalidatePath("/admin/envios");
+  revalidatePath("/admin/inicio");
+  revalidatePath("/admin");
 
   if (errors.length && created === 0) {
     return { error: errors.join("\n") };
@@ -269,14 +297,41 @@ export async function extractPedidosClienteScreenshot(formData: FormData) {
     return { success: true as const, pedidos };
   } catch (e) {
     if (e instanceof Error && e.message === "NO_VISION_PROVIDER") {
-      return {
-        error:
-          "Falta OPENAI_API_KEY o GEMINI_API_KEY en el servidor para leer capturas",
-      };
+      return { error: NO_AI_KEY_MSG };
+    }
+    console.error("[extractPedidosClienteScreenshot]", e);
+    return { error: "No se pudo leer la captura. Probá otra imagen." };
+  }
+}
+
+/** Interpreta CSV/Excel con columnas raras usando IA (OpenRouter). */
+export async function normalizeSpreadsheetClienteAi(rawText: string) {
+  await requireCliente();
+
+  if (!rawText?.trim()) {
+    return { error: "No hay contenido para analizar" };
+  }
+
+  try {
+    const pedidos = await normalizeSpreadsheetWithAi(rawText);
+    if (!pedidos.length) {
+      return { error: "La IA no encontró pedidos en el archivo" };
     }
     return {
-      error: e instanceof Error ? e.message : "No se pudo analizar la imagen",
+      success: true as const,
+      rows: pedidos.map((p) => ({
+        destinatario: p.destinatario,
+        telefono: p.telefono,
+        email: p.email,
+        direccion: p.direccion,
+      })),
     };
+  } catch (e) {
+    if (e instanceof Error && e.message === "NO_VISION_PROVIDER") {
+      return { error: NO_AI_KEY_MSG };
+    }
+    console.error("[normalizeSpreadsheetClienteAi]", e);
+    return { error: "No se pudo leer el archivo. Revisá el formato y reintentá." };
   }
 }
 
@@ -289,7 +344,7 @@ export async function importPedidosClienteScreenshot(
   if (!pedidos.length) return { error: "No hay pedidos para importar" };
 
   const errors: string[] = [];
-  let created = 0;
+  const createdIds: string[] = [];
 
   for (let i = 0; i < pedidos.length; i++) {
     const row = pedidos[i];
@@ -300,28 +355,32 @@ export async function importPedidosClienteScreenshot(
       continue;
     }
 
-    const coords = await geocodeAddress(row.direccion);
-
-    await prisma.envio.create({
+    const envio = await prisma.envio.create({
       data: {
         clienteId,
         destinatario: row.destinatario.trim(),
         telefono: row.telefono?.trim() || null,
         email: row.email?.trim() || null,
         direccion: row.direccion.trim(),
-        lat: coords?.lat ?? null,
-        lng: coords?.lng ?? null,
-        notasEntrega: row.notas?.trim() || null,
-        origen: "CAPTURA",
+        lat: null,
+        lng: null,
+        notasEntrega: buildEnvioNotas(row) || null,
+        origen: "PORTAL",
       },
+      select: { id: true },
     });
 
-    created++;
+    createdIds.push(envio.id);
   }
+
+  const created = createdIds.length;
+  backfillEnvioCoords(createdIds);
 
   revalidatePath("/cliente");
   revalidatePath("/cliente/envios");
   revalidatePath("/admin/envios");
+  revalidatePath("/admin/inicio");
+  revalidatePath("/admin");
 
   if (errors.length && created === 0) {
     return { error: errors.join("\n") };

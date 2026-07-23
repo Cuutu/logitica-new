@@ -20,6 +20,10 @@ import {
   notifyChoferNuevaRuta,
   notifyChoferParadasAgregadas,
 } from "@/lib/push/notify-chofer";
+import {
+  createClienteInvitacionLink,
+} from "@/lib/portal-invitacion";
+import { reoptimizarRuta } from "@/app/admin/rutas/optimize-actions";
 
 export async function createRuta(input: {
   choferId: string;
@@ -200,6 +204,11 @@ export async function updateRuta(input: {
     detalle: `${input.envioIds.length} paradas`,
   });
 
+  await reoptimizarRuta(input.rutaId, {
+    logisticaId,
+    userId: session.user.id,
+  });
+
   revalidatePath("/admin/rutas");
   revalidatePath(`/admin/rutas/${input.rutaId}`);
   revalidatePath("/admin/envios");
@@ -358,7 +367,6 @@ export async function createCliente(input: {
   nombre: string;
   telefono?: string;
   email?: string;
-  tarifaPorEnvio?: number | null;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -371,10 +379,6 @@ export async function createCliente(input: {
       nombre: input.nombre.trim(),
       telefono: input.telefono?.trim() || null,
       email: input.email?.trim() || null,
-      tarifaPorEnvio:
-        input.tarifaPorEnvio != null && input.tarifaPorEnvio > 0
-          ? input.tarifaPorEnvio
-          : null,
     },
   });
 
@@ -387,7 +391,7 @@ export async function createCliente(input: {
   });
 
   revalidatePath("/admin/clientes");
-  return { success: true };
+  return { success: true as const, clienteId: cliente.id };
 }
 
 export async function updateCliente(
@@ -396,7 +400,6 @@ export async function updateCliente(
     nombre: string;
     telefono?: string;
     email?: string;
-    tarifaPorEnvio?: number | null;
   },
 ) {
   const session = await requireAdminWriteAction();
@@ -413,10 +416,6 @@ export async function updateCliente(
       nombre: input.nombre.trim(),
       telefono: input.telefono?.trim() || null,
       email: input.email?.trim() || null,
-      tarifaPorEnvio:
-        input.tarifaPorEnvio != null && input.tarifaPorEnvio > 0
-          ? input.tarifaPorEnvio
-          : null,
     },
   });
 
@@ -430,6 +429,52 @@ export async function updateCliente(
 
   revalidatePath("/admin/clientes");
   return { success: true };
+}
+
+export async function deleteCliente(clienteId: string, confirmNombre: string) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const cliente = await prisma.cliente.findFirst({
+    where: { id: clienteId, ...clienteWhereLogistica(logisticaId) },
+    include: {
+      _count: { select: { envios: true } },
+    },
+  });
+
+  if (!cliente) return { error: "Cliente no encontrado" };
+
+  if (confirmNombre.trim() !== cliente.nombre) {
+    return { error: "El nombre no coincide" };
+  }
+
+  if (cliente._count.envios > 0) {
+    return {
+      error: `No se puede borrar: tiene ${cliente._count.envios} envío${
+        cliente._count.envios === 1 ? "" : "s"
+      } asociado${cliente._count.envios === 1 ? "" : "s"}`,
+    };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.deleteMany({
+      where: { clienteId, rol: "CLIENTE", logisticaId },
+    });
+    await tx.cliente.delete({ where: { id: clienteId } });
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "ELIMINAR",
+    entidad: "Cliente",
+    entidadId: clienteId,
+    detalle: cliente.nombre,
+  });
+
+  revalidatePath("/admin/clientes");
+  revalidatePath("/admin/liquidaciones/clientes");
+  revalidatePath("/admin/inicio");
+  return { success: true as const };
 }
 
 export async function createChofer(input: {
@@ -712,6 +757,119 @@ export async function resetUsuarioPortalPassword(input: {
   };
 }
 
+export async function generarLinkInvitacionPortal(clienteId: string) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const result = await createClienteInvitacionLink(
+    logisticaId,
+    clienteId,
+    session.user.id,
+  );
+
+  if ("error" in result && result.error) return result;
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "ClienteInvitacion",
+    entidadId: clienteId,
+    detalle: "Link de invitación portal",
+  });
+
+  return result;
+}
+
+export async function createClienteYLinkInvitacion(input: {
+  nombre: string;
+  telefono?: string;
+}) {
+  const created = await createCliente({
+    nombre: input.nombre,
+    telefono: input.telefono,
+  });
+
+  if ("error" in created && created.error) return created;
+  if (!("clienteId" in created) || !created.clienteId) {
+    return { error: "No se pudo crear el cliente" };
+  }
+
+  const link = await generarLinkInvitacionPortal(created.clienteId);
+  if ("error" in link && link.error) return link;
+
+  return {
+    success: true as const,
+    clienteId: created.clienteId,
+    url: link.url,
+    expiresAt: link.expiresAt,
+  };
+}
+
+export async function aceptarTiendaPortal(userId: string) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const user = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      logisticaId,
+      rol: "CLIENTE",
+      portalPendiente: true,
+      activo: false,
+    },
+    include: { cliente: { select: { nombre: true } } },
+  });
+  if (!user) return { error: "Solicitud no encontrada" };
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { activo: true, portalPendiente: false },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "ACTIVAR",
+    entidad: "UsuarioPortal",
+    entidadId: userId,
+    detalle: `${user.cliente?.nombre ?? "Tienda"} — ${user.email}`,
+  });
+
+  revalidatePath("/admin/clientes");
+  revalidatePath("/admin/inicio");
+  return { success: true as const };
+}
+
+export async function rechazarTiendaPortal(userId: string) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const user = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      logisticaId,
+      rol: "CLIENTE",
+      portalPendiente: true,
+      activo: false,
+    },
+    include: { cliente: { select: { nombre: true } } },
+  });
+  if (!user) return { error: "Solicitud no encontrada" };
+
+  await prisma.user.delete({ where: { id: userId } });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "ELIMINAR",
+    entidad: "UsuarioPortal",
+    entidadId: userId,
+    detalle: `Rechazado — ${user.cliente?.nombre ?? "Tienda"} — ${user.email}`,
+  });
+
+  revalidatePath("/admin/clientes");
+  revalidatePath("/admin/inicio");
+  return { success: true as const };
+}
+
 export async function testWhatsApp(telefono: string) {
   await requireAdminWriteAction();
 
@@ -783,4 +941,43 @@ export async function testEmail(to: string) {
   if (!result.sent) return { error: result.error };
 
   return { success: true as const, to: to.trim() };
+}
+
+export async function updateLogisticaDeposito(input: {
+  direccion: string;
+  lat: number;
+  lng: number;
+}) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const direccion = input.direccion?.trim();
+  if (!direccion) return { error: "La dirección del depósito es obligatoria" };
+  if (!Number.isFinite(input.lat) || !Number.isFinite(input.lng)) {
+    return {
+      error: "Elegí una dirección del listado para obtener las coordenadas",
+    };
+  }
+
+  await prisma.logistica.update({
+    where: { id: logisticaId },
+    data: {
+      depositoDireccion: direccion,
+      depositoLat: input.lat,
+      depositoLng: input.lng,
+    },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "ACTUALIZAR",
+    entidad: "Logistica",
+    entidadId: logisticaId,
+    detalle: `Depósito: ${direccion}`,
+  });
+
+  revalidatePath("/admin/rutas");
+  revalidatePath("/admin/mapa");
+
+  return { success: true as const };
 }

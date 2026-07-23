@@ -35,7 +35,9 @@ export function OptimizarRutaButton({
           : "";
       toast.success(
         result.message ??
-          `${formatRouteDistance(result.distanceKm)} total${dur}`,
+          (result.distanceKm != null
+            ? `${formatRouteDistance(result.distanceKm)} total${dur}`
+            : "Ruta optimizada"),
       );
       router.refresh();
     });
@@ -45,14 +47,13 @@ export function OptimizarRutaButton({
     <AdminWriteOnly>
       <Button
         type="button"
-        variant="secondary"
+        variant="outline"
         size="sm"
         disabled={disabled || pending}
         onClick={handleClick}
-        className="min-h-10"
       >
-        <Sparkles className="mr-1.5 size-4" />
-        {pending ? "Optimizando..." : "Optimizar ruta"}
+        <Sparkles className="size-3.5" />
+        {pending ? "Optimizando..." : "Optimizar"}
       </Button>
     </AdminWriteOnly>
   );

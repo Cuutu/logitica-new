@@ -48,7 +48,7 @@ export function getCurrentPosition(timeoutMs = 12_000): Promise<GpsResult> {
 export function gpsReasonLabel(reason: string) {
   const labels: Record<string, string> = {
     unsupported: "GPS no disponible en este dispositivo",
-    denied: "Activá ubicación para Reparto en ajustes del navegador",
+    denied: "Activá ubicación para tukit en ajustes del navegador",
     timeout: "GPS tardó mucho — reintentá al aire libre",
     unavailable: "No se pudo obtener ubicación",
   };

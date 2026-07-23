@@ -232,3 +232,45 @@ export async function getInformesData(
     motivosFallido,
   };
 }
+
+/** Serie diaria liviana para el dashboard (sin rankings ni joins pesados). */
+export async function getDashboardDailyChart(
+  days: InformesPeriod,
+  logisticaId: string,
+): Promise<DailyPoint[]> {
+  const { from, to } = periodRange(days);
+  const envioScope = envioWhereLogistica(logisticaId);
+
+  const [eventos, creados] = await Promise.all([
+    prisma.eventoEnvio.findMany({
+      where: {
+        createdAt: { gte: from, lte: to },
+        estado: { in: ["ENTREGADO", "FALLIDO"] },
+        envio: envioScope,
+      },
+      select: { estado: true, createdAt: true },
+    }),
+    prisma.envio.findMany({
+      where: { createdAt: { gte: from, lte: to }, ...envioScope },
+      select: { createdAt: true },
+    }),
+  ]);
+
+  const entregadosByDay = new Map<string, number>();
+  const fallidosByDay = new Map<string, number>();
+  const creadosByDay = new Map<string, number>();
+
+  for (const ev of eventos) {
+    if (ev.estado === "ENTREGADO") bump(entregadosByDay, ev.createdAt);
+    else bump(fallidosByDay, ev.createdAt);
+  }
+  for (const e of creados) bump(creadosByDay, e.createdAt);
+
+  return buildDailySeries(
+    from,
+    to,
+    entregadosByDay,
+    fallidosByDay,
+    creadosByDay,
+  );
+}

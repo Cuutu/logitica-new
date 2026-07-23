@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,51 +21,141 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  getClientesForSelect,
   importEnviosCsv,
+  normalizeSpreadsheetAi,
   type CsvEnvioRow,
 } from "@/app/admin/envios/actions";
+import { normalizeSpreadsheetClienteAi } from "@/app/cliente/actions";
 import {
   parseSpreadsheetFile,
+  spreadsheetFileToText,
+  spreadsheetLooksUsable,
+  spreadsheetMissingCliente,
   SPREADSHEET_COLUMNS_HINT,
   type SpreadsheetEnvioRow,
 } from "@/lib/import-spreadsheet";
 import { buttonVariants } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+
+type ClienteOption = { id: string; nombre: string };
 
 type Props = {
   /** Portal cliente: sin columna cliente, usa acción externa */
   mode?: "admin" | "cliente";
+  /** Admin: lista de clientes para el select (si falta, se carga al abrir) */
+  clientes?: ClienteOption[];
   onImportCliente?: (rows: SpreadsheetEnvioRow[]) => Promise<{
     error?: string;
     created?: number;
     errors?: string[];
   }>;
+  triggerClassName?: string;
+  triggerLabel?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 };
+
+const dialogShell =
+  "flex max-h-[min(92dvh,880px)] w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 " +
+  "top-[max(0.75rem,env(safe-area-inset-top))] translate-y-0 " +
+  "sm:top-1/2 sm:-translate-y-1/2 sm:max-w-2xl";
 
 export function ImportarExcelDialog({
   mode = "admin",
+  clientes: clientesProp,
   onImportCliente,
+  triggerClassName,
+  triggerLabel = "Importar Excel",
+  open: openProp,
+  onOpenChange: onOpenChangeProp,
+  hideTrigger = false,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = openProp ?? internalOpen;
   const [rows, setRows] = useState<SpreadsheetEnvioRow[]>([]);
   const [fileName, setFileName] = useState("");
+  const [reading, startReading] = useTransition();
   const [pending, startTransition] = useTransition();
+  const [clientes, setClientes] = useState<ClienteOption[]>(clientesProp ?? []);
+  const [defaultClienteId, setDefaultClienteId] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  useEffect(() => {
+    if (clientesProp?.length) setClientes(clientesProp);
+  }, [clientesProp]);
+
+  useEffect(() => {
+    if (!open || mode !== "admin") return;
+    if (clientesProp?.length) return;
+    if (clientes.length) return;
+    void getClientesForSelect()
+      .then((list) => {
+        setClientes(list);
+        if (list.length === 1) setDefaultClienteId(list[0]!.id);
+      })
+      .catch(() => undefined);
+  }, [open, mode, clientesProp, clientes.length]);
+
+  /** Local primero (ms). IA solo si columnas raras / incompletas. */
+  async function interpretFile(file: File): Promise<SpreadsheetEnvioRow[]> {
+    const parsed = await parseSpreadsheetFile(file);
+    if (spreadsheetLooksUsable(parsed)) {
+      return parsed;
+    }
+
+    toast.message("Interpretando columnas con IA…");
+    const text = await spreadsheetFileToText(file, 30);
+    const result =
+      mode === "cliente"
+        ? await normalizeSpreadsheetClienteAi(text)
+        : await normalizeSpreadsheetAi(text);
+
+    if (!result.error && result.rows?.length) {
+      toast.success("Columnas interpretadas");
+      return result.rows as SpreadsheetEnvioRow[];
+    }
+
+    if (parsed.length) {
+      toast.warning(
+        "No se pudo interpretar con IA; usando parse local parcial",
+      );
+      return parsed;
+    }
+    if (result.error) throw new Error(result.error);
+    return [];
+  }
+
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setFileName(file.name);
+    setRows([]);
 
-    try {
-      const parsed = await parseSpreadsheetFile(file);
-      setRows(parsed);
-      if (!parsed.length) toast.error("No se encontraron filas válidas");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al leer archivo");
-      setRows([]);
-    }
+    startReading(async () => {
+      try {
+        const next = await interpretFile(file);
+        setRows(next);
+        if (!next.length) {
+          toast.error("No se encontraron filas válidas");
+        }
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Error al leer archivo",
+        );
+        setRows([]);
+      }
+    });
   }
 
   function handleImport() {
@@ -87,16 +177,25 @@ export function ImportarExcelDialog({
         return;
       }
 
+      const needsDefault = spreadsheetMissingCliente(rows);
+      if (needsDefault && !defaultClienteId) {
+        toast.error("Elegí un cliente para las filas sin columna Cliente");
+        return;
+      }
+
       const adminRows: CsvEnvioRow[] = rows.map((r) => ({
         destinatario: r.destinatario,
         telefono: r.telefono,
+        email: r.email,
         direccion: r.direccion,
-        cliente: r.cliente ?? "",
+        cliente: r.cliente,
         ventana_desde: r.ventana_desde,
         ventana_hasta: r.ventana_hasta,
       }));
 
-      const result = await importEnviosCsv(adminRows);
+      const result = await importEnviosCsv(adminRows, {
+        defaultClienteId: defaultClienteId || undefined,
+      });
 
       if (result.error) {
         toast.error(result.error);
@@ -108,7 +207,9 @@ export function ImportarExcelDialog({
           `${result.created} importados. ${result.errors.length} con error.`,
         );
       } else {
-        toast.success(`${result.created} envíos importados`);
+        toast.success(
+          `${result.created} envíos importados (dirección/coords se completan en segundo plano)`,
+        );
       }
 
       handleOpenChange(false);
@@ -116,7 +217,8 @@ export function ImportarExcelDialog({
   }
 
   function handleOpenChange(next: boolean) {
-    setOpen(next);
+    if (openProp === undefined) setInternalOpen(next);
+    onOpenChangeProp?.(next);
     if (!next) {
       setRows([]);
       setFileName("");
@@ -124,85 +226,173 @@ export function ImportarExcelDialog({
     }
   }
 
-  const columnsHint =
-    mode === "admin"
-      ? `${SPREADSHEET_COLUMNS_HINT}, ventana_desde, ventana_hasta`
-      : SPREADSHEET_COLUMNS_HINT;
+  const missingCliente = mode === "admin" && spreadsheetMissingCliente(rows);
+  const selectItems = clientes.map((c) => ({
+    value: c.id,
+    label: c.nombre,
+  }));
+  const busy = pending || reading;
+  const preview = rows.slice(0, 20);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger className={cn(buttonVariants({ variant: "outline" }))}>
-        <FileSpreadsheet className="mr-2 size-4" />
-        Importar Excel
-      </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
+      {!hideTrigger ? (
+        <DialogTrigger
+          className={cn(buttonVariants({ variant: "outline" }), triggerClassName)}
+        >
+          <FileSpreadsheet className="size-4 shrink-0" />
+          <span>{triggerLabel}</span>
+        </DialogTrigger>
+      ) : null}
+      <DialogContent className={dialogShell} showCloseButton>
+        <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
           <DialogTitle>Importar envíos desde Excel</DialogTitle>
-          <DialogDescription>
-            Archivo .xlsx, .xls o .csv con columnas: {columnsHint}
+          <DialogDescription className="text-xs leading-relaxed sm:text-sm">
+            .xlsx, .xls o .csv — {SPREADSHEET_COLUMNS_HINT}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
           <input
             ref={inputRef}
             type="file"
             accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
             onChange={handleFile}
-            className="block w-full text-sm file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-medium file:text-primary-foreground hover:file:bg-primary/90"
+            disabled={busy}
+            className="block w-full max-w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-primary file:px-4 file:py-2.5 file:text-sm file:font-medium file:text-primary-foreground hover:file:bg-primary/90 disabled:opacity-60"
           />
 
-          {fileName && (
-            <p className="text-sm text-muted-foreground">
-              {fileName} — {rows.length} fila(s)
-            </p>
-          )}
-
-          {rows.length > 0 && (
-            <div className="max-h-[320px] overflow-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Destinatario</TableHead>
-                    <TableHead>Teléfono</TableHead>
-                    <TableHead>Dirección</TableHead>
-                    {mode === "admin" && <TableHead>Cliente</TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.slice(0, 20).map((row, i) => (
-                    <TableRow key={i}>
-                      <TableCell>{row.destinatario}</TableCell>
-                      <TableCell>{row.telefono ?? "—"}</TableCell>
-                      <TableCell className="max-w-[200px] truncate">
-                        {row.direccion}
-                      </TableCell>
-                      {mode === "admin" && (
-                        <TableCell>{row.cliente ?? "—"}</TableCell>
-                      )}
-                    </TableRow>
+          {mode === "admin" && (missingCliente || !rows.length) ? (
+            <div className="space-y-1.5">
+              <Label className="text-xs">
+                Cliente
+                {missingCliente ? " (requerido — la planilla no lo trae)" : " (opcional si el CSV ya lo incluye)"}
+              </Label>
+              <Select
+                value={defaultClienteId || undefined}
+                onValueChange={(v) => v && setDefaultClienteId(v)}
+                items={selectItems}
+              >
+                <SelectTrigger className="h-11 w-full">
+                  <SelectValue placeholder="Elegir cliente" />
+                </SelectTrigger>
+                <SelectContent>
+                  {clientes.map((c) => (
+                    <SelectItem key={c.id} value={c.id} label={c.nombre}>
+                      {c.nombre}
+                    </SelectItem>
                   ))}
-                </TableBody>
-              </Table>
-              {rows.length > 20 && (
-                <p className="p-2 text-xs text-muted-foreground">
-                  +{rows.length - 20} filas más...
-                </p>
-              )}
+                </SelectContent>
+              </Select>
             </div>
-          )}
+          ) : null}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => handleOpenChange(false)}>
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleImport}
-              disabled={pending || rows.length === 0}
-            >
-              {pending ? "Importando..." : `Confirmar (${rows.length})`}
-            </Button>
-          </div>
+          {fileName ? (
+            <p className="break-all text-sm text-muted-foreground">
+              {reading
+                ? `Leyendo ${fileName}...`
+                : `${fileName} — ${rows.length} fila(s)`}
+            </p>
+          ) : null}
+
+          {rows.length > 0 && !reading ? (
+            <>
+              <ul className="space-y-2 md:hidden">
+                {preview.map((row, i) => (
+                  <li
+                    key={i}
+                    className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5"
+                  >
+                    <p className="truncate text-sm font-medium">
+                      {row.destinatario}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {row.telefono ?? "Sin teléfono"}
+                    </p>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {row.direccion}
+                    </p>
+                    {mode === "admin" ? (
+                      <p className="mt-1 text-[11px] font-medium text-primary">
+                        {row.cliente ||
+                          clientes.find((c) => c.id === defaultClienteId)
+                            ?.nombre ||
+                          "—"}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+                {rows.length > 20 ? (
+                  <li className="px-1 text-xs text-muted-foreground">
+                    +{rows.length - 20} filas más…
+                  </li>
+                ) : null}
+              </ul>
+
+              <div className="hidden max-h-[280px] overflow-auto rounded-xl border md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Destinatario</TableHead>
+                      <TableHead>Teléfono</TableHead>
+                      <TableHead>Dirección</TableHead>
+                      {mode === "admin" ? <TableHead>Cliente</TableHead> : null}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {preview.map((row, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="font-medium">
+                          {row.destinatario}
+                        </TableCell>
+                        <TableCell>{row.telefono ?? "—"}</TableCell>
+                        <TableCell className="max-w-[220px] truncate">
+                          {row.direccion}
+                        </TableCell>
+                        {mode === "admin" ? (
+                          <TableCell>
+                            {row.cliente ||
+                              clientes.find((c) => c.id === defaultClienteId)
+                                ?.nombre ||
+                              "—"}
+                          </TableCell>
+                        ) : null}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                {rows.length > 20 ? (
+                  <p className="p-2 text-xs text-muted-foreground">
+                    +{rows.length - 20} filas más…
+                  </p>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 gap-2 border-t bg-muted/20 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 flex-1"
+            onClick={() => handleOpenChange(false)}
+            disabled={busy}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            className="h-11 flex-1"
+            onClick={handleImport}
+            disabled={
+              busy ||
+              rows.length === 0 ||
+              (mode === "admin" && missingCliente && !defaultClienteId)
+            }
+          >
+            {pending ? "Importando..." : `Confirmar (${rows.length})`}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

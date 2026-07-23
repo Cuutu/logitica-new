@@ -17,30 +17,35 @@ export function InformesStatusBars({
   const total = items.reduce((a, i) => a + i.count, 0) || 1;
 
   return (
-    <div className="space-y-3">
-      <div className="flex h-3 overflow-hidden rounded-full bg-muted">
+    <div className="min-w-0 w-full space-y-3">
+      <div className="flex h-3 min-w-0 overflow-hidden rounded-full bg-muted">
         {items.map((item, i) => (
           <div
             key={item.estado}
-            className={cn(COLORS[i % COLORS.length], "transition-all")}
+            className={cn(COLORS[i % COLORS.length], "min-w-0 shrink transition-all")}
             style={{ width: `${(item.count / total) * 100}%` }}
             title={`${item.estado}: ${item.count}`}
           />
         ))}
       </div>
-      <ul className="space-y-2">
+      <ul className="min-w-0 space-y-2">
         {items.map((item, i) => (
           <li
             key={item.estado}
-            className="flex items-center justify-between text-sm"
+            className="flex min-w-0 items-center justify-between gap-3 text-sm"
           >
-            <span className="flex items-center gap-2">
+            <span className="flex min-w-0 items-center gap-2 truncate">
               <span
-                className={cn("size-2.5 rounded-full", COLORS[i % COLORS.length])}
+                className={cn(
+                  "size-2.5 shrink-0 rounded-full",
+                  COLORS[i % COLORS.length],
+                )}
               />
-              {item.estado}
+              <span className="truncate">{item.estado}</span>
             </span>
-            <span className="font-semibold tabular-nums">{item.count}</span>
+            <span className="shrink-0 font-semibold tabular-nums">
+              {item.count}
+            </span>
           </li>
         ))}
       </ul>

@@ -11,13 +11,34 @@ Idioma sugerido: **es_AR** (o `es` si AR no está disponible).
 **Cuerpo:** (Meta exige texto **después** del último `{{n}}` — no puede terminar en variable)
 ```
 Hola {{1}}, tu envío va en camino 🚚
-Seguilo acá: {{2}} — Reparto.
+Seguilo acá: {{2}} — tukit.app.
 ```
 
 | Variable | Contenido |
 |----------|-----------|
 | {{1}} | Primer nombre destinatario |
 | {{2}} | URL tracking `/seguimiento/{codigo}` |
+
+---
+
+## 1b. `envio_seguimiento` (reenvío desde landing)
+
+Usado cuando el destinatario pide el link en tukit.app (“No tengo el código”).
+
+**Cuerpo:**
+```
+Hola {{1}}, acá está el seguimiento de tu envío:
+{{2}} — tukit.app.
+```
+
+| Variable | Contenido |
+|----------|-----------|
+| {{1}} | Primer nombre destinatario |
+| {{2}} | URL tracking `/seguimiento/{codigo}` |
+
+Si no está configurado, se reusa `envio_en_camino` (mismo `{{1}}` + `{{2}}`).
+
+Env: `WHATSAPP_TEMPLATE_SEGUIMIENTO=envio_seguimiento`
 
 ---
 
@@ -55,7 +76,7 @@ Vamos a reprogramarlo.
 
 **Cuerpo:**
 ```
-Hola, esto es una prueba de Reparto. Si ves esto, la API funciona.
+Hola, esto es una prueba de tukit. Si ves esto, la API funciona.
 ```
 
 Sin `{{1}}` → aprueba más fácil. Usar en `.env.local` mientras no estén los de prod:
@@ -70,7 +91,7 @@ WHATSAPP_TEMPLATE_LANGUAGE="es_AR"
 ## Reglas Meta al crear plantillas
 
 - Variables **no** al inicio del mensaje (poner texto antes del primer `{{1}}`)
-- Variables **no** al final (poner texto después del último `{{n}}`, ej. `— Reparto.`)
+- Variables **no** al final (poner texto después del último `{{n}}`, ej. `— tukit.app.`)
 - Nombre plantilla: minúsculas, guiones bajos, sin espacios
 
 ---
@@ -79,6 +100,7 @@ WHATSAPP_TEMPLATE_LANGUAGE="es_AR"
 
 ```env
 WHATSAPP_TEMPLATE_EN_CAMINO=envio_en_camino
+WHATSAPP_TEMPLATE_SEGUIMIENTO=envio_seguimiento
 WHATSAPP_TEMPLATE_ENTREGADO=envio_entregado
 WHATSAPP_TEMPLATE_FALLIDO=envio_fallido
 WHATSAPP_TEMPLATE_LANGUAGE=es_AR

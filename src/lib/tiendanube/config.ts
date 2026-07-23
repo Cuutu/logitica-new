@@ -3,7 +3,7 @@ export function getTiendanubeConfig() {
   const appSecret = process.env.TIENDANUBE_APP_SECRET?.trim();
   const userAgent =
     process.env.TIENDANUBE_USER_AGENT?.trim() ||
-    "Reparto (admin@reparto.local)";
+    "tukit.app (soporte@tukit.app)";
 
   return { appId, appSecret, userAgent };
 }

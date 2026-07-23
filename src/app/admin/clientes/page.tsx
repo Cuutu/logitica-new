@@ -1,83 +1,140 @@
 import { prisma } from "@/lib/prisma";
-
 import { requireAdmin } from "@/lib/session";
 import { clienteWhereLogistica } from "@/lib/tenant";
-
 import { ClienteFormSheet } from "@/components/clientes/cliente-form-sheet";
-
-import { PortalAccessSheet } from "@/components/clientes/portal-access-sheet";
-
+import { ClientesList } from "@/components/clientes/clientes-list";
+import { CordonesConfigPanel } from "@/components/clientes/cordones-config-panel";
+import { TiendasPendientesSection } from "@/components/clientes/tiendas-pendientes-section";
 import { PageHeader } from "@/components/admin/page-header";
+import { getTiendasPendientesAprobacion } from "@/lib/portal-invitacion";
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+function fmtShort(d: Date) {
+  return new Intl.DateTimeFormat("es-AR", {
+    day: "numeric",
+    month: "short",
+  }).format(d);
+}
 
 export default async function AdminClientesPage() {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
+  const clienteScope = clienteWhereLogistica(logisticaId);
 
-  const clientes = await prisma.cliente.findMany({
-    where: clienteWhereLogistica(logisticaId),
-    include: {
-      _count: { select: { envios: true, portalUsers: true } },
-      portalUsers: { select: { id: true, email: true, nombre: true, activo: true } },
-    },
-    orderBy: { nombre: "asc" },
+  const [clientes, zonas, logistica, liquidaciones, tiendasPendientes] =
+    await Promise.all([
+    prisma.cliente.findMany({
+      where: clienteScope,
+      include: {
+        _count: { select: { envios: true, portalUsers: true } },
+        portalUsers: {
+          select: {
+            id: true,
+            email: true,
+            nombre: true,
+            activo: true,
+            portalPendiente: true,
+          },
+        },
+        tarifasZona: { select: { zonaId: true, monto: true } },
+      },
+      orderBy: { nombre: "asc" },
+    }),
+    prisma.zona.findMany({
+      where: { logisticaId },
+      orderBy: { orden: "asc" },
+      select: {
+        id: true,
+        nombre: true,
+        matchKeys: true,
+        orden: true,
+        activo: true,
+      },
+    }),
+    prisma.logistica.findUnique({
+      where: { id: logisticaId },
+      select: { cordonesMapaUrl: true },
+    }),
+    prisma.liquidacionCliente.findMany({
+      where: { cliente: clienteScope },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: {
+        id: true,
+        clienteId: true,
+        estado: true,
+        total: true,
+        entregas: true,
+        periodoDesde: true,
+        periodoHasta: true,
+      },
+    }),
+    getTiendasPendientesAprobacion(logisticaId),
+  ]);
+
+  const zonasActivas = zonas.filter((z) => z.activo);
+  const liqByCliente = new Map<string, typeof liquidaciones>();
+  for (const l of liquidaciones) {
+    const list = liqByCliente.get(l.clienteId) ?? [];
+    list.push(l);
+    liqByCliente.set(l.clienteId, list);
+  }
+
+  const listItems = clientes.map((c) => {
+    const liqs = (liqByCliente.get(c.id) ?? []).slice(0, 15);
+    const porCobrar = liqs
+      .filter((l) => l.estado === "CERRADA")
+      .reduce((a, l) => a + Number(l.total), 0);
+
+    return {
+      id: c.id,
+      nombre: c.nombre,
+      telefono: c.telefono,
+      email: c.email,
+      tarifaPorEnvio:
+        c.tarifaPorEnvio != null ? Number(c.tarifaPorEnvio) : null,
+      tarifas: c.tarifasZona.map((t) => ({
+        zonaId: t.zonaId,
+        monto: Number(t.monto),
+      })),
+      _count: c._count,
+      portalUsers: c.portalUsers,
+      porCobrar,
+      liquidaciones: liqs.map((l) => ({
+        id: l.id,
+        estado: l.estado,
+        total: Number(l.total),
+        entregas: l.entregas,
+        periodoDesde: fmtShort(l.periodoDesde),
+        periodoHasta: fmtShort(l.periodoHasta),
+      })),
+    };
   });
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 overflow-x-hidden">
       <PageHeader
         title="Clientes"
-        description="Vendedores que contratan el servicio"
+        description={
+          clientes.length === 0
+            ? "Vendedores que contratan el servicio"
+            : `${clientes.length} cliente${clientes.length === 1 ? "" : "s"}`
+        }
       >
         <ClienteFormSheet />
       </PageHeader>
 
-      <div className="surface-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Nombre</TableHead>
-              <TableHead>Teléfono</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Tarifa/entrega</TableHead>
-              <TableHead>Envíos</TableHead>
-              <TableHead>Portal ({clientes.reduce((a, c) => a + c._count.portalUsers, 0)} usuarios)</TableHead>
-              <TableHead></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {clientes.map((c) => (
-              <TableRow key={c.id}>
-                <TableCell className="font-medium">{c.nombre}</TableCell>
-                <TableCell>{c.telefono ?? "—"}</TableCell>
-                <TableCell>{c.email ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">
-                  {c.tarifaPorEnvio ? `$${Number(c.tarifaPorEnvio)}` : "$500"}
-                </TableCell>
-                <TableCell>{c._count.envios}</TableCell>
-                <TableCell>
-                  <PortalAccessSheet
-                    clienteId={c.id}
-                    clienteNombre={c.nombre}
-                    portalUsers={c.portalUsers}
-                  />
-                </TableCell>
-                <TableCell>
-                  <ClienteFormSheet cliente={c} trigger="Editar" />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <CordonesConfigPanel
+        zonas={zonas}
+        mapaUrl={logistica?.cordonesMapaUrl ?? null}
+      />
+
+      <TiendasPendientesSection tiendas={tiendasPendientes} />
+
+      <ClientesList
+        clientes={listItems}
+        zonas={zonasActivas.map((z) => ({ id: z.id, nombre: z.nombre }))}
+        mapaUrl={logistica?.cordonesMapaUrl ?? null}
+      />
     </div>
   );
 }

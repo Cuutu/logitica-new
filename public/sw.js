@@ -23,7 +23,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let payload = { title: "Reparto", body: "Tenés novedades en tu ruta", url: "/chofer" };
+  let payload = { title: "tukit", body: "Tenés novedades en tu ruta", url: "/chofer" };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {
@@ -36,6 +36,8 @@ self.addEventListener("push", (event) => {
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       data: { url: payload.url || "/chofer" },
+      requireInteraction: Boolean(payload.requireInteraction),
+      tag: payload.tag || undefined,
     }),
   );
 });

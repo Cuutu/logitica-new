@@ -161,3 +161,33 @@ export async function updateLogistica(
   revalidatePath(`/superadmin/logisticas/${id}`);
   return { success: true };
 }
+
+export async function updateLogisticaBranding(
+  id: string,
+  input: { logoUrl?: string; colorPrimary?: string },
+) {
+  await requireSuperAdminAction();
+
+  const logoUrl = input.logoUrl?.trim() || null;
+  const colorPrimary = input.colorPrimary?.trim() || null;
+
+  if (colorPrimary && !/^#[0-9A-Fa-f]{6}$/.test(colorPrimary)) {
+    return { error: "Color inválido. Usá formato #RRGGBB" };
+  }
+
+  if (logoUrl) {
+    try {
+      new URL(logoUrl);
+    } catch {
+      return { error: "URL de logo inválida" };
+    }
+  }
+
+  await prisma.logistica.update({
+    where: { id },
+    data: { logoUrl, colorPrimary },
+  });
+
+  revalidatePath(`/superadmin/logisticas/${id}`);
+  return { success: true };
+}

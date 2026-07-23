@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { EstadoBadge } from "@/components/envios/estado-badge";
+import { EnvioCodigoSharePanel } from "@/components/cliente/envio-codigo-actions";
 import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
+import { formatNumeroEnvio } from "@/lib/etiquetas/format";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { ExternalLink } from "lucide-react";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -25,6 +26,7 @@ export default async function ClienteEnvioDetailPage({ params }: PageProps) {
   if (!envio) notFound();
 
   const trackingUrl = buildTrackingUrl(envio.codigo);
+  const numero = formatNumeroEnvio(envio.codigo);
 
   return (
     <div className="space-y-6">
@@ -32,16 +34,18 @@ export default async function ClienteEnvioDetailPage({ params }: PageProps) {
         href="/cliente/envios"
         className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}
       >
-        ← Mis envíos
+        ← Envíos
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">{envio.destinatario}</h1>
-          <p className="font-mono text-sm text-muted-foreground">{envio.codigo}</p>
+          <p className="mt-1 font-mono text-sm text-primary">Nº {numero}</p>
         </div>
         <EstadoBadge estado={envio.estado} />
       </div>
+
+      <EnvioCodigoSharePanel codigo={envio.codigo} trackingUrl={trackingUrl} />
 
       <dl className="surface-card divide-y text-sm">
         <div className="grid gap-1 p-4 sm:grid-cols-3">
@@ -54,6 +58,12 @@ export default async function ClienteEnvioDetailPage({ params }: PageProps) {
             <dd className="sm:col-span-2">{envio.telefono}</dd>
           </div>
         )}
+        {envio.email ? (
+          <div className="grid gap-1 p-4 sm:grid-cols-3">
+            <dt className="text-muted-foreground">Email</dt>
+            <dd className="sm:col-span-2">{envio.email}</dd>
+          </div>
+        ) : null}
         {envio.notasEntrega && (
           <div className="grid gap-1 p-4 sm:grid-cols-3">
             <dt className="text-muted-foreground">Notas</dt>
@@ -65,16 +75,6 @@ export default async function ClienteEnvioDetailPage({ params }: PageProps) {
           <dd className="sm:col-span-2">{ESTADO_ENVIO_LABELS[envio.estado]}</dd>
         </div>
       </dl>
-
-      <a
-        href={trackingUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cn(buttonVariants({ variant: "outline" }), "w-full min-h-11")}
-      >
-        <ExternalLink className="mr-2 size-4" />
-        Link de seguimiento
-      </a>
 
       {envio.eventos.length > 0 && (
         <section className="space-y-3">

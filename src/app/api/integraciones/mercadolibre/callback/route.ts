@@ -16,13 +16,13 @@ export async function GET(request: Request) {
 
   if (!code) {
     redirect(
-      `/admin/integraciones?error=${encodeURIComponent("oauth_incompleto: Mercado Libre no devolvió code. Usá Conectar en Reparto.")}`,
+      `/admin/integraciones?error=${encodeURIComponent("oauth_incompleto: Mercado Libre no devolvió code. Usá Conectar en tukit.")}`,
     );
   }
 
   if (!state) {
     redirect(
-      `/admin/integraciones?oauth_code=${encodeURIComponent(code)}&hint=${encodeURIComponent("Autorizaste sin pasar por Reparto — volvé a intentar desde el botón Conectar")}`,
+      `/admin/integraciones?oauth_code=${encodeURIComponent(code)}&hint=${encodeURIComponent("Autorizaste sin pasar por tukit — volvé a intentar desde el botón Conectar")}`,
     );
   }
 

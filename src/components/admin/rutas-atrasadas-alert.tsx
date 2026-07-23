@@ -47,7 +47,7 @@ export function RutasAtrasadasAlert({
                     <span className="text-muted-foreground"> · {fmtDate(r.fecha)}</span>
                   </div>
                   <span className="shrink-0 text-xs font-medium text-amber-700 dark:text-amber-300">
-                    {r.paradasPendientes}/{r.paradasTotal} pend.
+                    {r.paradasPendientes} pend. de {r.paradasTotal}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">{r.motivo}</p>

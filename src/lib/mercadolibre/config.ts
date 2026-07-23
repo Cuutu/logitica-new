@@ -24,7 +24,7 @@ export function mercadolibreCallbackUrl() {
 export function mercadolibreWebhookUrl() {
   return (
     process.env.MERCADOLIBRE_WEBHOOK_URL?.trim() ||
-    "https://reparto-three.vercel.app/api/webhooks/mercadolibre"
+    "https://tukit.app/api/webhooks/mercadolibre"
   );
 }
 

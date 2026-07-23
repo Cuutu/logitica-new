@@ -4,9 +4,13 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { PackagePlus } from "lucide-react";
 import { AddressAutocomplete } from "@/components/envios/address-autocomplete";
+import { VentanaTextField } from "@/components/envios/ventana-text-field";
+import {
+  ZonaSelectField,
+  type ZonaOption,
+} from "@/components/envios/zona-select-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -15,28 +19,47 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  FormDialogActions,
+  FormDialogBody,
+  FormDialogContent,
+  FormFieldLabel,
+} from "@/components/admin/form-dialog";
 import { createEnvio } from "@/app/admin/envios/actions";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Cliente = { id: string; nombre: string };
 
-export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
-  const [open, setOpen] = useState(false);
+export function NuevoEnvioSheet({
+  clientes,
+  zonas = [],
+  triggerClassName,
+  triggerLabel = "Nuevo envío",
+  open: openProp,
+  onOpenChange: onOpenChangeProp,
+  hideTrigger = false,
+}: {
+  clientes: Cliente[];
+  zonas?: ZonaOption[];
+  triggerClassName?: string;
+  triggerLabel?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+}) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = openProp ?? internalOpen;
   const [clienteId, setClienteId] = useState("");
+  const [zonaId, setZonaId] = useState<string | null>(null);
+  const [zonaManual, setZonaManual] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function resetForm() {
     setClienteId("");
+    setZonaId(null);
+    setZonaManual(false);
   }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -66,6 +89,7 @@ export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
         ventanaHasta: (form.get("ventanaHasta") as string) || undefined,
         lat: Number.isFinite(lat) ? lat : null,
         lng: Number.isFinite(lng) ? lng : null,
+        zonaId: zonaManual ? zonaId : null,
       });
 
       if (result.error) {
@@ -74,51 +98,36 @@ export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
       }
 
       toast.success("Envío creado");
-      setOpen(false);
+      handleOpenChange(false);
       resetForm();
       formEl.reset();
     });
   }
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) resetForm();
-      }}
-    >
-      <DialogTrigger className={cn(buttonVariants())}>
-        Nuevo envío
-      </DialogTrigger>
-      <DialogContent
-        className="gap-0 overflow-hidden p-0 sm:max-w-xl"
-        showCloseButton={false}
-      >
-        <div className="border-b bg-gradient-to-br from-primary/12 via-primary/5 to-transparent px-6 pb-5 pt-6">
-          <DialogHeader className="gap-3 text-left">
-            <div className="flex items-start gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/25">
-                <PackagePlus className="size-5" />
-              </div>
-              <div className="space-y-1">
-                <DialogTitle className="text-xl font-semibold">
-                  Nuevo envío
-                </DialogTitle>
-                <DialogDescription className="text-sm leading-relaxed">
-                  Carga manual. La dirección se geocodifica al guardar.
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-        </div>
+  function handleOpenChange(next: boolean) {
+    if (openProp === undefined) setInternalOpen(next);
+    onOpenChangeProp?.(next);
+    if (!next) resetForm();
+  }
 
-        <form onSubmit={handleSubmit} className="max-h-[min(70vh,640px)] overflow-y-auto px-6 py-5">
-          <div className="space-y-5">
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!hideTrigger ? (
+        <DialogTrigger className={cn(buttonVariants(), triggerClassName)}>
+          {triggerLabel}
+        </DialogTrigger>
+      ) : null}
+
+      <FormDialogContent
+        icon={<PackagePlus />}
+        title="Nuevo envío"
+        description="Buscá la dirección con Google Maps. Se guarda con coordenadas."
+        className="sm:max-w-xl"
+      >
+        <form onSubmit={handleSubmit}>
+          <FormDialogBody>
             <div className="space-y-2">
-              <Label htmlFor="clienteId" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Cliente *
-              </Label>
+              <FormFieldLabel htmlFor="clienteId">Cliente *</FormFieldLabel>
               <Select
                 value={clienteId}
                 onValueChange={(v) => setClienteId(v ?? "")}
@@ -143,24 +152,37 @@ export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="destinatario" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <FormFieldLabel htmlFor="destinatario">
                   Destinatario *
-                </Label>
-                <Input id="destinatario" name="destinatario" required className="h-11" />
+                </FormFieldLabel>
+                <Input
+                  id="destinatario"
+                  name="destinatario"
+                  required
+                  className="h-11"
+                />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="telefono" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Teléfono
-                </Label>
-                <Input id="telefono" name="telefono" type="tel" className="h-11" />
+                <FormFieldLabel htmlFor="telefono">Teléfono</FormFieldLabel>
+                <Input
+                  id="telefono"
+                  name="telefono"
+                  type="tel"
+                  className="h-11"
+                />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="email" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Email
-                </Label>
-                <Input id="email" name="email" type="email" autoComplete="email" className="h-11" placeholder="avisos de entrega" />
+                <FormFieldLabel htmlFor="email">Email</FormFieldLabel>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  className="h-11"
+                  placeholder="avisos de entrega"
+                />
               </div>
 
               <div className="space-y-2 sm:col-span-2">
@@ -170,42 +192,48 @@ export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
                   required
                 />
               </div>
+
+              <div className="sm:col-span-2">
+                <ZonaSelectField
+                  zonas={zonas}
+                  value={zonaId}
+                  zonaManual={zonaManual}
+                  onChange={(id, manual) => {
+                    setZonaId(id);
+                    setZonaManual(manual);
+                  }}
+                />
+              </div>
             </div>
 
             <div className="rounded-xl border bg-muted/30 p-4">
-              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Ventana horaria
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Ventana horaria (hora Argentina)
+              </p>
+              <p className="mb-3 text-xs text-muted-foreground">
+                El chofer ve el límite en la app. 15 min antes del “Hasta”, si no
+                entregó, le llega una alerta push.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="ventanaDesde" className="text-sm">
-                    Desde
-                  </Label>
-                  <Input
-                    id="ventanaDesde"
-                    name="ventanaDesde"
-                    type="datetime-local"
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="ventanaHasta" className="text-sm">
-                    Hasta
-                  </Label>
-                  <Input
-                    id="ventanaHasta"
-                    name="ventanaHasta"
-                    type="datetime-local"
-                    className="h-10"
-                  />
-                </div>
+                <VentanaTextField
+                  id="ventanaDesde"
+                  name="ventanaDesde"
+                  label="Desde"
+                  placeholder="hoy 9:00"
+                />
+                <VentanaTextField
+                  id="ventanaHasta"
+                  name="ventanaHasta"
+                  label="Hasta (límite)"
+                  placeholder="hoy 19:00"
+                />
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="notasEntrega" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <FormFieldLabel htmlFor="notasEntrega">
                 Notas de entrega
-              </Label>
+              </FormFieldLabel>
               <Textarea
                 id="notasEntrega"
                 name="notasEntrega"
@@ -220,13 +248,13 @@ export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
                 Creá un cliente primero en /admin/clientes
               </p>
             )}
-          </div>
+          </FormDialogBody>
 
-          <DialogFooter className="mt-6 gap-2 border-t bg-muted/20 px-0 pb-0 pt-4 sm:justify-end">
+          <FormDialogActions>
             <Button
               type="button"
               variant="outline"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={pending}
             >
               Cancelar
@@ -238,9 +266,9 @@ export function NuevoEnvioSheet({ clientes }: { clientes: Cliente[] }) {
             >
               {pending ? "Guardando..." : "Crear envío"}
             </Button>
-          </DialogFooter>
+          </FormDialogActions>
         </form>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   );
 }

@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import {
   Table,
@@ -8,6 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { EstadoBadge } from "@/components/envios/estado-badge";
+import { EnvioNumeroBadge } from "@/components/cliente/envio-codigo-actions";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { ChevronRight } from "lucide-react";
 
@@ -46,17 +49,20 @@ export function ClienteEnviosTable({ envios }: { envios: EnvioRow[] }) {
           <li key={envio.id}>
             <Link
               href={`/cliente/envios/${envio.id}`}
-              className="surface-card flex items-center justify-between gap-3 p-4 hover:bg-muted/30"
+              className="surface-card flex items-center justify-between gap-3 p-4 transition-colors hover:bg-muted/40"
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{envio.destinatario}</p>
-                <p className="truncate text-xs text-muted-foreground">{envio.direccion}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <EnvioNumeroBadge codigo={envio.codigo} stopPropagation />
                   <EstadoBadge estado={envio.estado} />
-                  <span className="text-xs text-muted-foreground">
-                    {formatDate(envio.createdAt)}
-                  </span>
                 </div>
+                <p className="truncate font-medium">{envio.destinatario}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {envio.direccion}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {formatDate(envio.createdAt)}
+                </p>
               </div>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </Link>
@@ -68,7 +74,7 @@ export function ClienteEnviosTable({ envios }: { envios: EnvioRow[] }) {
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead>Código</TableHead>
+              <TableHead>Nº envío</TableHead>
               <TableHead>Destinatario</TableHead>
               <TableHead className="hidden md:table-cell">Dirección</TableHead>
               <TableHead>Estado</TableHead>
@@ -79,8 +85,8 @@ export function ClienteEnviosTable({ envios }: { envios: EnvioRow[] }) {
           <TableBody>
             {envios.map((envio) => (
               <TableRow key={envio.id}>
-                <TableCell className="font-mono text-xs">
-                  {envio.codigo.slice(0, 10)}
+                <TableCell>
+                  <EnvioNumeroBadge codigo={envio.codigo} />
                 </TableCell>
                 <TableCell className="font-medium">{envio.destinatario}</TableCell>
                 <TableCell className="hidden max-w-[200px] truncate md:table-cell">

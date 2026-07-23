@@ -20,7 +20,7 @@ export function FinalizarRutaButton({ rutaId }: { rutaId: string }) {
 
   return (
     <Button variant="outline" size="sm" onClick={handleClick} disabled={pending}>
-      {pending ? "..." : "Finalizar ruta"}
+      {pending ? "..." : "Finalizar"}
     </Button>
   );
 }

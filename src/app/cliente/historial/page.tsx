@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { ClienteHistorialFilters } from "@/components/cliente/cliente-historial-filters";
 import { ClienteEnviosTable } from "@/components/cliente/cliente-envios-table";
+import { PageHeader } from "@/components/admin/page-header";
 import { PaginationNav } from "@/components/ui/pagination-nav";
 import { DEFAULT_PAGE_SIZE, paginationMeta, parsePage } from "@/lib/pagination";
 import type { EstadoEnvio } from "@/generated/prisma/client";
@@ -74,14 +75,16 @@ export default async function ClienteHistorialPage({ searchParams }: PageProps) 
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Historial</h1>
-        <p className="text-sm text-muted-foreground">
-          Todos tus envíos con filtros por fecha y estado
-        </p>
-      </div>
+      <PageHeader
+        title="Historial"
+        description="Todos tus envíos con filtros por fecha y estado"
+      />
 
-      <Suspense fallback={<div className="h-14 animate-pulse rounded-lg bg-muted/60" />}>
+      <Suspense
+        fallback={
+          <div className="h-14 animate-pulse rounded-2xl bg-muted/60" />
+        }
+      >
         <ClienteHistorialFilters basePath="/cliente/historial" />
       </Suspense>
 

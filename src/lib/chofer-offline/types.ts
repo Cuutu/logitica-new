@@ -14,6 +14,8 @@ export type PendingDelivery = {
   envioId: string;
   destinatario: string;
   estado: "ENTREGADO" | "FALLIDO";
+  /** DNI completo — solo en cola local hasta sync. */
+  dni?: string;
   /** legacy v1 */
   fotoBase64?: string;
   firmaBase64?: string;
@@ -43,6 +45,8 @@ export type CachedChoferDia = {
     estado: EstadoEnvio;
     orden: number | null;
     notasEntrega: string | null;
+    ventanaDesde: string | null;
+    ventanaHasta: string | null;
     rutaId: string;
     ordenDisplay: number;
   }>;
@@ -59,6 +63,8 @@ export type CachedChoferDia = {
     estado: EstadoEnvio;
     orden: number | null;
     notasEntrega: string | null;
+    ventanaDesde: string | null;
+    ventanaHasta: string | null;
     rutaId: string;
     ordenDisplay: number;
   };

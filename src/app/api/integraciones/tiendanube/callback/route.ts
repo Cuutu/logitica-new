@@ -16,13 +16,13 @@ export async function GET(request: Request) {
 
   if (!code) {
     redirect(
-      `/admin/integraciones?error=${encodeURIComponent("oauth_incompleto: Tiendanube no devolvió code. Usá el botón Conectar en Reparto.")}`,
+      `/admin/integraciones?error=${encodeURIComponent("oauth_incompleto: Tiendanube no devolvió code. Usá el botón Conectar en tukit.")}`,
     );
   }
 
   if (!state) {
     redirect(
-      `/admin/integraciones?oauth_code=${encodeURIComponent(code)}&hint=${encodeURIComponent("Autorizaste sin pasar por Reparto — elegí cliente y Conectar con code")}`,
+      `/admin/integraciones?oauth_code=${encodeURIComponent(code)}&hint=${encodeURIComponent("Autorizaste sin pasar por tukit — elegí cliente y Conectar con code")}`,
     );
   }
 

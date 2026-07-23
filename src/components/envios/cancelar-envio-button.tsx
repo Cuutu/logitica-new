@@ -12,8 +12,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { cancelarEnvio } from "@/app/admin/envios/actions";
+import { cancelarEnvio } from "@/app/admin/envios/detail-actions";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function CancelarEnvioButton({
   envioId,
@@ -43,29 +45,37 @@ export function CancelarEnvioButton({
 
   return (
     <AdminWriteOnly>
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        className="inline-flex h-7 items-center justify-center rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] font-medium text-destructive hover:bg-destructive/10"
-      >
-        Cancelar envío
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>¿Cancelar envío?</DialogTitle>
-          <DialogDescription>
-            Se marca como reprogramado y se saca de la ruta. Podés volver a asignarlo después.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            Volver
-          </Button>
-          <Button variant="destructive" onClick={handleCancel} disabled={pending}>
-            {pending ? "..." : "Confirmar cancelación"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger
+          className={cn(
+            buttonVariants({ variant: "outline", size: "sm" }),
+            "border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive",
+          )}
+        >
+          Cancelar
+        </DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>¿Cancelar envío?</DialogTitle>
+            <DialogDescription>
+              Se marca como reprogramado y se saca de la ruta. Podés volver a
+              asignarlo después.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Volver
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleCancel}
+              disabled={pending}
+            >
+              {pending ? "..." : "Confirmar cancelación"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </AdminWriteOnly>
   );
 }

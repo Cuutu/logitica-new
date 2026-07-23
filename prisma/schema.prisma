@@ -16,14 +16,27 @@ enum Rol {
 }
 
 model Logistica {
-  id        String    @id @default(cuid())
-  slug      String    @unique
-  nombre    String
-  activa    Boolean   @default(true)
-  clientes  Cliente[]
-  choferes  Chofer[]
-  users     User[]
-  createdAt DateTime  @default(now())
+  id                      String                   @id @default(cuid())
+  slug                    String                   @unique
+  nombre                  String
+  activa                  Boolean                  @default(true)
+  logoUrl                 String?
+  colorPrimary            String?
+  depositoDireccion       String?
+  depositoLat             Float?
+  depositoLng             Float?
+  /**
+   * Foto de referencia del mapa de cordones (Vercel Blob URL)
+   */
+  cordonesMapaUrl         String?
+  clientes                Cliente[]
+  choferes                Chofer[]
+  users                   User[]
+  zonas                   Zona[]
+  invitacionesCliente     ClienteInvitacion[]
+  deliveryEvidences       DeliveryEvidence[]
+  sensitiveDataAccessLogs SensitiveDataAccessLog[]
+  createdAt               DateTime                 @default(now())
 }
 
 enum EstadoEnvio {
@@ -36,8 +49,51 @@ enum EstadoEnvio {
 }
 
 enum EstadoRuta {
+  PLANIFICADA
   EN_CURSO
   FINALIZADA
+}
+
+enum EstadoRutaParada {
+  ASIGNADA
+  EN_CAMINO
+  ENTREGADA
+  FALLIDA
+  CANCELADA
+}
+
+enum MobileCommandType {
+  START_ROUTE
+  FINISH_ROUTE
+  COMPLETE_STOP
+  FAIL_STOP
+}
+
+enum MobileCommandStatus {
+  PENDING
+  APPLIED
+  CONFLICT
+  REJECTED
+}
+
+enum OperationalConflictStatus {
+  OPEN
+  ACCEPTED_DRIVER_EVENT
+  KEPT_SERVER_STATE
+}
+
+enum DriverDevicePlatform {
+  IOS
+  ANDROID
+  UNKNOWN
+}
+
+enum SensitiveDataAction {
+  REVEAL_DNI
+  DOWNLOAD_EVIDENCE
+  EDIT_EVIDENCE
+  DELETE_EVIDENCE
+  RETENTION_PURGE
 }
 
 enum EstadoLiquidacion {
@@ -57,6 +113,10 @@ enum EnvioOrigen {
   CAPTURA
   TIENDANUBE
   MERCADOLIBRE
+  /**
+   * Cargado desde el portal del cliente
+   */
+  PORTAL
 }
 
 enum IntegracionLogNivel {
@@ -65,19 +125,29 @@ enum IntegracionLogNivel {
 }
 
 model User {
-  id           String     @id @default(cuid())
-  email        String     @unique
-  password     String
-  nombre       String
-  rol          Rol        @default(CHOFER)
-  activo       Boolean    @default(true)
-  logisticaId  String?
-  logistica    Logistica? @relation(fields: [logisticaId], references: [id], onDelete: SetNull)
-  chofer       Chofer?
-  clienteId    String?
-  cliente      Cliente?   @relation(fields: [clienteId], references: [id], onDelete: SetNull)
-  auditLogs    AuditLog[]
-  createdAt    DateTime   @default(now())
+  id                           String                   @id @default(cuid())
+  email                        String                   @unique
+  password                     String
+  nombre                       String
+  rol                          Rol                      @default(CHOFER)
+  activo                       Boolean                  @default(true)
+  /**
+   * Usuario portal registrado vía link, esperando aprobación admin
+   */
+  portalPendiente              Boolean                  @default(false)
+  logisticaId                  String?
+  logistica                    Logistica?               @relation(fields: [logisticaId], references: [id], onDelete: SetNull)
+  chofer                       Chofer?
+  clienteId                    String?
+  cliente                      Cliente?                 @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  auditLogs                    AuditLog[]
+  startedRoutes                Ruta[]                   @relation("RutaStartedBy")
+  finishedRoutes               Ruta[]                   @relation("RutaFinishedBy")
+  mobileSessions               MobileSession[]
+  deliveryEvidences            DeliveryEvidence[]       @relation("DeliveryEvidenceCreatedBy")
+  sensitiveDataAccessLogs      SensitiveDataAccessLog[] @relation("SensitiveDataAccessActor")
+  resolvedOperationalConflicts OperationalConflict[]    @relation("OperationalConflictResolvedBy")
+  createdAt                    DateTime                 @default(now())
 
   @@index([clienteId])
   @@index([logisticaId])
@@ -94,28 +164,49 @@ model Cliente {
   envios         Envio[]
   integraciones  Integracion[]
   portalUsers    User[]
+  invitaciones   ClienteInvitacion[]
   liquidaciones  LiquidacionCliente[]
+  tarifasZona    ClienteZonaTarifa[]
   createdAt      DateTime             @default(now())
 
   @@index([logisticaId])
 }
 
+model ClienteInvitacion {
+  id          String    @id @default(cuid())
+  token       String    @unique
+  clienteId   String
+  cliente     Cliente   @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  logisticaId String
+  logistica   Logistica @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  creadoPorId String?
+  usadoAt     DateTime?
+  userId      String?   @unique
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  @@index([clienteId])
+  @@index([logisticaId])
+}
+
 model Chofer {
-  id           String            @id @default(cuid())
-  logisticaId  String
-  logistica    Logistica         @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
-  userId       String            @unique
-  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  telefono     String
-  activo       Boolean           @default(true)
-  ultimaLat    Float?
-  ultimaLng    Float?
-  ultimaUbicAt DateTime?
-  rutas        Ruta[]
-  tarifa       TarifaChofer?
-  liquidaciones Liquidacion[]
-  ubicaciones  UbicacionChofer[]
+  id                String                   @id @default(cuid())
+  logisticaId       String
+  logistica         Logistica                @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  userId            String                   @unique
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  telefono          String
+  activo            Boolean                  @default(true)
+  ultimaLat         Float?
+  ultimaLng         Float?
+  ultimaUbicAt      DateTime?
+  rutas             Ruta[]
+  tarifa            TarifaChofer?
+  liquidaciones     Liquidacion[]
+  ubicaciones       UbicacionChofer[]
   pushSubscriptions ChoferPushSubscription[]
+  driverDevices     DriverDevice[]
+  mobileCommands    MobileCommand[]
 
   @@index([logisticaId])
 }
@@ -134,49 +225,74 @@ model ChoferPushSubscription {
 }
 
 model Envio {
-  id             String         @id @default(cuid())
-  codigo         String         @unique @default(cuid())
-  clienteId      String
-  cliente        Cliente        @relation(fields: [clienteId], references: [id])
-  destinatario   String
-  telefono       String?
-  email          String?
-  direccion      String
-  lat            Float?
-  lng            Float?
-  notasEntrega   String?
-  ventanaDesde   DateTime?
-  ventanaHasta   DateTime?
-  estado         EstadoEnvio    @default(PENDIENTE)
-  origen         EnvioOrigen    @default(MANUAL)
-  externalId     String?
-  integracionId  String?
-  integracion    Integracion?   @relation(fields: [integracionId], references: [id], onDelete: SetNull)
-  rutaId         String?
-  ruta           Ruta?          @relation(fields: [rutaId], references: [id], onDelete: SetNull)
-  orden          Int?
-  eventos        EventoEnvio[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id                 String                    @id @default(cuid())
+  codigo             String                    @unique @default(cuid())
+  clienteId          String
+  cliente            Cliente                   @relation(fields: [clienteId], references: [id])
+  destinatario       String
+  telefono           String?
+  email              String?
+  direccion          String
+  /**
+   * Barrio / zona de entrega (Google, parseo o IA)
+   */
+  barrio             String?
+  /**
+   * Ciudad, partido o CABA si no hay barrio
+   */
+  localidad          String?
+  lat                Float?
+  lng                Float?
+  notasEntrega       String?
+  ventanaDesde       DateTime?
+  ventanaHasta       DateTime?
+  /**
+   * Push al chofer: aviso ~15 min antes de ventanaHasta
+   */
+  ventanaAlertSentAt DateTime?
+  zonaId             String?
+  zona               Zona?                     @relation(fields: [zonaId], references: [id], onDelete: SetNull)
+  /**
+   * Si true, no reescribir zona en geocode/detect automático
+   */
+  zonaManual         Boolean                   @default(false)
+  estado             EstadoEnvio               @default(PENDIENTE)
+  origen             EnvioOrigen               @default(MANUAL)
+  externalId         String?
+  integracionId      String?
+  integracion        Integracion?              @relation(fields: [integracionId], references: [id], onDelete: SetNull)
+  rutaId             String?
+  ruta               Ruta?                     @relation(fields: [rutaId], references: [id], onDelete: SetNull)
+  orden              Int?
+  eventos            EventoEnvio[]
+  rutaParadas        RutaParada[]
+  liquidacionLineas  LiquidacionClienteLinea[]
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
 
   @@unique([integracionId, externalId])
   @@index([estado])
   @@index([rutaId])
   @@index([clienteId])
   @@index([origen])
+  @@index([ventanaHasta, ventanaAlertSentAt])
+  @@index([zonaId])
 }
 
 model EventoEnvio {
-  id        String      @id @default(cuid())
-  envioId   String
-  envio     Envio       @relation(fields: [envioId], references: [id], onDelete: Cascade)
-  estado    EstadoEnvio
-  foto      String?
-  firma     String?
-  nota      String?
-  lat       Float?
-  lng       Float?
-  createdAt DateTime    @default(now())
+  id               String            @id @default(cuid())
+  envioId          String
+  envio            Envio             @relation(fields: [envioId], references: [id], onDelete: Cascade)
+  estado           EstadoEnvio
+  foto             String?
+  firma            String?
+  /** Últimos 4 del DNI del receptor (entrega). El DNI completo va cifrado en DeliveryEvidence (mobile). */
+  dniLast4         String?
+  nota             String?
+  lat              Float?
+  lng              Float?
+  deliveryEvidence DeliveryEvidence?
+  createdAt        DateTime          @default(now())
 
   @@index([envioId])
 }
@@ -197,36 +313,235 @@ model AuditLog {
 }
 
 model Ruta {
-  id        String             @id @default(cuid())
-  choferId  String
-  chofer    Chofer             @relation(fields: [choferId], references: [id])
-  fecha     DateTime           @default(now())
-  estado    EstadoRuta         @default(EN_CURSO)
-  envios    Envio[]
-  ubicaciones UbicacionChofer[]
-  liquidacionLineas LiquidacionLinea[]
-  createdAt DateTime           @default(now())
+  id                   String                @id @default(cuid())
+  choferId             String
+  chofer               Chofer                @relation(fields: [choferId], references: [id])
+  fecha                DateTime              @default(now())
+  estado               EstadoRuta            @default(EN_CURSO)
+  startedAt            DateTime?
+  finishedAt           DateTime?
+  startedByUserId      String?
+  startedByUser        User?                 @relation("RutaStartedBy", fields: [startedByUserId], references: [id], onDelete: SetNull)
+  finishedByUserId     String?
+  finishedByUser       User?                 @relation("RutaFinishedBy", fields: [finishedByUserId], references: [id], onDelete: SetNull)
+  version              Int                   @default(0)
+  envios               Envio[]
+  rutaParadas          RutaParada[]
+  mobileCommands       MobileCommand[]
+  operationalConflicts OperationalConflict[]
+  ubicaciones          UbicacionChofer[]
+  liquidacionLineas    LiquidacionLinea[]
+  createdAt            DateTime              @default(now())
 
   @@index([choferId])
   @@index([fecha])
+  @@index([startedByUserId])
+  @@index([finishedByUserId])
+}
+
+/**
+ * Asignación histórica de un envío a una ruta. Los campos legacy de Envio se conservan.
+ */
+model RutaParada {
+  id                   String                @id @default(cuid())
+  rutaId               String
+  ruta                 Ruta                  @relation(fields: [rutaId], references: [id], onDelete: Cascade)
+  envioId              String
+  envio                Envio                 @relation(fields: [envioId], references: [id], onDelete: Cascade)
+  orden                Int?
+  estado               EstadoRutaParada      @default(ASIGNADA)
+  assignedAt           DateTime              @default(now())
+  startedAt            DateTime?
+  resolvedAt           DateTime?
+  removedAt            DateTime?
+  version              Int                   @default(0)
+  mobileCommands       MobileCommand[]
+  operationalConflicts OperationalConflict[]
+  deliveryEvidence     DeliveryEvidence?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@unique([rutaId, envioId])
+  @@index([envioId])
+  @@index([rutaId, estado])
+}
+
+/**
+ * Instalación nativa. No reemplaza las suscripciones Web Push existentes.
+ */
+model DriverDevice {
+  id                      String                   @id @default(cuid())
+  choferId                String
+  chofer                  Chofer                   @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  installationId          String                   @unique
+  platform                DriverDevicePlatform     @default(UNKNOWN)
+  expoPushToken           String?                  @unique
+  appVersion              String?
+  environment             String                   @default("unknown")
+  enabled                 Boolean                  @default(true)
+  lastSeenAt              DateTime?
+  revokedAt               DateTime?
+  mobileSessions          MobileSession[]
+  mobileCommands          MobileCommand[]
+  deliveryEvidences       DeliveryEvidence[]
+  sensitiveDataAccessLogs SensitiveDataAccessLog[]
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+
+  @@index([choferId, enabled])
+}
+
+/**
+ * Sesión bearer opaca para clientes nativos; Auth.js web permanece sin cambios.
+ */
+model MobileSession {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId   String?
+  device     DriverDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  tokenHash  String        @unique
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([userId, expiresAt])
+  @@index([deviceId])
+}
+
+model MobileCommand {
+  id               String               @id @default(cuid())
+  clientMutationId String
+  choferId         String
+  chofer           Chofer               @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  deviceId         String?
+  device           DriverDevice?        @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  rutaId           String?
+  ruta             Ruta?                @relation(fields: [rutaId], references: [id], onDelete: SetNull)
+  routeStopId      String?
+  routeStop        RutaParada?          @relation(fields: [routeStopId], references: [id], onDelete: SetNull)
+  type             MobileCommandType
+  status           MobileCommandStatus  @default(PENDING)
+  occurredAt       DateTime
+  payload          Json?
+  result           Json?
+  errorCode        String?
+  conflict         OperationalConflict?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@unique([choferId, clientMutationId])
+  @@index([rutaId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OperationalConflict {
+  id               String                    @id @default(cuid())
+  mobileCommandId  String                    @unique
+  mobileCommand    MobileCommand             @relation(fields: [mobileCommandId], references: [id], onDelete: Cascade)
+  rutaId           String?
+  ruta             Ruta?                     @relation(fields: [rutaId], references: [id], onDelete: SetNull)
+  routeStopId      String?
+  routeStop        RutaParada?               @relation(fields: [routeStopId], references: [id], onDelete: SetNull)
+  status           OperationalConflictStatus @default(OPEN)
+  serverSnapshot   Json
+  driverSnapshot   Json
+  reasonCode       String
+  resolvedByUserId String?
+  resolvedByUser   User?                     @relation("OperationalConflictResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolutionReason String?
+  resolvedAt       DateTime?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([rutaId])
+  @@index([routeStopId])
+  @@index([resolvedByUserId])
+}
+
+/**
+ * Evidencia privada. El DNI se cifra en la aplicación antes de persistir.
+ */
+model DeliveryEvidence {
+  id                   String                   @id @default(cuid())
+  logisticaId          String
+  logistica            Logistica                @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  routeStopId          String                   @unique
+  routeStop            RutaParada               @relation(fields: [routeStopId], references: [id], onDelete: Restrict)
+  eventId              String                   @unique
+  event                EventoEnvio              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  recipientFullName    String?
+  dniCiphertext        Bytes?
+  dniIv                Bytes?
+  dniAuthTag           Bytes?
+  dniLast4             String?
+  encryptionKeyVersion String?
+  comment              String?
+  photoStorageKey      String?
+  photoMimeType        String?
+  photoSizeBytes       Int?
+  photoSha256          String?
+  capturedAt           DateTime
+  capturedLat          Float?
+  capturedLng          Float?
+  capturedAccuracy     Float?
+  expiresAt            DateTime
+  deletedAt            DateTime?
+  deletionReason       String?
+  createdByUserId      String
+  createdByUser        User                     @relation("DeliveryEvidenceCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdByDeviceId    String
+  createdByDevice      DriverDevice             @relation(fields: [createdByDeviceId], references: [id], onDelete: Restrict)
+  accessLogs           SensitiveDataAccessLog[]
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  @@index([logisticaId, expiresAt])
+  @@index([dniLast4])
+  @@index([createdByUserId, capturedAt])
+  @@index([createdByDeviceId])
+}
+
+model SensitiveDataAccessLog {
+  id          String              @id @default(cuid())
+  logisticaId String
+  logistica   Logistica           @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  evidenceId  String
+  evidence    DeliveryEvidence    @relation(fields: [evidenceId], references: [id], onDelete: Restrict)
+  actorUserId String
+  actorUser   User                @relation("SensitiveDataAccessActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  action      SensitiveDataAction
+  reason      String?
+  requestId   String?
+  ipHash      String?
+  deviceId    String?
+  device      DriverDevice?       @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  createdAt   DateTime            @default(now())
+
+  @@index([evidenceId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([logisticaId, createdAt])
+  @@index([deviceId])
 }
 
 model Integracion {
-  id           String                @id @default(cuid())
-  clienteId    String
-  cliente      Cliente               @relation(fields: [clienteId], references: [id], onDelete: Cascade)
-  plataforma   IntegracionPlataforma
-  storeId      String
-  storeName    String?
+  id             String                @id @default(cuid())
+  clienteId      String
+  cliente        Cliente               @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  plataforma     IntegracionPlataforma
+  storeId        String
+  storeName      String?
   accessToken    String
   refreshToken   String?
   tokenExpiresAt DateTime?
   activa         Boolean               @default(true)
-  ultimoSync   DateTime?
-  envios       Envio[]
-  logs         IntegracionLog[]
-  createdAt    DateTime              @default(now())
-  updatedAt    DateTime              @updatedAt
+  ultimoSync     DateTime?
+  envios         Envio[]
+  logs           IntegracionLog[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   @@unique([plataforma, storeId])
   @@index([clienteId])
@@ -249,27 +564,30 @@ model TarifaChofer {
   choferId        String   @unique
   chofer          Chofer   @relation(fields: [choferId], references: [id], onDelete: Cascade)
   montoPorEntrega Decimal  @db.Decimal(10, 2)
-  montoPorRuta    Decimal? @db.Decimal(10, 2)
+  /**
+   * $ por colecta (retiro en origen); se aplica 1× por ruta del día
+   */
+  montoPorColecta Decimal? @db.Decimal(10, 2)
   vigenteDesde    DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
 
 model Liquidacion {
-  id           String              @id @default(cuid())
+  id           String             @id @default(cuid())
   choferId     String
-  chofer       Chofer              @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  chofer       Chofer             @relation(fields: [choferId], references: [id], onDelete: Cascade)
   periodoDesde DateTime
   periodoHasta DateTime
-  estado       EstadoLiquidacion   @default(BORRADOR)
-  total        Decimal             @db.Decimal(10, 2)
+  estado       EstadoLiquidacion  @default(BORRADOR)
+  total        Decimal            @db.Decimal(10, 2)
   entregas     Int
   fallidos     Int
   rutas        Int
   notas        String?
   cerradaAt    DateTime?
   pagadaAt     DateTime?
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
   lineas       LiquidacionLinea[]
 
   @@index([choferId, periodoDesde])
@@ -290,24 +608,81 @@ model LiquidacionLinea {
 }
 
 model LiquidacionCliente {
-  id           String            @id @default(cuid())
-  clienteId    String
-  cliente      Cliente           @relation(fields: [clienteId], references: [id], onDelete: Cascade)
-  periodoDesde DateTime
-  periodoHasta DateTime
-  estado       EstadoLiquidacion @default(BORRADOR)
-  total        Decimal           @db.Decimal(10, 2)
-  entregas     Int
-  fallidos     Int
-  tarifaUnit   Decimal           @db.Decimal(10, 2)
-  notas        String?
-  cerradaAt    DateTime?
-  pagadaAt     DateTime?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
+  id              String                    @id @default(cuid())
+  clienteId       String
+  cliente         Cliente                   @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  periodoDesde    DateTime
+  periodoHasta    DateTime
+  estado          EstadoLiquidacion         @default(BORRADOR)
+  total           Decimal                   @db.Decimal(10, 2)
+  saldoAnterior   Decimal                   @default(0) @db.Decimal(10, 2)
+  montoPagado     Decimal                   @default(0) @db.Decimal(10, 2)
+  entregas        Int
+  fallidos        Int
+  tarifaUnit      Decimal                   @db.Decimal(10, 2)
+  notas           String?
+  cerradaAt       DateTime?
+  pagadaAt        DateTime?
+  consolidadaEnId String?
+  consolidadaEn   LiquidacionCliente?       @relation("LiquidacionConsolidada", fields: [consolidadaEnId], references: [id], onDelete: SetNull)
+  consolidaciones LiquidacionCliente[]      @relation("LiquidacionConsolidada")
+  lineas          LiquidacionClienteLinea[]
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
 
   @@index([clienteId, periodoDesde])
   @@index([estado])
+}
+
+model LiquidacionClienteLinea {
+  id                   String             @id @default(cuid())
+  liquidacionClienteId String
+  liquidacionCliente   LiquidacionCliente @relation(fields: [liquidacionClienteId], references: [id], onDelete: Cascade)
+  envioId              String
+  envio                Envio              @relation(fields: [envioId], references: [id], onDelete: Cascade)
+  zonaId               String?
+  zonaNombre           String
+  destinatario         String
+  monto                Decimal            @db.Decimal(10, 2)
+
+  @@index([liquidacionClienteId])
+  @@index([envioId])
+}
+
+/**
+ * Cordón / zona de cobro de la logística
+ */
+model Zona {
+  id          String              @id @default(cuid())
+  logisticaId String
+  logistica   Logistica           @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  nombre      String
+  /**
+   * Aliases para match: "Capital Federal,CABA,Ciudad Autónoma"
+   */
+  matchKeys   String              @default("")
+  orden       Int                 @default(0)
+  activo      Boolean             @default(true)
+  envios      Envio[]
+  tarifas     ClienteZonaTarifa[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@unique([logisticaId, nombre])
+  @@index([logisticaId, orden])
+}
+
+model ClienteZonaTarifa {
+  id        String   @id @default(cuid())
+  clienteId String
+  cliente   Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  zonaId    String
+  zona      Zona     @relation(fields: [zonaId], references: [id], onDelete: Cascade)
+  monto     Decimal  @db.Decimal(10, 2)
+  updatedAt DateTime @updatedAt
+
+  @@unique([clienteId, zonaId])
+  @@index([zonaId])
 }
 
 model UbicacionChofer {

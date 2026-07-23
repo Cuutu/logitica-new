@@ -17,6 +17,8 @@ export type ParadaDia = {
   estado: EstadoEnvio;
   orden: number | null;
   notasEntrega: string | null;
+  ventanaDesde: Date | null;
+  ventanaHasta: Date | null;
   rutaId: string;
   ordenDisplay: number;
 };
@@ -44,7 +46,12 @@ function estadoRank(estado: EstadoEnvio) {
 
 /** Orden lógico de paradas unificadas (exportado para tests). */
 export function sortParadasMerged<
-  T extends { estado: EstadoEnvio; orden: number | null; rutaCreatedAt: number; rutaIndex: number },
+  T extends {
+    estado: EstadoEnvio;
+    orden: number | null;
+    rutaCreatedAt: number;
+    rutaIndex: number;
+  },
 >(items: T[]): T[] {
   return [...items].sort((a, b) => {
     const rank = estadoRank(a.estado) - estadoRank(b.estado);
@@ -66,6 +73,8 @@ function mergeParadas(
       estado: EstadoEnvio;
       orden: number | null;
       notasEntrega: string | null;
+      ventanaDesde: Date | null;
+      ventanaHasta: Date | null;
     }>;
   }>,
 ): ParadaDia[] {
@@ -88,6 +97,8 @@ function mergeParadas(
     estado: e.estado,
     orden: e.orden,
     notasEntrega: e.notasEntrega,
+    ventanaDesde: e.ventanaDesde,
+    ventanaHasta: e.ventanaHasta,
     rutaId: e.rutaId,
     ordenDisplay: i + 1,
   }));

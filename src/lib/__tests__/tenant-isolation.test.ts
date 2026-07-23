@@ -10,6 +10,7 @@ import {
   homeForRol,
 } from "@/lib/auth-routes";
 import { isLogisticaOperativa } from "@/lib/logistica-access";
+import { isValidBrandColor } from "@/lib/logistica-branding";
 
 describe("tenant where helpers", () => {
   const l1 = "logistica-aaa";
@@ -84,6 +85,13 @@ describe("logistica operativa", () => {
     expect(isLogisticaOperativa(true)).toBe(true);
     expect(isLogisticaOperativa(undefined)).toBe(true);
     expect(isLogisticaOperativa(false)).toBe(false);
+  });
+});
+
+describe("branding color", () => {
+  it("acepta hex valido", () => {
+    expect(isValidBrandColor("#2563eb")).toBe(true);
+    expect(isValidBrandColor("2563eb")).toBe(false);
   });
 });
 

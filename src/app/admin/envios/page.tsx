@@ -5,12 +5,14 @@ import { requireAdmin } from "@/lib/session";
 import { EnviosFilters } from "@/components/envios/envios-filters";
 import { EnviosTable } from "@/components/envios/envios-table";
 import { EnviosHeaderActions } from "@/components/envios/envios-header-actions";
+import { ExportarCsvButton } from "@/components/envios/exportar-csv-button";
 import { PageHeader } from "@/components/admin/page-header";
 import { KpiCards } from "@/components/admin/kpi-cards";
 import type { EstadoEnvio, Prisma } from "@/generated/prisma/client";
 import type { EnviosFilters as Filters } from "@/app/admin/envios/actions";
 import {
   clienteWhereLogistica,
+  choferWhereLogistica,
   envioWhereLogistica,
 } from "@/lib/tenant";
 
@@ -82,10 +84,19 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
     q: params.q,
   };
 
-  const [envios, clientes, counts] = await Promise.all([
+  const [envios, clientes, counts, zonas, choferes] = await Promise.all([
     prisma.envio.findMany({
       where: buildWhere(filters, logisticaId),
-      include: { cliente: { select: { nombre: true } } },
+      include: {
+        cliente: { select: { nombre: true } },
+        zona: { select: { nombre: true } },
+        ruta: {
+          select: {
+            choferId: true,
+            chofer: { select: { user: { select: { nombre: true } } } },
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.cliente.findMany({
@@ -94,18 +105,39 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
       select: { id: true, nombre: true },
     }),
     getEstadoCounts(logisticaId),
+    prisma.zona.findMany({
+      where: { logisticaId, activo: true },
+      orderBy: { orden: "asc" },
+      select: { id: true, nombre: true },
+    }),
+    prisma.chofer.findMany({
+      where: { ...choferWhereLogistica(logisticaId), activo: true },
+      orderBy: { user: { nombre: "asc" } },
+      select: {
+        id: true,
+        user: { select: { nombre: true } },
+      },
+    }),
   ]);
+
+  const choferesOptions = choferes.map((c) => ({
+    id: c.id,
+    nombre: c.user.nombre,
+  }));
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Envíos"
         description={`${envios.length} resultado(s) en el listado`}
+        actionsAlign="title"
       >
-        <EnviosHeaderActions clientes={clientes} />
+        <EnviosHeaderActions clientes={clientes} zonas={zonas} />
       </PageHeader>
 
-      <KpiCards counts={counts} activeEstado={filters.estado} />
+      <div className="hidden md:block">
+        <KpiCards counts={counts} activeEstado={filters.estado} />
+      </div>
 
       <div className="sticky top-[57px] z-20 -mx-4 bg-background/95 px-4 py-3 backdrop-blur md:top-[57px] md:-mx-0 md:rounded-xl md:border md:px-4 md:shadow-sm">
         <Suspense
@@ -117,7 +149,11 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
         </Suspense>
       </div>
 
-      <EnviosTable envios={envios} />
+      <EnviosTable envios={envios} choferes={choferesOptions} />
+
+      <div className="flex justify-center border-t border-border/60 pt-6 md:justify-end">
+        <ExportarCsvButton />
+      </div>
 
       {clientes.length === 0 && (
         <p className="text-center text-sm text-muted-foreground">

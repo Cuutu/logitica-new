@@ -11,5 +11,5 @@ export function vapidPublicKey() {
 }
 
 export function vapidSubject() {
-  return process.env.VAPID_SUBJECT?.trim() || "mailto:soporte@reparto.local";
+  return process.env.VAPID_SUBJECT?.trim() || "mailto:soporte@tukit.app";
 }

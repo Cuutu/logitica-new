@@ -23,23 +23,24 @@ export function GenerarLiquidacionClienteForm({
   clientes: ClienteOption[];
 }) {
   const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = new Date();
-  monthStart.setDate(1);
-
   const [clienteId, setClienteId] = useState(clientes[0]?.id ?? "");
-  const [desde, setDesde] = useState(monthStart.toISOString().slice(0, 10));
-  const [hasta, setHasta] = useState(today);
   const [notas, setNotas] = useState("");
   const [pending, startTransition] = useTransition();
 
+  const selectItems = clientes.map((c) => ({
+    value: c.id,
+    label: c.nombre,
+  }));
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!clienteId) {
+      toast.error("Elegí un cliente");
+      return;
+    }
     startTransition(async () => {
       const result = await generarLiquidacionCliente({
         clienteId,
-        periodoDesde: desde,
-        periodoHasta: hasta,
         notas,
       });
 
@@ -53,58 +54,58 @@ export function GenerarLiquidacionClienteForm({
     });
   }
 
+  if (clientes.length === 0) {
+    return (
+      <p className="rounded-xl bg-muted/40 px-3 py-4 text-sm text-muted-foreground">
+        No hay clientes. Creá uno en Clientes primero.
+      </p>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label>Cliente</Label>
-        <Select value={clienteId} onValueChange={(v) => v && setClienteId(v)}>
-          <SelectTrigger className="h-10 w-full">
+        <Label htmlFor="lc-cliente">Cliente</Label>
+        <Select
+          value={clienteId}
+          onValueChange={(v) => v && setClienteId(v)}
+          items={selectItems}
+        >
+          <SelectTrigger id="lc-cliente" className="h-11 w-full">
             <SelectValue placeholder="Elegir cliente" />
           </SelectTrigger>
           <SelectContent>
             {clientes.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
+              <SelectItem key={c.id} value={c.id} label={c.nombre}>
                 {c.nombre}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="lc-desde">Desde</Label>
-          <Input
-            id="lc-desde"
-            type="date"
-            value={desde}
-            onChange={(e) => setDesde(e.target.value)}
-            required
-            className="h-10"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="lc-hasta">Hasta</Label>
-          <Input
-            id="lc-hasta"
-            type="date"
-            value={hasta}
-            onChange={(e) => setHasta(e.target.value)}
-            required
-            className="h-10"
-          />
-        </div>
-      </div>
+
       <div className="space-y-2">
         <Label htmlFor="lc-notas">Notas</Label>
         <Input
           id="lc-notas"
           value={notas}
           onChange={(e) => setNotas(e.target.value)}
-          className="h-10"
+          placeholder="Opcional"
+          className="h-11"
         />
       </div>
-      <Button type="submit" disabled={pending || !clienteId}>
-        {pending ? "Generando..." : "Generar liquidación cliente"}
+
+      <p className="text-xs text-muted-foreground">
+        Incluye todos los envíos entregados sin liquidar y el saldo pendiente de
+        liquidaciones anteriores.
+      </p>
+
+      <Button
+        type="submit"
+        disabled={pending || !clienteId}
+        className="h-12 w-full"
+      >
+        {pending ? "Generando..." : "Generar liquidación"}
       </Button>
     </form>
   );

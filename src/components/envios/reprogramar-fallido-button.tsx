@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { reprogramarEnvioFallido } from "@/app/admin/envios/actions";
+import { reprogramarEnvioFallido } from "@/app/admin/envios/detail-actions";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
 
 export function ReprogramarFallidoButton({ envioId }: { envioId: string }) {

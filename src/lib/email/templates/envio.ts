@@ -338,6 +338,37 @@ export function envioRecibidoEmail(ctx: EnvioEmailContext) {
   };
 }
 
+/** Reenvío desde landing: “no tengo el código”. */
+export function envioSeguimientoLinkEmail(ctx: EnvioEmailContext) {
+  const nombre = escapeHtml(ctx.nombre);
+  const body = `
+    ${heroSection(
+      "Tu link de seguimiento",
+      `Hola <strong style="color:${C.text};">${nombre}</strong>, pediste el link de tu envío. Acá lo tenés.`,
+    )}
+    ${detailsGrid(ctx, "Seguimiento", C.primary)}
+    ${addressCard(ctx)}
+    ${primaryButton(ctx.trackingUrl, "Ver estado de mi pedido", "mapPin")}
+    ${infoCard(ctx.trackingUrl)}
+  `;
+
+  const html = premiumShell({
+    preheader: `Seguimiento — ${ctx.codigo}`,
+    title: "Seguimiento",
+    statusLabel: "Link",
+    statusColor: C.primary,
+    statusBg: C.primaryLight,
+    bodyHtml: body,
+    trackingUrl: ctx.trackingUrl,
+  });
+
+  return {
+    subject: `Seguí tu envío — ${ctx.codigo}`,
+    html,
+    text: plainText(ctx, "Pediste el link de seguimiento. Abrí el enlace para ver el estado."),
+  };
+}
+
 export function envioEnCaminoEmailDemo(trackingUrl: string) {
   return envioEnCaminoEmail({
     nombre: "Test",

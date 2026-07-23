@@ -63,7 +63,8 @@ export async function getRutasAtrasadas(
 
   for (const ruta of rutas) {
     const pendientes = ruta.envios.filter((e) => isEnvioAbierto(e.estado));
-    if (pendientes.length === 0 && ruta.fecha >= hoy) continue;
+    // Sin paradas abiertas no hay nada que resolver (ruta vacía o ya cerrada de facto).
+    if (pendientes.length === 0) continue;
 
     const slaVencido = pendientes.some(
       (e) => e.ventanaHasta && e.ventanaHasta < now,
@@ -83,7 +84,7 @@ export async function getRutasAtrasadas(
       id: ruta.id,
       choferNombre: ruta.chofer.user.nombre,
       fecha: ruta.fecha,
-      estado: ruta.estado,
+      estado: ruta.estado as RutaAtrasada["estado"],
       paradasPendientes: pendientes.length,
       paradasTotal: ruta.envios.length,
       motivo,

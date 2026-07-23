@@ -69,5 +69,5 @@ export function portalPasswordResetEmail(input: {
     `Contraseña: ${input.password}`,
   ].join("\n");
 
-  return { subject: "Nueva contraseña — Portal Reparto", html, text };
+  return { subject: "Nueva contraseña — Portal tukit", html, text };
 }

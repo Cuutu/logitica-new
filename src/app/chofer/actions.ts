@@ -6,6 +6,7 @@ import { auth, signOut } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { canMarcarEntrega, isMarcarEventoIdempotent } from "@/lib/envio/marcar-evento";
+import { parseDni } from "@/lib/envio/dni";
 
 async function requireChoferAction() {
   const session = await auth();
@@ -122,6 +123,8 @@ export async function marcarEvento(input: {
   estado: Extract<EstadoEnvio, "ENTREGADO" | "FALLIDO">;
   foto?: string;
   firma?: string;
+  /** DNI completo del receptor — se valida y solo se persiste last4. */
+  dni?: string;
   nota?: string;
   lat?: number;
   lng?: number;
@@ -137,8 +140,11 @@ export async function marcarEvento(input: {
     return { error: "Envío no asignado a tu ruta" };
   }
 
-  if (input.estado === "ENTREGADO" && !input.foto && !input.firma) {
-    return { error: "Foto o firma obligatoria para entrega" };
+  let dniLast4: string | null = null;
+  if (input.estado === "ENTREGADO") {
+    const parsed = parseDni(input.dni ?? "");
+    if (!parsed.ok) return { error: parsed.error };
+    dniLast4 = parsed.last4;
   }
 
   if (isMarcarEventoIdempotent(envio.estado, input.estado)) {
@@ -154,23 +160,40 @@ export async function marcarEvento(input: {
     return { error: "Motivo obligatorio" };
   }
 
-  await prisma.$transaction([
-    prisma.eventoEnvio.create({
-      data: {
-        envioId: input.envioId,
-        estado: input.estado,
-        foto: input.foto ?? null,
-        firma: input.firma ?? null,
-        nota: input.nota?.trim() ?? null,
-        lat: input.lat ?? null,
-        lng: input.lng ?? null,
-      },
-    }),
-    prisma.envio.update({
-      where: { id: input.envioId },
-      data: { estado: input.estado },
-    }),
-  ]);
+  try {
+    await prisma.$transaction([
+      prisma.eventoEnvio.create({
+        data: {
+          envioId: input.envioId,
+          estado: input.estado,
+          foto: input.foto ?? null,
+          firma: input.firma ?? null,
+          dniLast4,
+          nota: input.nota?.trim() ?? null,
+          lat: input.lat ?? null,
+          lng: input.lng ?? null,
+        },
+      }),
+      prisma.envio.update({
+        where: { id: input.envioId },
+        data: { estado: input.estado },
+      }),
+    ]);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (
+      msg.includes("dniLast4") ||
+      msg.includes("does not exist") ||
+      msg.includes("P2022")
+    ) {
+      return {
+        error:
+          "Falta migrar la base (columna dniLast4). Corré: npx prisma migrate deploy",
+      };
+    }
+    console.error("[marcarEvento]", e);
+    return { error: "No se pudo registrar la entrega. Probá de nuevo." };
+  }
 
   if (input.estado === "ENTREGADO") {
     const { syncTiendanubeEntregaAsync } = await import(

@@ -28,7 +28,7 @@ export function EtiquetaLabel({
 
       <header className="etiqueta-label__header">
         <div className="etiqueta-label__header-main">
-          <span className="etiqueta-label__brand">REPARTO</span>
+          <span className="etiqueta-label__brand">TUKIT</span>
           {opts.showOrden && envio.orden != null && (
             <span className="etiqueta-label__badge">
               Parada {envio.orden}

@@ -4,6 +4,7 @@ import {
   homeForRol,
   signOutToLoginUrl,
 } from "@/lib/auth-routes";
+import { isMobileApiPath } from "@/lib/mobile-driver/path";
 
 function redirectForRol(
   rol: string,
@@ -32,21 +33,39 @@ export const authConfig = {
       const logisticaId = auth?.user?.logisticaId;
       const logisticaActiva = auth?.user?.logisticaActiva;
       const userActivo = auth?.user?.userActivo;
+      const isMobileApi = isMobileApiPath(pathname);
 
       const isPublic =
+        pathname === "/" ||
         pathname === "/login" ||
+        pathname === "/privacidad" ||
+        pathname === "/terminos" ||
+        pathname === "/contacto" ||
+        pathname === "/tiendanube" ||
+        pathname === "/mercado-libre-flex" ||
+        pathname === "/software-de-reparto" ||
+        pathname === "/demo" ||
+        pathname === "/robots.txt" ||
+        pathname === "/sitemap.xml" ||
         pathname.startsWith("/seguimiento") ||
+        pathname.startsWith("/invitar/") ||
         pathname.startsWith("/api/seguimiento") ||
+        pathname.startsWith("/api/contacto") ||
         pathname.startsWith("/api/auth") ||
+        pathname.startsWith("/api/cron") ||
         pathname.startsWith("/api/integraciones/tiendanube/callback") ||
         pathname.startsWith("/api/integraciones/mercadolibre/callback") ||
         pathname.startsWith("/api/webhooks/tiendanube") ||
         pathname.startsWith("/api/webhooks/mercadolibre") ||
+        isMobileApi ||
         pathname === "/manifest.webmanifest" ||
         pathname.startsWith("/icons/") ||
-        pathname === "/sw.js";
+        pathname.startsWith("/brand/") ||
+        pathname === "/sw.js" ||
+        pathname === "/og.png";
 
       if (
+        !isMobileApi &&
         isLoggedIn &&
         rol &&
         !hasValidTenantSession(rol, logisticaId, logisticaActiva, userActivo)
@@ -60,7 +79,11 @@ export const authConfig = {
       }
 
       if (isPublic) {
-        if (pathname === "/login" && isLoggedIn && rol) {
+        if (
+          (pathname === "/login" || pathname === "/") &&
+          isLoggedIn &&
+          rol
+        ) {
           return Response.redirect(
             new URL(
               homeForRol(rol, logisticaId, logisticaActiva),
@@ -72,12 +95,6 @@ export const authConfig = {
       }
 
       if (!isLoggedIn) return false;
-
-      if (pathname === "/") {
-        return Response.redirect(
-          new URL(homeForRol(rol!, logisticaId, logisticaActiva), request.nextUrl),
-        );
-      }
 
       if (pathname.startsWith("/superadmin") && rol !== "SUPERADMIN") {
         return Response.redirect(
@@ -131,6 +148,8 @@ export const authConfig = {
         token.logisticaId = user.logisticaId;
         token.logisticaNombre = user.logisticaNombre;
         token.logisticaActiva = user.logisticaActiva;
+        token.logisticaLogoUrl = user.logisticaLogoUrl;
+        token.logisticaColorPrimary = user.logisticaColorPrimary;
         token.userActivo = user.userActivo;
       }
       return token;
@@ -153,6 +172,8 @@ export const authConfig = {
           logisticaId: token.logisticaId as string | undefined,
           logisticaNombre: token.logisticaNombre as string | undefined,
           logisticaActiva: token.logisticaActiva as boolean | undefined,
+          logisticaLogoUrl: token.logisticaLogoUrl as string | undefined,
+          logisticaColorPrimary: token.logisticaColorPrimary as string | undefined,
           userActivo: token.userActivo as boolean | undefined,
         },
       };
