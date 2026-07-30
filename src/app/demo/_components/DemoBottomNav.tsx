@@ -120,23 +120,22 @@ export function DemoBottomNav({
             type="button"
             onClick={() => onNavigate("inicio")}
             className={cn(
-              "relative z-[1] flex w-[4.25rem] shrink-0 flex-col items-center transition-[gap,margin] duration-300",
-              minimized ? "-mt-4 gap-0" : "-mt-7 gap-1",
+              "relative z-[1] flex w-[3.75rem] shrink-0 flex-col items-center transition-[gap,margin] duration-300",
+              minimized ? "-mt-1 gap-0" : "-mt-2.5 gap-0.5",
             )}
           >
             <span
               className={cn(
-                "flex items-center justify-center rounded-full border-4 border-background shadow-lg shadow-black/30 transition-all duration-300",
-                minimized ? "size-11" : "size-14",
+                "flex items-center justify-center rounded-full border-[3px] border-background shadow-md shadow-black/25 transition-all duration-300",
+                minimized ? "size-10" : "size-11",
                 inicioActive
-                  ? "bg-primary text-primary-foreground ring-2 ring-primary/35"
+                  ? "bg-primary text-primary-foreground ring-2 ring-primary/30"
                   : "bg-primary/95 text-primary-foreground active:scale-95",
               )}
             >
               <Home
                 className={cn(
-                  "transition-all duration-300",
-                  minimized ? "size-5" : "size-6",
+                  "size-5 transition-all duration-300",
                   inicioActive && "stroke-[2.25px]",
                 )}
               />

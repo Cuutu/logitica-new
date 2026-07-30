@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useTransition } from "react";
 import { Input } from "@/components/ui/input";
@@ -12,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 
@@ -72,36 +72,18 @@ export function ClienteHistorialFilters({ basePath, showDateRange = true }: Prop
           }}
         />
       </div>
-      {showDateRange && (
-        <>
-          <div className="space-y-1.5">
-            <Label htmlFor="desde" className="text-xs">
-              Desde
-            </Label>
-            <Input
-              id="desde"
-              type="date"
-              className="bg-background"
-              defaultValue={desde}
-              disabled={pending}
-              onChange={(e) => apply({ desde: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="hasta" className="text-xs">
-              Hasta
-            </Label>
-            <Input
-              id="hasta"
-              type="date"
-              className="bg-background"
-              defaultValue={hasta}
-              disabled={pending}
-              onChange={(e) => apply({ hasta: e.target.value })}
-            />
-          </div>
-        </>
-      )}
+      {showDateRange ? (
+        <DateRangePicker
+          id="periodo"
+          label="Período"
+          desde={desde}
+          hasta={hasta}
+          disabled={pending}
+          onChange={({ desde: d, hasta: h }) =>
+            apply({ desde: d, hasta: h })
+          }
+        />
+      ) : null}
       <div className="space-y-1.5">
         <Label className="text-xs">Estado</Label>
         <Select

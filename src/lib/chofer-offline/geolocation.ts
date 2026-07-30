@@ -16,7 +16,16 @@ export async function getGpsPermissionState(): Promise<GpsPermissionState> {
   }
 }
 
-export function getCurrentPosition(timeoutMs = 12_000): Promise<GpsResult> {
+export function getCurrentPosition(
+  timeoutMs = 12_000,
+  options?: {
+    enableHighAccuracy?: boolean;
+    maximumAge?: number;
+  },
+): Promise<GpsResult> {
+  const enableHighAccuracy = options?.enableHighAccuracy ?? true;
+  const maximumAge = options?.maximumAge ?? 5_000;
+
   return new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       resolve({ ok: false, reason: "unsupported" });
@@ -40,9 +49,25 @@ export function getCurrentPosition(timeoutMs = 12_000): Promise<GpsResult> {
           resolve({ ok: false, reason: "unavailable" });
         }
       },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 5_000 },
+      { enableHighAccuracy, timeout: timeoutMs, maximumAge },
     );
   });
+}
+
+/** GPS rápido al marcar entrega — no bloquea al chofer esperando señal fina. */
+export async function getDeliveryPosition(): Promise<{
+  lat: number;
+  lng: number;
+} | null> {
+  const gps = await Promise.race([
+    getCurrentPosition(5_000, { enableHighAccuracy: false, maximumAge: 60_000 }),
+    new Promise<GpsResult>((resolve) => {
+      setTimeout(() => resolve({ ok: false, reason: "timeout" }), 3_500);
+    }),
+  ]);
+
+  if (!gps.ok) return null;
+  return { lat: gps.lat, lng: gps.lng };
 }
 
 export function gpsReasonLabel(reason: string) {

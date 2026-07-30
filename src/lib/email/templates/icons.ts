@@ -54,7 +54,7 @@ export function miniMapIllustration() {
 
 export function logoMark(size = 36) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none">
-  <rect width="36" height="36" rx="10" fill="#166534"/>
+  <rect width="36" height="36" rx="10" fill="#05BA75"/>
   <rect x="9" y="14" width="18" height="12" rx="2" stroke="#fff" stroke-width="1.5" fill="none"/>
   <path d="M18 14V10" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
   <path d="M9 18h18" stroke="#fff" stroke-width="1.5"/>

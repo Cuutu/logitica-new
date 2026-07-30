@@ -4,22 +4,13 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   getInformesData,
-  parseInformesPeriod,
+  resolveInformesRange,
 } from "@/lib/informes/query";
 import {
   envioWhereLogistica,
   rutaWhereLogistica,
 } from "@/lib/tenant";
 import { buildCsv, csvResponse, escapeCsvCell, formatCsvDateOnly } from "@/lib/csv";
-
-function periodRange(days: number) {
-  const to = new Date();
-  to.setHours(23, 59, 59, 999);
-  const from = new Date();
-  from.setDate(from.getDate() - (days - 1));
-  from.setHours(0, 0, 0, 0);
-  return { from, to };
-}
 
 async function fetchEnviosRows(from: Date, to: Date, logisticaId: string) {
   const envios = await prisma.envio.findMany({
@@ -133,11 +124,15 @@ export async function GET(request: Request) {
 
   const logisticaId = session.user.logisticaId;
   const { searchParams } = new URL(request.url);
-  const period = parseInformesPeriod(searchParams.get("dias") ?? undefined);
+  const rangeInput = {
+    dias: searchParams.get("dias"),
+    desde: searchParams.get("desde"),
+    hasta: searchParams.get("hasta"),
+  };
   const tipo = searchParams.get("tipo") ?? "resumen";
   const format = searchParams.get("format") ?? "csv";
-  const data = await getInformesData(period, logisticaId);
-  const { from, to } = periodRange(period);
+  const data = await getInformesData(rangeInput, logisticaId);
+  const { from, to } = resolveInformesRange(rangeInput);
 
   if (format === "xlsx") {
     const wb = XLSX.utils.book_new();

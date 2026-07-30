@@ -9,7 +9,7 @@ import { ChoferLocationTracker } from "@/components/chofer/chofer-location-track
 import { EstadoBadge } from "@/components/envios/estado-badge";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
-import { getChoferDiaView } from "@/lib/rutas/chofer-dia";
+import { getChoferDiaView, getChoferUbicacionHabilitada } from "@/lib/rutas/chofer-dia";
 import { cn } from "@/lib/utils";
 
 type PageProps = {
@@ -116,6 +116,9 @@ export default async function ChoferEscaneoPage({ params }: PageProps) {
   }
 
   const dia = await getChoferDiaView(session.user.choferId!);
+  const ubicacionHabilitada = await getChoferUbicacionHabilitada(
+    session.user.choferId!,
+  );
 
   const terminado = envio.estado === "ENTREGADO" || envio.estado === "FALLIDO";
 
@@ -159,7 +162,7 @@ export default async function ChoferEscaneoPage({ params }: PageProps) {
 
   return (
     <EscaneoShell codigo={codigo}>
-      {paradaIniciada && (
+      {paradaIniciada && ubicacionHabilitada && (
         <ChoferLocationTracker
           rutaId={envio.ruta.id}
           activo={paradaIniciada}

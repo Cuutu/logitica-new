@@ -1,115 +1,71 @@
 import {
-  C,
-  detailItem,
-  premiumShell,
+  infoSection,
+  messageBlock,
   primaryButton,
-  statusBadge,
-} from "@/lib/email/templates/shell";
-import { escapeHtml } from "@/lib/email/templates/utils";
-import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
-import type { EstadoEnvio } from "@/generated/prisma/client";
+  transactionalShell,
+} from "@/lib/email/templates/transactional-shell";
+import { escapeHtml, formatDateCompactAR } from "@/lib/email/templates/utils";
+import { formatNumeroEnvio } from "@/lib/etiquetas/format";
 
-type MarcaEnvioInput = {
+export type MarcaEnvioFallidoInput = {
   clienteNombre: string;
   destinatario: string;
   codigo: string;
   direccion: string;
-  estado: EstadoEnvio;
   portalUrl: string;
-  trackingUrl?: string;
   motivo?: string;
+  intentoAt?: Date | null;
+  choferNombre?: string | null;
 };
 
-function baseBody(input: MarcaEnvioInput, intro: string) {
+function marcaFallidoBody(input: MarcaEnvioFallidoInput) {
+  const destinatario = escapeHtml(input.destinatario);
+  const motivo = input.motivo?.trim();
+  const chofer = input.choferNombre?.trim() ? escapeHtml(input.choferNombre) : "";
+  const fecha = input.intentoAt
+    ? escapeHtml(formatDateCompactAR(input.intentoAt))
+    : "";
+  const direccion = input.direccion?.trim() ? escapeHtml(input.direccion) : "";
+
   return `
-    ${statusBadge("Portal cliente", C.primary, C.primaryLight)}
-    <h1 style="margin:20px 0 8px;font-family:Inter,sans-serif;font-size:22px;font-weight:700;">${escapeHtml(input.clienteNombre)}</h1>
-    <p style="margin:0 0 20px;font-family:Inter,sans-serif;font-size:15px;color:${C.muted};line-height:1.6;">${intro}</p>
-    ${detailItem("package", "Destinatario", escapeHtml(input.destinatario))}
-    ${detailItem("map-pin", "Dirección", escapeHtml(input.direccion))}
-    ${detailItem("hash", "Código", escapeHtml(input.codigo))}
-    ${detailItem("activity", "Estado", escapeHtml(ESTADO_ENVIO_LABELS[input.estado]))}
-    ${input.motivo ? detailItem("alert", "Motivo", escapeHtml(input.motivo)) : ""}
-    ${primaryButton(input.portalUrl, "Ver en portal", "external")}
+    ${messageBlock({
+      variant: "fallido",
+      label: "ENTREGA NO REALIZADA",
+      title: "No se pudo completar una entrega",
+      messageHtml: `El envío de <strong style="color:#111827;font-weight:600;">${destinatario}</strong> necesita revisión.`,
+    })}
+    ${infoSection([
+      { label: "Destinatario", valueHtml: destinatario },
+      { label: "Número de envío", valueHtml: `#${escapeHtml(formatNumeroEnvio(input.codigo))}` },
+      { label: "Fecha del intento", valueHtml: fecha, hideIfEmpty: true },
+      { label: "Repartidor", valueHtml: chofer, hideIfEmpty: true },
+      { label: "Motivo", valueHtml: motivo ? escapeHtml(motivo) : "", fullWidth: true, hideIfEmpty: true },
+      { label: "Dirección", valueHtml: direccion, fullWidth: true, hideIfEmpty: true },
+    ])}
+    ${primaryButton(input.portalUrl, "Ver en el portal")}
   `;
 }
 
-export function clienteMarcaEnvioCreadoEmail(input: MarcaEnvioInput) {
-  const html = premiumShell({
-    preheader: `Nuevo envío — ${input.destinatario}`,
-    title: "Envío cargado",
-    statusLabel: "Nuevo",
-    statusColor: C.primary,
-    statusBg: C.primaryLight,
-    trackingUrl: input.portalUrl,
-    bodyHtml: baseBody(
-      input,
-      `Se registró un envío nuevo para <strong>${escapeHtml(input.destinatario)}</strong>. Queda pendiente de asignación a ruta.`,
-    ),
+export function clienteMarcaEnvioFallidoEmail(input: MarcaEnvioFallidoInput) {
+  const html = transactionalShell({
+    preheader: `Entrega fallida — ${input.destinatario}`,
+    title: "Entrega fallida",
+    bodyHtml: marcaFallidoBody(input),
   });
-  return {
-    subject: `Nuevo envío — ${input.destinatario}`,
-    html,
-    text: `Nuevo envío ${input.codigo} — ${input.destinatario}\n${input.portalUrl}`,
-  };
-}
 
-export function clienteMarcaEnvioEnCaminoEmail(input: MarcaEnvioInput) {
-  const html = premiumShell({
-    preheader: `En camino — ${input.destinatario}`,
-    title: "Envío en camino",
-    statusLabel: "En camino",
-    statusColor: C.amber,
-    statusBg: C.amberSoft,
-    trackingUrl: input.trackingUrl ?? input.portalUrl,
-    bodyHtml: baseBody(
-      { ...input, estado: "EN_CAMINO" },
-      `El chofer salió a repartir. Podés seguir el envío de <strong>${escapeHtml(input.destinatario)}</strong>.`,
-    ),
-  });
-  return {
-    subject: `En camino — ${input.destinatario}`,
-    html,
-    text: `En camino: ${input.codigo}\n${input.trackingUrl ?? input.portalUrl}`,
-  };
-}
-
-export function clienteMarcaEnvioEntregadoEmail(input: MarcaEnvioInput) {
-  const html = premiumShell({
-    preheader: `Entregado — ${input.destinatario}`,
-    title: "Entrega confirmada",
-    statusLabel: "Entregado",
-    statusColor: C.primary,
-    statusBg: C.primaryLight,
-    trackingUrl: input.portalUrl,
-    bodyHtml: baseBody(
-      { ...input, estado: "ENTREGADO" },
-      `Se confirmó la entrega a <strong>${escapeHtml(input.destinatario)}</strong>.`,
-    ),
-  });
-  return {
-    subject: `Entregado — ${input.destinatario}`,
-    html,
-    text: `Entregado: ${input.codigo} — ${input.destinatario}`,
-  };
-}
-
-export function clienteMarcaEnvioFallidoEmail(input: MarcaEnvioInput) {
-  const html = premiumShell({
-    preheader: `Incidencia — ${input.destinatario}`,
-    title: "Entrega no realizada",
-    statusLabel: "Fallido",
-    statusColor: C.red,
-    statusBg: C.redSoft,
-    trackingUrl: input.portalUrl,
-    bodyHtml: baseBody(
-      { ...input, estado: "FALLIDO" },
-      `No se pudo entregar a <strong>${escapeHtml(input.destinatario)}</strong>. Revisá en el portal.`,
-    ),
-  });
   return {
     subject: `Incidencia de entrega — ${input.destinatario}`,
     html,
-    text: `Fallido: ${input.codigo} — ${input.motivo ?? "Sin motivo"}`,
+    text: [
+      `Entrega fallida para ${input.destinatario}.`,
+      `Número: #${formatNumeroEnvio(input.codigo)}`,
+      input.direccion ? `Dirección: ${input.direccion}` : "",
+      input.motivo ? `Motivo: ${input.motivo}` : "",
+      input.intentoAt ? `Intento: ${formatDateCompactAR(input.intentoAt)}` : "",
+      input.choferNombre ? `Repartidor: ${input.choferNombre}` : "",
+      input.portalUrl,
+    ]
+      .filter(Boolean)
+      .join("\n"),
   };
 }

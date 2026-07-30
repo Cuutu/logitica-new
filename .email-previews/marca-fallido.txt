@@ -1,0 +1,7 @@
+Hola Tienda Demo,
+Fallido: #MYOUP7QY — Dirección incorrecta
+Destinatario: Franco García
+Número: #MYOUP7QY
+Dirección: Muñiz 1915, C1250 · CABA
+Motivo: Dirección incorrecta
+https://tukit.app/cliente/envios/demo

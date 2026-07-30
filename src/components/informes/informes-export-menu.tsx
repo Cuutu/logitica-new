@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { rutasHeaderActionClass } from "@/components/rutas/deposito-config-sheet";
 import { cn } from "@/lib/utils";
+import type { InformesPeriodKey } from "@/lib/informes/types";
 
 const formats = [
   {
@@ -53,9 +54,26 @@ const formats = [
 
 type Format = (typeof formats)[number]["id"];
 
-export function InformesExportMenu({ period }: { period: number }) {
+export function InformesExportMenu({
+  period,
+  from,
+  to,
+}: {
+  period: InformesPeriodKey;
+  from: string;
+  to: string;
+}) {
   const [open, setOpen] = useState(false);
-  const base = `/api/admin/informes/export?dias=${period}`;
+
+  const params = new URLSearchParams();
+  if (period === "custom") {
+    params.set("dias", "custom");
+    params.set("desde", from);
+    params.set("hasta", to);
+  } else {
+    params.set("dias", String(period));
+  }
+  const base = `/api/admin/informes/export?${params.toString()}`;
 
   const hrefs: Record<Format, string> = {
     resumen: base,
@@ -74,7 +92,10 @@ export function InformesExportMenu({ period }: { period: number }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={rutasHeaderActionClass}
+        className={cn(
+          rutasHeaderActionClass,
+          "border-border/80 bg-muted/40 text-foreground hover:bg-muted/70",
+        )}
       >
         <Download className="size-4 shrink-0 opacity-90" aria-hidden />
         Exportar

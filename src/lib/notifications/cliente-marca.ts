@@ -1,20 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import { getAppBaseUrl, buildTrackingUrl } from "@/lib/etiquetas/app-url";
+import { getAppBaseUrl } from "@/lib/etiquetas/app-url";
 import { isEmailConfigured } from "@/lib/email/config";
 import { sendEmail } from "@/lib/email/send";
-import {
-  clienteMarcaEnvioCreadoEmail,
-  clienteMarcaEnvioEnCaminoEmail,
-  clienteMarcaEnvioEntregadoEmail,
-  clienteMarcaEnvioFallidoEmail,
-} from "@/lib/email/templates/cliente-marca";
-import type { EstadoEnvio } from "@/generated/prisma/client";
-
-export type ClienteMarcaEvento =
-  | "creado"
-  | "en_camino"
-  | "entregado"
-  | "fallido";
+import { clienteMarcaEnvioFallidoEmail } from "@/lib/email/templates/cliente-marca";
 
 async function marcaRecipients(clienteId: string) {
   const cliente = await prisma.cliente.findUnique({
@@ -38,7 +26,14 @@ async function marcaRecipients(clienteId: string) {
   return [...emails];
 }
 
-async function loadMarcaContext(envioId: string) {
+function eventAt(
+  eventos: { estado: string; createdAt: Date }[],
+  estado: string,
+) {
+  return eventos.find((e) => e.estado === estado)?.createdAt ?? null;
+}
+
+async function loadMarcaFallidoContext(envioId: string) {
   return prisma.envio.findUnique({
     where: { id: envioId },
     select: {
@@ -46,21 +41,31 @@ async function loadMarcaContext(envioId: string) {
       codigo: true,
       destinatario: true,
       direccion: true,
-      estado: true,
       clienteId: true,
+      updatedAt: true,
       cliente: { select: { nombre: true } },
+      ruta: {
+        select: {
+          chofer: {
+            select: {
+              user: { select: { nombre: true } },
+            },
+          },
+        },
+      },
+      eventos: {
+        orderBy: { createdAt: "asc" },
+        select: { estado: true, createdAt: true },
+      },
     },
   });
 }
 
-export async function notifyClienteMarca(
-  envioId: string,
-  evento: ClienteMarcaEvento,
-  motivo?: string,
-) {
+/** Solo alerta inmediata ante entrega fallida. */
+export async function notifyClienteMarcaFallido(envioId: string, motivo?: string) {
   if (!isEmailConfigured()) return { skipped: true as const };
 
-  const envio = await loadMarcaContext(envioId);
+  const envio = await loadMarcaFallidoContext(envioId);
   if (!envio) return { skipped: true as const, reason: "Envío no encontrado" };
 
   const recipients = await marcaRecipients(envio.clienteId);
@@ -69,25 +74,18 @@ export async function notifyClienteMarca(
   }
 
   const portalUrl = `${getAppBaseUrl()}/cliente/envios/${envio.id}`;
-  const base = {
+  const motivoTrimmed = motivo?.trim();
+
+  const content = clienteMarcaEnvioFallidoEmail({
     clienteNombre: envio.cliente.nombre,
     destinatario: envio.destinatario,
     codigo: envio.codigo,
     direccion: envio.direccion,
-    estado: envio.estado as EstadoEnvio,
     portalUrl,
-    trackingUrl: buildTrackingUrl(envio.codigo),
-    motivo,
-  };
-
-  const content =
-    evento === "creado"
-      ? clienteMarcaEnvioCreadoEmail(base)
-      : evento === "en_camino"
-        ? clienteMarcaEnvioEnCaminoEmail(base)
-        : evento === "entregado"
-          ? clienteMarcaEnvioEntregadoEmail(base)
-          : clienteMarcaEnvioFallidoEmail(base);
+    motivo: motivoTrimmed,
+    intentoAt: eventAt(envio.eventos, "FALLIDO") ?? envio.updatedAt,
+    choferNombre: envio.ruta?.chofer.user.nombre ?? null,
+  });
 
   const results = await Promise.all(
     recipients.map((to) => sendEmail({ to, ...content })),
@@ -96,16 +94,12 @@ export async function notifyClienteMarca(
   const sent = results.filter((r) => r.sent).length;
   if (sent === 0) {
     const firstFail = results.find((r): r is { sent: false; error: string } => !r.sent);
-    console.error("[email:marca]", envio.codigo, evento, firstFail?.error);
+    console.error("[email:marca:fallido]", envio.codigo, firstFail?.error);
   }
 
   return { sent, total: recipients.length };
 }
 
-export function notifyClienteMarcaAsync(
-  envioId: string,
-  evento: ClienteMarcaEvento,
-  motivo?: string,
-) {
-  void notifyClienteMarca(envioId, evento, motivo);
+export function notifyClienteMarcaFallidoAsync(envioId: string, motivo?: string) {
+  void notifyClienteMarcaFallido(envioId, motivo);
 }

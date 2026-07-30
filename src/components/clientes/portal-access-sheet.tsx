@@ -30,7 +30,10 @@ import {
   resetUsuarioPortalPassword,
   toggleUsuarioPortalActivo,
 } from "@/app/admin/actions";
-import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
+import {
+  AdminWriteOnly,
+  useAdminPanel,
+} from "@/components/admin/admin-panel-context";
 import { buttonVariants } from "@/components/ui/button";
 import { portalLoginLabel } from "@/lib/portal-login-utils";
 import { cn } from "@/lib/utils";
@@ -43,23 +46,52 @@ type PortalUser = {
   portalPendiente?: boolean;
 };
 
+export function portalUsuariosResumenLabel(portalUsers: PortalUser[]) {
+  if (portalUsers.length === 0) return "Sin usuarios";
+  const activos = portalUsers.filter((u) => u.activo).length;
+  if (activos === 0) {
+    return `${portalUsers.length} usuario${portalUsers.length === 1 ? "" : "s"}`;
+  }
+  return `${activos} usuario${activos === 1 ? "" : "s"} activo${activos === 1 ? "" : "s"}`;
+}
+
 type Props = {
   clienteId: string;
   clienteNombre: string;
   portalUsers: PortalUser[];
+  /** inline = panel embebido (móvil). summary = resumen clickeable + dialog (desktop). */
+  presentation?: "inline" | "summary";
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+  summaryClassName?: string;
 };
 
 export function PortalAccessSheet({
   clienteId,
   clienteNombre,
   portalUsers,
+  presentation = "inline",
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
+  summaryClassName,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = openProp !== undefined;
+  const manageOpen = isControlled ? openProp : uncontrolledOpen;
+  const [addOpen, setAddOpen] = useState(false);
   const [mode, setMode] = useState<"link" | "manual">("link");
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const { canWrite } = useAdminPanel();
+
+  function setManageOpen(next: boolean) {
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  }
 
   function handleGenerateLink() {
     startTransition(async () => {
@@ -104,7 +136,7 @@ export function PortalAccessSheet({
       }
 
       toast.success("Usuario portal creado");
-      setOpen(false);
+      setAddOpen(false);
       router.refresh();
     });
   }
@@ -131,106 +163,106 @@ export function PortalAccessSheet({
     });
   }
 
-  return (
-    <AdminWriteOnly>
-      <div className="min-w-0 space-y-2">
-        {portalUsers.length > 0 ? (
-          <ul className="space-y-2">
-            {portalUsers.map((u) => (
-              <li
-                key={u.id}
-                className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/30 px-2 py-1.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium">{u.nombre}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    Usuario: {portalLoginLabel(u)}
-                  </p>
-                </div>
-                <Badge
-                  variant={
-                    u.portalPendiente
-                      ? "secondary"
-                      : u.activo
-                        ? "default"
-                        : "secondary"
-                  }
-                  className="text-[10px]"
-                >
-                  {u.portalPendiente
-                    ? "Pendiente"
+  const panel = (
+    <div className="min-w-0 space-y-2">
+      {portalUsers.length > 0 ? (
+        <ul className="space-y-2">
+          {portalUsers.map((u) => (
+            <li
+              key={u.id}
+              className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/30 px-2 py-1.5"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-medium">{u.nombre}</p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  Usuario: {portalLoginLabel(u)}
+                </p>
+              </div>
+              <Badge
+                variant={
+                  u.portalPendiente
+                    ? "secondary"
                     : u.activo
-                      ? "Activo"
-                      : "Off"}
-                </Badge>
-                {!u.portalPendiente ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={pending}
-                      title="Reset contraseña"
-                      onClick={() =>
-                        runAction("Contraseña restablecida", () =>
-                          resetUsuarioPortalPassword({
+                      ? "default"
+                      : "secondary"
+                }
+                className="text-[10px]"
+              >
+                {u.portalPendiente
+                  ? "Pendiente"
+                  : u.activo
+                    ? "Activo"
+                    : "Off"}
+              </Badge>
+              {!u.portalPendiente && canWrite ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={pending}
+                    title="Reset contraseña"
+                    onClick={() =>
+                      runAction("Contraseña restablecida", () =>
+                        resetUsuarioPortalPassword({
+                          userId: u.id,
+                          clienteId,
+                          sendEmail: false,
+                        }),
+                      )
+                    }
+                  >
+                    <RotateCcw className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={pending}
+                    title={u.activo ? "Desactivar" : "Activar"}
+                    onClick={() =>
+                      runAction(
+                        u.activo ? "Usuario desactivado" : "Usuario activado",
+                        () =>
+                          toggleUsuarioPortalActivo({
                             userId: u.id,
                             clienteId,
-                            sendEmail: false,
+                            activo: !u.activo,
                           }),
-                        )
-                      }
-                    >
-                      <RotateCcw className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={pending}
-                      title={u.activo ? "Desactivar" : "Activar"}
-                      onClick={() =>
-                        runAction(
-                          u.activo ? "Usuario desactivado" : "Usuario activado",
-                          () =>
-                            toggleUsuarioPortalActivo({
-                              userId: u.id,
-                              clienteId,
-                              activo: !u.activo,
-                            }),
-                        )
-                      }
-                    >
-                      <UserX className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={pending}
-                      title="Eliminar"
-                      onClick={() => {
-                        if (!confirm(`¿Eliminar acceso de ${u.email}?`)) return;
-                        runAction("Usuario eliminado", () =>
-                          deleteUsuarioPortal({ userId: u.id, clienteId }),
-                        );
-                      }}
-                    >
-                      <Trash2 className="size-3.5 text-destructive" />
-                    </Button>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <span className="text-xs text-muted-foreground">Sin usuarios</span>
-        )}
+                      )
+                    }
+                  >
+                    <UserX className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={pending}
+                    title="Eliminar"
+                    onClick={() => {
+                      if (!confirm(`¿Eliminar acceso de ${u.email}?`)) return;
+                      runAction("Usuario eliminado", () =>
+                        deleteUsuarioPortal({ userId: u.id, clienteId }),
+                      );
+                    }}
+                  >
+                    <Trash2 className="size-3.5 text-destructive" />
+                  </Button>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <span className="text-xs text-muted-foreground">Sin usuarios</span>
+      )}
 
+      {canWrite ? (
         <Dialog
-          open={open}
+          open={addOpen}
           onOpenChange={(v) => {
-            setOpen(v);
+            setAddOpen(v);
             if (!v) {
               setInviteUrl(null);
               setCopied(false);
@@ -238,7 +270,10 @@ export function PortalAccessSheet({
           }}
         >
           <DialogTrigger
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full")}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "w-full",
+            )}
           >
             {portalUsers.length > 0 ? (
               <>
@@ -316,21 +351,25 @@ export function PortalAccessSheet({
                     ) : null}
                   </div>
                 ) : (
-                  <form id="portal-manual-form" onSubmit={handleManual}>
+                  <form id={`portal-manual-${clienteId}`} onSubmit={handleManual}>
                     <div className="space-y-3">
                       <div className="space-y-2">
-                        <FormFieldLabel htmlFor="portal-nombre">Nombre</FormFieldLabel>
+                        <FormFieldLabel htmlFor={`portal-nombre-${clienteId}`}>
+                          Nombre
+                        </FormFieldLabel>
                         <Input
-                          id="portal-nombre"
+                          id={`portal-nombre-${clienteId}`}
                           name="nombre"
                           placeholder={clienteNombre}
                           className="h-11"
                         />
                       </div>
                       <div className="space-y-2">
-                        <FormFieldLabel htmlFor="portal-email">Email *</FormFieldLabel>
+                        <FormFieldLabel htmlFor={`portal-email-${clienteId}`}>
+                          Email *
+                        </FormFieldLabel>
                         <Input
-                          id="portal-email"
+                          id={`portal-email-${clienteId}`}
                           name="email"
                           type="email"
                           required
@@ -338,11 +377,11 @@ export function PortalAccessSheet({
                         />
                       </div>
                       <div className="space-y-2">
-                        <FormFieldLabel htmlFor="portal-password">
+                        <FormFieldLabel htmlFor={`portal-password-${clienteId}`}>
                           Contraseña *
                         </FormFieldLabel>
                         <Input
-                          id="portal-password"
+                          id={`portal-password-${clienteId}`}
                           name="password"
                           type="password"
                           required
@@ -359,7 +398,7 @@ export function PortalAccessSheet({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setOpen(false)}
+                  onClick={() => setAddOpen(false)}
                   disabled={pending}
                 >
                   Cerrar
@@ -380,7 +419,7 @@ export function PortalAccessSheet({
                 ) : (
                   <Button
                     type="submit"
-                    form="portal-manual-form"
+                    form={`portal-manual-${clienteId}`}
                     disabled={pending}
                     className="min-w-[140px]"
                   >
@@ -391,7 +430,45 @@ export function PortalAccessSheet({
             </div>
           </FormDialogContent>
         </Dialog>
-      </div>
-    </AdminWriteOnly>
+      ) : null}
+    </div>
+  );
+
+  if (presentation === "inline") {
+    return <AdminWriteOnly>{panel}</AdminWriteOnly>;
+  }
+
+  // summary (desktop): clickable label opens manage dialog
+  const resumen = portalUsuariosResumenLabel(portalUsers);
+
+  return (
+    <>
+      {!hideTrigger ? (
+        <button
+          type="button"
+          className={cn(
+            "text-left text-sm text-muted-foreground transition-colors",
+            "hover:text-foreground hover:underline underline-offset-2",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm",
+            summaryClassName,
+          )}
+          onClick={() => setManageOpen(true)}
+        >
+          {resumen}
+        </button>
+      ) : null}
+
+      <Dialog open={manageOpen} onOpenChange={setManageOpen}>
+        <FormDialogContent
+          icon={<KeyRound />}
+          title={`Portal — ${clienteNombre}`}
+          description="Usuarios con acceso a la tienda."
+          showCloseButton
+          className="sm:max-w-md"
+        >
+          <FormDialogBody className="pt-1">{panel}</FormDialogBody>
+        </FormDialogContent>
+      </Dialog>
+    </>
   );
 }

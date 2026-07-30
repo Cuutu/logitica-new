@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 const INVITE_TTL_DAYS = 7;
 
 export type InvitacionPublica = {
+  kind: "cliente";
   token: string;
   clienteNombre: string;
   logisticaNombre: string;
@@ -101,6 +102,7 @@ export async function getInvitacionPublica(
   }
 
   return {
+    kind: "cliente" as const,
     token: inv.token,
     clienteNombre: inv.cliente.nombre,
     logisticaNombre: inv.logistica.nombre,

@@ -17,6 +17,14 @@ export function notifyChoferParadasAgregadas(choferId: string, nuevas: number) {
   });
 }
 
+export function notifyChoferParadasRemovidas(choferId: string, removidas: number) {
+  sendPushToChoferAsync(choferId, {
+    title: "Paradas quitadas de tu ruta",
+    body: `Se desasignaron ${removidas} parada${removidas === 1 ? "" : "s"} de tu ruta de hoy`,
+    url: `${getAppBaseUrl()}/chofer`,
+  });
+}
+
 /** Aviso ~15 min antes de que venza la ventana de entrega. */
 export function notifyChoferVentanaPorVencer(
   choferId: string,

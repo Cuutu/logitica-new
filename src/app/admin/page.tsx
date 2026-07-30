@@ -207,7 +207,7 @@ export default async function AdminDashboardPage() {
             hint="Altas del día"
           />
           <DashboardMetricCard
-            label="Pendientes"
+            label="No asignados"
             value={pendientes}
             href="/admin/envios?estado=PENDIENTE"
             icon={Clock}

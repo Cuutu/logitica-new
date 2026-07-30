@@ -148,6 +148,16 @@ export async function getChoferDiaView(choferId: string): Promise<ChoferDiaView 
   };
 }
 
+export async function getChoferUbicacionHabilitada(
+  choferId: string,
+): Promise<boolean> {
+  const chofer = await prisma.chofer.findUnique({
+    where: { id: choferId },
+    select: { ubicacionHabilitada: true },
+  });
+  return chofer?.ubicacionHabilitada ?? true;
+}
+
 export async function getChoferRutaIdsHoy(choferId: string): Promise<string[]> {
   const rutas = await prisma.ruta.findMany({
     where: {

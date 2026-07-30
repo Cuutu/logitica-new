@@ -58,6 +58,7 @@ function buildContext(
 ): EnvioEmailContext {
   const enCaminoAt = eventAt(envio.eventos, "EN_CAMINO");
   const entregadoAt = eventAt(envio.eventos, "ENTREGADO");
+  const fallidoAt = eventAt(envio.eventos, "FALLIDO");
 
   return {
     nombre: firstName(envio.destinatario),
@@ -71,6 +72,7 @@ function buildContext(
     createdAt: envio.createdAt,
     enviadoAt: enCaminoAt ?? envio.updatedAt,
     entregadoAt,
+    fallidoAt,
   };
 }
 
@@ -132,9 +134,10 @@ export async function notifyEnvioFallidoEmail(envioId: string, motivo?: string) 
   const envio = await loadEnvioForEmail(envioId);
   if (!envio?.email?.trim()) return { skipped: true as const, reason: "Sin email" };
 
+  const motivoTrimmed = motivo?.trim();
   const content = envioFallidoEmail({
     ...buildContext(envio),
-    motivo: (motivo?.trim() || "No se pudo entregar").slice(0, 200),
+    motivo: motivoTrimmed ? motivoTrimmed.slice(0, 200) : undefined,
   });
   const result = await sendEmail({ to: envio.email.trim(), ...content });
 

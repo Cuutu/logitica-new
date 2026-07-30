@@ -30,7 +30,7 @@ import {
   choferPhoneHref,
   isLikelyNetworkError,
 } from "@/lib/chofer-offline/utils";
-import { getCurrentPosition, gpsReasonLabel } from "@/lib/chofer-offline/geolocation";
+import { getDeliveryPosition } from "@/lib/chofer-offline/geolocation";
 import { OFFLINE_CHANGED_EVENT } from "@/lib/chofer-offline/types";
 import { MOTIVOS_FALLIDO } from "@/lib/constants";
 import type { EstadoEnvio } from "@/generated/prisma/client";
@@ -130,10 +130,21 @@ export function ParadaCard({
   const [nota, setNota] = useState("");
   const [dni, setDni] = useState("");
   const [fotoNombre, setFotoNombre] = useState<string | null>(null);
+  const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [cachedLoc, setCachedLoc] = useState<{ lat: number; lng: number } | null>(
+    null,
+  );
   const [expanded, setExpanded] = useState(!collapsed);
   const [queuedSync, setQueuedSync] = useState(false);
   const [localTerminal, setLocalTerminal] = useState<EstadoEnvio | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const fotoPreviewRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (fotoPreviewRef.current) URL.revokeObjectURL(fotoPreviewRef.current);
+    };
+  }, []);
 
   const estadoVisible = localTerminal ?? parada.estado;
   const terminado = estadoVisible === "ENTREGADO" || estadoVisible === "FALLIDO";
@@ -168,12 +179,8 @@ export function ParadaCard({
   const showExpanded = isActive || expanded;
 
   async function captureLocation() {
-    const gps = await getCurrentPosition();
-    if (!gps.ok) {
-      toast.message(gpsReasonLabel(gps.reason));
-      return null;
-    }
-    return { lat: gps.lat, lng: gps.lng };
+    if (cachedLoc) return cachedLoc;
+    return getDeliveryPosition();
   }
 
   async function afterQueuedLocally(kind: "entrega" | "fallo") {
@@ -197,11 +204,34 @@ export function ParadaCard({
     toast.success("Guardado en el celular — se sincroniza al tener señal");
   }
 
+  function clearFoto() {
+    if (fotoPreviewRef.current) {
+      URL.revokeObjectURL(fotoPreviewRef.current);
+      fotoPreviewRef.current = null;
+    }
+    setFotoPreview(null);
+    setFotoNombre(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
   function openEntregar() {
     setModo("entregar");
     setDni("");
-    setFotoNombre(null);
-    if (fileRef.current) fileRef.current.value = "";
+    clearFoto();
+    setCachedLoc(null);
+    void getDeliveryPosition().then((loc) => {
+      if (loc) setCachedLoc(loc);
+    });
+  }
+
+  function openFallar() {
+    setModo("fallar");
+    setMotivo("");
+    setNota("");
+    setCachedLoc(null);
+    void getDeliveryPosition().then((loc) => {
+      if (loc) setCachedLoc(loc);
+    });
   }
 
   async function handleEntregar() {
@@ -223,7 +253,7 @@ export function ParadaCard({
           envioId: parada.id,
           destinatario: parada.destinatario,
           dni: parsed.dni,
-          nota: nota.trim() || undefined,
+          nota: undefined,
           lat: loc?.lat,
           lng: loc?.lng,
           fotoBlob,
@@ -257,7 +287,7 @@ export function ParadaCard({
           estado: "ENTREGADO",
           dni: parsed.dni,
           foto: fotoUrl,
-          nota: nota.trim() || undefined,
+          nota: undefined,
           lat: loc?.lat,
           lng: loc?.lng,
         });
@@ -265,9 +295,9 @@ export function ParadaCard({
 
         if ("error" in result && result.error) throw new Error(result.error);
 
-        toast.success("Entrega registrada ✓");
         setModo("none");
         setLocalTerminal("ENTREGADO");
+        toast.success("Entrega registrada ✓");
         router.refresh();
       } catch (err) {
         toast.dismiss("upload");
@@ -276,7 +306,7 @@ export function ParadaCard({
           envioId: parada.id,
           destinatario: parada.destinatario,
           dni: parsed.dni,
-          nota: nota.trim() || undefined,
+          nota: undefined,
           lat: loc?.lat,
           lng: loc?.lng,
           fotoBlob,
@@ -533,7 +563,7 @@ export function ParadaCard({
                     size="lg"
                     variant="outline"
                     className="min-h-12"
-                    onClick={() => setModo("fallar")}
+                    onClick={openFallar}
                   >
                     No entregó
                   </Button>
@@ -547,7 +577,7 @@ export function ParadaCard({
                     size="lg"
                     variant="outline"
                     className="min-h-12"
-                    onClick={() => setModo("fallar")}
+                    onClick={openFallar}
                   >
                     No se pudo entregar
                   </Button>
@@ -557,62 +587,108 @@ export function ParadaCard({
           )}
 
           {modo === "entregar" && (
-            <div className="space-y-3">
-              <div>
-                <Label htmlFor={`dni-${parada.id}`}>Documento del receptor *</Label>
+            <div className="space-y-4 rounded-xl border border-border/80 bg-muted/20 p-4">
+              <div className="space-y-1">
+                <p className="text-base font-semibold">Confirmar entrega</p>
+                <p className="text-sm text-muted-foreground">
+                  Pedile el DNI a <span className="font-medium text-foreground">{parada.destinatario}</span> y cargalo abajo.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={`dni-${parada.id}`} className="text-sm font-semibold">
+                  DNI de quien recibe <span className="text-destructive">*</span>
+                </Label>
                 <Input
                   id={`dni-${parada.id}`}
                   inputMode="numeric"
                   autoComplete="off"
-                  placeholder="DNI 7 u 8 dígitos"
+                  placeholder="Ej: 30123456"
                   value={dni}
                   onChange={(e) => setDni(e.target.value)}
-                  className="mt-1 min-h-12 text-base"
+                  className="min-h-12 text-base"
                   autoFocus
                 />
+                <p className="text-xs text-muted-foreground">Solo números, 7 u 8 dígitos.</p>
               </div>
 
-              <div>
-                <Label htmlFor={`foto-${parada.id}`}>Foto (opcional)</Label>
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold">Foto del paquete</Label>
                 <input
                   ref={fileRef}
                   id={`foto-${parada.id}`}
                   type="file"
                   accept="image/*"
                   capture="environment"
-                  className="mt-1 block w-full text-sm"
+                  className="sr-only"
                   onChange={() => {
                     const f = fileRef.current?.files?.[0];
-                    setFotoNombre(f?.name ?? null);
+                    if (!f) {
+                      clearFoto();
+                      return;
+                    }
+                    if (fotoPreviewRef.current) URL.revokeObjectURL(fotoPreviewRef.current);
+                    const url = URL.createObjectURL(f);
+                    fotoPreviewRef.current = url;
+                    setFotoPreview(url);
+                    setFotoNombre(f.name);
                   }}
                 />
-                {fotoNombre ? (
-                  <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Camera className="size-3.5" />
-                    {fotoNombre}
-                  </p>
+                {fotoPreview ? (
+                  <div className="overflow-hidden rounded-xl border bg-background">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={fotoPreview}
+                      alt="Foto del paquete"
+                      className="aspect-[4/3] w-full object-cover"
+                    />
+                    <div className="flex items-center justify-between gap-2 border-t px-3 py-2">
+                      <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+                        <Camera className="size-3.5 shrink-0" />
+                        {fotoNombre}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={clearFoto}
+                      >
+                        Quitar
+                      </Button>
+                    </div>
+                  </div>
                 ) : (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Podés agregar una foto del paquete si querés
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="interactive flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-background px-4 py-5 text-center active:bg-muted/50"
+                  >
+                    <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <Camera className="size-5" />
+                    </span>
+                    <span className="text-sm font-semibold">Sacar o elegir foto</span>
+                    <span className="text-xs text-muted-foreground">Opcional — prueba de entrega</span>
+                  </button>
                 )}
               </div>
 
-              <div>
-                <Label htmlFor={`nota-${parada.id}`}>Nota (opcional)</Label>
-                <Textarea
-                  id={`nota-${parada.id}`}
-                  value={nota}
-                  onChange={(e) => setNota(e.target.value)}
-                  rows={2}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant="ghost" onClick={() => setModo("none")} disabled={pending}>
-                  Cancelar
+              <div className="space-y-2 pt-1">
+                <Button
+                  onClick={handleEntregar}
+                  disabled={pending || !dni.trim()}
+                  className="min-h-14 w-full text-base font-semibold"
+                  size="lg"
+                >
+                  {pending ? "Guardando..." : "Listo, quedó entregado"}
                 </Button>
-                <Button onClick={handleEntregar} disabled={pending} className="min-h-12">
-                  {pending ? "..." : "Confirmar entrega"}
+                <Button
+                  variant="ghost"
+                  onClick={() => setModo("none")}
+                  disabled={pending}
+                  className="min-h-11 w-full"
+                >
+                  Volver
                 </Button>
               </div>
             </div>

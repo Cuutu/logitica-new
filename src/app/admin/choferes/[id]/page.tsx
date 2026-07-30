@@ -8,6 +8,8 @@ import { PageHeader } from "@/components/admin/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ChoferActivoCell } from "@/components/choferes/chofer-activo-cell";
+import { ChoferUbicacionCell } from "@/components/choferes/chofer-ubicacion-cell";
+import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
 import {
   Table,
   TableBody,
@@ -24,7 +26,7 @@ export default async function ChoferDetailPage({ params }: PageProps) {
   const logisticaId = session.user.logisticaId!;
   const { id } = await params;
 
-  const chofer = await prisma.chofer.findFirst({
+  let chofer = await prisma.chofer.findFirst({
     where: { id, ...choferWhereLogistica(logisticaId) },
     include: {
       user: true,
@@ -37,6 +39,26 @@ export default async function ChoferDetailPage({ params }: PageProps) {
   });
 
   if (!chofer) notFound();
+
+  const repaired = await Promise.all(
+    chofer.rutas
+      .filter((r) => r.estado === "EN_CURSO")
+      .map((r) => maybeFinalizeRutaIfCompleta(r.id)),
+  );
+  if (repaired.some(Boolean)) {
+    chofer = await prisma.chofer.findFirst({
+      where: { id, ...choferWhereLogistica(logisticaId) },
+      include: {
+        user: true,
+        rutas: {
+          include: { envios: { select: { estado: true } } },
+          orderBy: { fecha: "desc" },
+          take: 20,
+        },
+      },
+    });
+    if (!chofer) notFound();
+  }
 
   const totalParadas = chofer.rutas.reduce((a, r) => a + r.envios.length, 0);
   const totalEntregas = chofer.rutas.reduce(
@@ -62,7 +84,13 @@ export default async function ChoferDetailPage({ params }: PageProps) {
           title={chofer.user.nombre}
           className="flex-1"
         />
-        <ChoferActivoCell choferId={chofer.id} activo={chofer.activo} />
+        <div className="flex flex-col items-stretch gap-2 sm:items-end">
+          <ChoferActivoCell choferId={chofer.id} activo={chofer.activo} />
+          <ChoferUbicacionCell
+            choferId={chofer.id}
+            habilitada={chofer.ubicacionHabilitada}
+          />
+        </div>
       </div>
 
       <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-4">
@@ -125,6 +153,13 @@ export default async function ChoferDetailPage({ params }: PageProps) {
                 const ok = ruta.envios.filter(
                   (e) => e.estado === "ENTREGADO",
                 ).length;
+                const fail = ruta.envios.filter(
+                  (e) => e.estado === "FALLIDO",
+                ).length;
+                const resumen =
+                  fail > 0
+                    ? `${ok} entregados · ${fail} fallidos`
+                    : `${ok}/${ruta.envios.length} entregados`;
                 return (
                   <li key={ruta.id}>
                     <Link
@@ -141,7 +176,7 @@ export default async function ChoferDetailPage({ params }: PageProps) {
                           }).format(ruta.fecha)}
                         </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          {ok}/{ruta.envios.length} entregados ·{" "}
+                          {resumen} ·{" "}
                           {ruta.estado === "EN_CURSO" ? "En curso" : "Finalizada"}
                         </p>
                       </div>
@@ -162,6 +197,7 @@ export default async function ChoferDetailPage({ params }: PageProps) {
                     <TableHead className="font-semibold">Fecha</TableHead>
                     <TableHead className="font-semibold">Paradas</TableHead>
                     <TableHead className="font-semibold">Entregados</TableHead>
+                    <TableHead className="font-semibold">Fallidos</TableHead>
                     <TableHead className="font-semibold">Estado</TableHead>
                     <TableHead className="w-8" />
                   </TableRow>
@@ -170,6 +206,9 @@ export default async function ChoferDetailPage({ params }: PageProps) {
                   {chofer.rutas.map((ruta, i) => {
                     const ok = ruta.envios.filter(
                       (e) => e.estado === "ENTREGADO",
+                    ).length;
+                    const fail = ruta.envios.filter(
+                      (e) => e.estado === "FALLIDO",
                     ).length;
                     return (
                       <TableRow
@@ -186,6 +225,7 @@ export default async function ChoferDetailPage({ params }: PageProps) {
                           {ruta.envios.length}
                         </TableCell>
                         <TableCell className="tabular-nums">{ok}</TableCell>
+                        <TableCell className="tabular-nums">{fail}</TableCell>
                         <TableCell>
                           {ruta.estado === "EN_CURSO"
                             ? "En curso"

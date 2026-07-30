@@ -139,6 +139,29 @@ describe("esProximaParadaEnRuta", () => {
   });
 });
 
+describe("isRutaEnviosCompleta", () => {
+  it("true cuando todas las paradas están cerradas", async () => {
+    const { isRutaEnviosCompleta } = await import("@/lib/rutas/finalize");
+    expect(
+      isRutaEnviosCompleta([
+        { estado: "ENTREGADO" },
+        { estado: "ENTREGADO" },
+        { estado: "FALLIDO" },
+      ]),
+    ).toBe(true);
+  });
+
+  it("false si queda alguna abierta", async () => {
+    const { isRutaEnviosCompleta } = await import("@/lib/rutas/finalize");
+    expect(
+      isRutaEnviosCompleta([
+        { estado: "ENTREGADO" },
+        { estado: "EN_CAMINO" },
+      ]),
+    ).toBe(false);
+  });
+});
+
 describe("applyLocalOverrides", () => {
   const base: ChoferDiaView = {
     rutas: [{ id: "r1", createdAt: new Date() }],

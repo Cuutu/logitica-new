@@ -10,7 +10,6 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { AdminNav } from "@/components/admin/admin-nav";
-import { AdminThemeToggle } from "@/components/admin/admin-theme-toggle";
 import { BrandMark } from "@/components/admin/page-header";
 import { Separator } from "@/components/ui/separator";
 import type { LogisticaBranding } from "@/lib/logistica-branding";
@@ -49,10 +48,6 @@ export function AdminMobileNav({
           <div className="relative mt-7 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
             <AdminNav onNavigate={() => setOpen(false)} />
             <Separator className="bg-sidebar-border/80" />
-            <AdminThemeToggle
-              variant="ghost"
-              className="w-full justify-start border-sidebar-border/60 bg-sidebar-accent/30 text-sidebar-foreground hover:bg-sidebar-accent"
-            />
             {signOutForm}
           </div>
         </div>

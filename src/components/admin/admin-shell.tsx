@@ -6,7 +6,6 @@ import { AdminNav, AdminNavProgress } from "@/components/admin/admin-nav";
 import { AdminMobileNav } from "@/components/admin/admin-mobile-nav";
 import { AdminGlassBottomNav } from "@/components/admin/admin-glass-bottom-nav";
 import { AdminThemeProvider } from "@/components/admin/admin-theme";
-import { AdminThemeToggle } from "@/components/admin/admin-theme-toggle";
 import { BrandMark } from "@/components/admin/page-header";
 import { brandingStyle, type LogisticaBranding } from "@/lib/logistica-branding";
 
@@ -53,10 +52,6 @@ export function AdminShell({
               </div>
               <div className="mt-auto space-y-3 pt-5">
                 <Separator className="bg-sidebar-border/80" />
-                <AdminThemeToggle
-                  variant="ghost"
-                  className="w-full justify-start border-sidebar-border/60 bg-transparent text-sidebar-foreground hover:bg-sidebar-accent"
-                />
                 <div className="rounded-xl border border-sidebar-border/50 bg-sidebar-accent/40 px-3 py-2.5">
                   <p className="truncate text-xs font-medium text-sidebar-foreground">
                     {userName}
@@ -82,7 +77,6 @@ export function AdminShell({
               </div>
               <div className="hidden md:block" />
               <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-                <AdminThemeToggle className="hidden md:inline-flex" />
                 {/* TEMP oculto — data ya está en sidebar + logout
                 <div className="hidden items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 md:flex">
                   {branding?.nombre ? (
@@ -109,7 +103,7 @@ export function AdminShell({
 
             <main
               id="admin-main"
-              className="mx-auto w-full max-w-7xl flex-1 p-4 pb-28 md:p-8 md:pb-8"
+              className="mx-auto w-full max-w-7xl flex-1 p-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] md:p-8 md:pb-8"
             >
               {children}
             </main>

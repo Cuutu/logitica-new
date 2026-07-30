@@ -23,6 +23,7 @@ import {
 import {
   createClienteInvitacionLink,
 } from "@/lib/portal-invitacion";
+import { createChoferInvitacionLink } from "@/lib/chofer-invitacion";
 import { reoptimizarRuta } from "@/app/admin/rutas/optimize-actions";
 
 export async function createRuta(input: {
@@ -524,6 +525,34 @@ export async function createChofer(input: {
   return { success: true };
 }
 
+export async function createChoferYLinkInvitacion(input: {
+  nombre: string;
+  telefono: string;
+}) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const result = await createChoferInvitacionLink({
+    logisticaId,
+    creadoPorId: session.user.id,
+    nombre: input.nombre,
+    telefono: input.telefono,
+  });
+
+  if ("error" in result && result.error) return result;
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "ChoferInvitacion",
+    entidadId: logisticaId,
+    detalle: `Link invitación chofer — ${input.nombre.trim()}`,
+  });
+
+  revalidatePath("/admin/choferes");
+  return result;
+}
+
 export async function toggleChoferActivo(choferId: string, activo: boolean) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -546,6 +575,35 @@ export async function toggleChoferActivo(choferId: string, activo: boolean) {
   });
 
   revalidatePath("/admin/choferes");
+  return { success: true };
+}
+
+export async function toggleChoferUbicacion(
+  choferId: string,
+  ubicacionHabilitada: boolean,
+) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const chofer = await prisma.chofer.findFirst({
+    where: { id: choferId, ...choferWhereLogistica(logisticaId) },
+  });
+  if (!chofer) return { error: "Chofer no encontrado" };
+
+  await prisma.chofer.update({
+    where: { id: choferId },
+    data: { ubicacionHabilitada },
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: ubicacionHabilitada ? "GPS_ACTIVAR" : "GPS_DESACTIVAR",
+    entidad: "Chofer",
+    entidadId: choferId,
+  });
+
+  revalidatePath("/admin/choferes");
+  revalidatePath(`/admin/choferes/${choferId}`);
   return { success: true };
 }
 

@@ -7,6 +7,9 @@ import { prisma } from "@/lib/prisma";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { canMarcarEntrega, isMarcarEventoIdempotent } from "@/lib/envio/marcar-evento";
 import { parseDni } from "@/lib/envio/dni";
+import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
+import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
+import { formatVentana } from "@/lib/email/templates/utils";
 
 async function requireChoferAction() {
   const session = await auth();
@@ -39,8 +42,6 @@ async function uploadBlob(file: File, prefix: string) {
   }
 }
 
-import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
-
 export async function salirARuta(rutaId?: string) {
   const session = await requireChoferAction();
 
@@ -71,19 +72,24 @@ export async function salirARuta(rutaId?: string) {
   }
 
   await prisma.$transaction(
-    pendientes.flatMap((envio) => [
-      prisma.eventoEnvio.create({
-        data: {
-          envioId: envio.id,
-          estado: "EN_CAMINO",
-          nota: "Salió a repartir",
-        },
-      }),
-      prisma.envio.update({
-        where: { id: envio.id },
-        data: { estado: "EN_CAMINO" },
-      }),
-    ]),
+    pendientes.flatMap((envio) => {
+      const eta =
+        formatVentana(envio.ventanaDesde, envio.ventanaHasta) ||
+        "hoy en tu franja";
+      return [
+        prisma.eventoEnvio.create({
+          data: {
+            envioId: envio.id,
+            estado: "EN_CAMINO",
+            nota: `Salió a repartir · ETA ${eta}`,
+          },
+        }),
+        prisma.envio.update({
+          where: { id: envio.id },
+          data: { estado: "EN_CAMINO" },
+        }),
+      ];
+    }),
   );
 
   const { notifyEnvioEnCaminoAsync } = await import("@/lib/notifications/envio");
@@ -210,10 +216,17 @@ export async function marcarEvento(input: {
     notifyEnvioFallidoAsync(input.envioId, input.nota);
   }
 
+  const rutaFinalizada = await maybeFinalizeRutaIfCompleta(envio.ruta.id);
+
   revalidatePath("/chofer");
-  revalidatePath("/chofer/historial");
   revalidatePath(`/seguimiento/${envio.codigo}`);
-  revalidatePath(`/chofer/escaneo/${envio.codigo}`);
+  if (rutaFinalizada) {
+    revalidatePath("/admin/rutas");
+    revalidatePath(`/admin/rutas/${envio.rutaId}`);
+    revalidatePath("/admin/choferes");
+    revalidatePath(`/admin/choferes/${envio.ruta.choferId}`);
+    revalidatePath("/admin/inicio");
+  }
   return { success: true };
 }
 

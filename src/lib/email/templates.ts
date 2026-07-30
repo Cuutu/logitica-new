@@ -3,7 +3,6 @@ export {
   envioEntregadoEmail,
   envioFallidoEmail,
   envioRecibidoEmail,
-  envioSeguimientoLinkEmail,
   envioEnCaminoEmailDemo,
 } from "@/lib/email/templates/envio";
 export type { EnvioEmailContext } from "@/lib/email/templates/envio";

@@ -20,7 +20,7 @@ export function EstadoBadge({
   return (
     <span
       className={cn(
-        "inline-flex max-w-[9rem] items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex max-w-[10rem] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide",
         style.bg,
         style.text,
         className,

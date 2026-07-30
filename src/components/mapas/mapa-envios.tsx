@@ -8,13 +8,13 @@ type MapaEnviosProps = {
   height?: string;
   showLegend?: boolean;
   showRoutePath?: boolean;
-  /** Geometría por calles OSRM [lat, lng] — una ruta */
   routeGeometry?: [number, number][];
-  /** Varias rutas (mapa del día) */
   routes?: MapRouteLayer[];
   highlightedId?: string | null;
   highlightedRouteId?: string | null;
   onHighlight?: (id: string | null) => void;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string) => void;
 };
 
 const MapaEnviosClient = dynamic(

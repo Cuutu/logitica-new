@@ -104,6 +104,7 @@ export async function generarLiquidacion(input: {
   });
 
   revalidateLiquidaciones();
+  revalidatePath("/admin/choferes");
   return { success: true, liquidacionId: result.liquidacionId };
 }
 

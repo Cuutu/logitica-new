@@ -25,27 +25,43 @@ export function formatDateShortAR(date: Date) {
   }).format(date);
 }
 
+/** Ej: 23 jul 2026 · 18:45 */
+export function formatDateCompactAR(date: Date) {
+  const day = new Intl.DateTimeFormat("es-AR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+  const time = new Intl.DateTimeFormat("es-AR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+  return `${day} · ${time}`;
+}
+
 export function formatVentana(desde: Date | null, hasta: Date | null) {
   if (!desde && !hasta) return null;
 
   const timeFmt = new Intl.DateTimeFormat("es-AR", {
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   });
-  const dayFmt = new Intl.DateTimeFormat("es-AR", {
-    weekday: "long",
+  const dayShort = new Intl.DateTimeFormat("es-AR", {
     day: "numeric",
-    month: "long",
+    month: "short",
+    year: "numeric",
   });
 
   if (desde && hasta) {
     const sameDay = desde.toDateString() === hasta.toDateString();
     if (sameDay) {
-      return `${dayFmt.format(desde)} entre ${timeFmt.format(desde)} y ${timeFmt.format(hasta)} hs`;
+      return `${dayShort.format(desde)}, de ${timeFmt.format(desde)} a ${timeFmt.format(hasta)}`;
     }
-    return `${formatDateTimeAR(desde)} — ${formatDateTimeAR(hasta)}`;
+    return `${dayShort.format(desde)}, de ${timeFmt.format(desde)} a ${dayShort.format(hasta)}, ${timeFmt.format(hasta)}`;
   }
 
-  if (desde) return `Desde ${formatDateTimeAR(desde)}`;
-  return `Hasta ${formatDateTimeAR(hasta!)}`;
+  if (desde) return `${dayShort.format(desde)}, desde ${timeFmt.format(desde)}`;
+  return `${dayShort.format(hasta!)}, hasta ${timeFmt.format(hasta!)}`;
 }

@@ -1,7 +1,7 @@
 import type { EstadoEnvio } from "@/generated/prisma/client";
 
 export const ESTADO_ENVIO_LABELS: Record<EstadoEnvio, string> = {
-  PENDIENTE: "Pendiente",
+  PENDIENTE: "No asignado",
   ASIGNADO: "Asignado",
   EN_CAMINO: "En camino",
   ENTREGADO: "Entregado",
@@ -14,9 +14,9 @@ export const ESTADO_ENVIO_STYLE: Record<
   { bg: string; text: string; dot: string; map: string }
 > = {
   PENDIENTE: {
-    bg: "bg-slate-100 dark:bg-slate-400/15",
-    text: "text-slate-700 dark:text-slate-300",
-    dot: "bg-slate-400",
+    bg: "border border-dashed border-slate-400/45 bg-gradient-to-b from-slate-400/15 to-slate-500/5 dark:border-slate-400/35 dark:from-slate-300/10 dark:to-transparent",
+    text: "text-slate-600 dark:text-slate-200",
+    dot: "bg-slate-400 ring-2 ring-slate-400/25",
     map: "#94a3b8",
   },
   ASIGNADO: {
@@ -82,7 +82,7 @@ export const ENVIO_ORIGEN_LABELS: Record<
 > = {
   MANUAL: "Manual",
   CSV: "CSV",
-  CAPTURA: "Captura IA",
+  CAPTURA: "Captura",
   TIENDANUBE: "Tiendanube",
   MERCADOLIBRE: "Mercado Libre Flex",
   PORTAL: "Portal cliente",

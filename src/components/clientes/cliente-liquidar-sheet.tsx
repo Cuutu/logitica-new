@@ -34,6 +34,9 @@ type Props = {
   sinLiquidarCount?: number;
   sinLiquidarMonto?: number;
   triggerClassName?: string;
+  triggerLabel?: string;
+  showTriggerIcon?: boolean;
+  hideAmountBadge?: boolean;
 };
 
 function fmtShort(d: Date | string) {
@@ -90,6 +93,9 @@ export function ClienteLiquidarSheet({
   sinLiquidarCount: sinLiquidarCountProp,
   sinLiquidarMonto: sinLiquidarMontoProp,
   triggerClassName,
+  triggerLabel = "Liquidar",
+  showTriggerIcon = false,
+  hideAmountBadge = false,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -190,8 +196,11 @@ export function ClienteLiquidarSheet({
           triggerClassName,
         )}
       >
-        Liquidar
-        {sinLiquidarMonto > 0 || porCobrar > 0 ? (
+        {showTriggerIcon ? (
+          <Wallet className="size-4 shrink-0 opacity-90" aria-hidden />
+        ) : null}
+        {triggerLabel}
+        {!hideAmountBadge && (sinLiquidarMonto > 0 || porCobrar > 0) ? (
           <span className="ml-1.5 tabular-nums opacity-90">
             · {formatMoney(sinLiquidarMonto + porCobrar)}
           </span>

@@ -44,7 +44,7 @@ export const LANDING = {
     "Disponible para los primeros operadores que se sumen al acceso anticipado.",
   ctaPrimary: "Solicitar acceso gratis",
   ctaSecondary: "Ver cómo funciona",
-  ctaSecondaryHref: "#como-funciona",
+  ctaSecondaryHref: "/demo",
   trustLine: "2 meses sin cargo · Sin tarjeta · Implementación acompañada",
   audienceLine:
     "Para tiendas y operadores que gestionan entregas con flota propia o repartidores tercerizados.",

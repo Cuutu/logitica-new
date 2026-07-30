@@ -34,13 +34,13 @@ export type DemoScreen =
 export const DEMO_TICK_MS = 9_000;
 
 export const DEMO_STATUS_LABEL: Record<DemoOrderStatus, string> = {
-  pendiente: "Pendiente",
+  pendiente: "No asignado",
   asignado: "Asignado",
   en_camino: "En camino",
   entregado: "Entregado",
 };
 
-/** Buckets del resumen UI: pendiente+asignado → Pendiente (aún no en tránsito). */
+/** Buckets del resumen UI: pendiente+asignado → No asignado (aún no en tránsito). */
 export function demoStatusBuckets(orders: DemoOrder[]) {
   let pendiente = 0;
   let en_camino = 0;

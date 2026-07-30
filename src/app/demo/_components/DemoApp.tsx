@@ -9,7 +9,6 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DemoAppHeader } from "./DemoAppHeader";
 import { DemoBottomNav } from "./DemoBottomNav";
@@ -21,9 +20,8 @@ import {
 import {
   useDemoScrollClass,
   useDemoShellClass,
-  useDemoShellMode,
 } from "./demo-shell-mode";
-import { DEMO_DRIVERS, INITIAL_ORDERS } from "./mock-data";
+import { INITIAL_ORDERS } from "./mock-data";
 import { ChoferesScreen } from "./screens/ChoferesScreen";
 import { ClientesScreen } from "./screens/ClientesScreen";
 import { EnviosScreen } from "./screens/EnviosScreen";
@@ -42,7 +40,6 @@ export function DemoApp() {
   const [role, setRole] = useState<DemoRole>("admin");
   const [screen, setScreen] = useState<DemoScreen>("inicio");
   const [rutaDriverId, setRutaDriverId] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [orders, setOrders] = useState<DemoOrder[]>(INITIAL_ORDERS);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [focusedDriverId, setFocusedDriverId] = useState<string | null>(null);
@@ -96,7 +93,6 @@ export function DemoApp() {
 
   function switchRole(next: DemoRole) {
     setRole(next);
-    setMenuOpen(false);
     setRutaDriverId(null);
     setScreen("inicio");
   }
@@ -113,8 +109,6 @@ export function DemoApp() {
             setScreen={setScreen}
             rutaDriverId={rutaDriverId}
             setRutaDriverId={setRutaDriverId}
-            menuOpen={menuOpen}
-            setMenuOpen={setMenuOpen}
             orders={orders}
             selectedOrderId={selectedOrderId}
             setSelectedOrderId={setSelectedOrderId}
@@ -139,8 +133,6 @@ function DemoAppBody({
   setScreen,
   rutaDriverId,
   setRutaDriverId,
-  menuOpen,
-  setMenuOpen,
   orders,
   selectedOrderId,
   setSelectedOrderId,
@@ -158,8 +150,6 @@ function DemoAppBody({
   setScreen: Dispatch<SetStateAction<DemoScreen>>;
   rutaDriverId: string | null;
   setRutaDriverId: Dispatch<SetStateAction<string | null>>;
-  menuOpen: boolean;
-  setMenuOpen: Dispatch<SetStateAction<boolean>>;
   orders: DemoOrder[];
   selectedOrderId: string | null;
   setSelectedOrderId: Dispatch<SetStateAction<string | null>>;
@@ -174,7 +164,6 @@ function DemoAppBody({
 }) {
   const shellClass = useDemoShellClass();
   const scrollClass = useDemoScrollClass();
-  const mode = useDemoShellMode();
 
   // Reset solo scroll interno del shell — nunca window.
   useEffect(() => {
@@ -184,7 +173,6 @@ function DemoAppBody({
   return (
     <div className={shellClass}>
       <DemoAppHeader
-        onMenu={() => setMenuOpen(true)}
         onSalir={() => showFlash("En la demo no hay logout")}
       />
 
@@ -200,104 +188,6 @@ function DemoAppBody({
           </div>
         ) : null}
       </div>
-
-      {menuOpen ? (
-        <div
-          className={cn(
-            "z-[60]",
-            mode === "chrome" ? "absolute inset-0" : "fixed inset-0",
-          )}
-        >
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/60"
-            aria-label="Cerrar menú"
-            onClick={() => setMenuOpen(false)}
-          />
-          <div className="absolute inset-y-0 left-0 flex w-[78%] max-w-[280px] flex-col border-r border-border/60 bg-sidebar p-4 text-sidebar-foreground shadow-2xl">
-            <div className="mb-5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/brand/tukit-mark.png"
-                  alt=""
-                  className="size-8 rounded-full"
-                />
-                <div>
-                  <p className="text-sm font-semibold">tukit.app</p>
-                  <p className="text-[11px] text-sidebar-foreground/50">Demo</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMenuOpen(false)}
-                className="rounded-lg p-1.5 active:bg-sidebar-accent"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            {role === "admin" ? (
-              <>
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-sidebar-foreground/45">
-                  Ir a
-                </p>
-                <div className="space-y-1">
-                  {(
-                    [
-                      ["inicio", "Inicio"],
-                      ["envios", "Envíos"],
-                      ["rutas", "Rutas"],
-                      ["informes", "Informes"],
-                      ["liquidaciones", "Liquidaciones"],
-                      ["clientes", "Clientes"],
-                      ["choferes", "Choferes"],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => {
-                        setScreen(id);
-                        setRutaDriverId(null);
-                        setMenuOpen(false);
-                      }}
-                      className={cn(
-                        "relative flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium",
-                        screen === id && !rutaDriverId
-                          ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_0_0_0_1px_rgba(5,186,117,0.28)]"
-                          : "text-sidebar-foreground/70",
-                      )}
-                    >
-                      {screen === id && !rutaDriverId ? (
-                        <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-sidebar-primary" />
-                      ) : null}
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="text-sm text-sidebar-foreground/60">
-                Estás en vista {role}. Cambiá el rol arriba.
-              </p>
-            )}
-
-            <div className="mt-auto rounded-xl border border-sidebar-border/50 bg-sidebar-accent/40 px-3 py-2.5">
-              <p className="text-xs font-medium">
-                {role === "admin"
-                  ? "Admin"
-                  : role === "chofer"
-                    ? DEMO_DRIVERS[0]!.name
-                    : "Tienda demo"}
-              </p>
-              <p className="mt-0.5 text-[11px] text-sidebar-foreground/50">
-                Solo demo · sin login
-              </p>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {role === "cliente" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

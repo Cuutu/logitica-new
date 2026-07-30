@@ -46,7 +46,7 @@ export function InicioScreen({
 
   const kpis = [
     {
-      label: "Pendiente",
+      label: "No asignado",
       value: counts.pendiente,
       text: "text-blue-400",
       dot: "bg-blue-400",

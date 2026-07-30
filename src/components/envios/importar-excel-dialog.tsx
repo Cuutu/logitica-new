@@ -106,14 +106,14 @@ export function ImportarExcelDialog({
       .catch(() => undefined);
   }, [open, mode, clientesProp, clientes.length]);
 
-  /** Local primero (ms). IA solo si columnas raras / incompletas. */
+  /** Local primero (ms). Interpretación avanzada solo si columnas raras / incompletas. */
   async function interpretFile(file: File): Promise<SpreadsheetEnvioRow[]> {
     const parsed = await parseSpreadsheetFile(file);
     if (spreadsheetLooksUsable(parsed)) {
       return parsed;
     }
 
-    toast.message("Interpretando columnas con IA…");
+    toast.message("Procesando columnas…");
     const text = await spreadsheetFileToText(file, 30);
     const result =
       mode === "cliente"
@@ -127,7 +127,7 @@ export function ImportarExcelDialog({
 
     if (parsed.length) {
       toast.warning(
-        "No se pudo interpretar con IA; usando parse local parcial",
+        "No se pudo interpretar; usando parse local parcial",
       );
       return parsed;
     }

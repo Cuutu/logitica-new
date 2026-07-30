@@ -2,7 +2,11 @@ import Link from "next/link";
 import { Space_Grotesk, DM_Sans } from "next/font/google";
 import { TukitLogo } from "@/components/landing/tukit-logo";
 import { getInvitacionPublica } from "@/lib/portal-invitacion";
-import { InvitacionRegistroForm } from "./registro-form";
+import { getChoferInvitacionPublica } from "@/lib/chofer-invitacion";
+import {
+  InvitacionChoferRegistroForm,
+  InvitacionRegistroForm,
+} from "./registro-form";
 
 const display = Space_Grotesk({
   subsets: ["latin"],
@@ -22,7 +26,10 @@ type PageProps = {
 
 export default async function InvitarPage({ params }: PageProps) {
   const { token } = await params;
-  const invitacion = await getInvitacionPublica(token);
+  const [clienteInv, choferInv] = await Promise.all([
+    getInvitacionPublica(token),
+    getChoferInvitacionPublica(token),
+  ]);
 
   return (
     <div
@@ -37,10 +44,15 @@ export default async function InvitarPage({ params }: PageProps) {
           <TukitLogo compact />
         </div>
 
-        {invitacion ? (
+        {clienteInv ? (
           <InvitacionRegistroForm
-            token={invitacion.token}
-            clienteNombre={invitacion.clienteNombre}
+            token={clienteInv.token}
+            clienteNombre={clienteInv.clienteNombre}
+          />
+        ) : choferInv ? (
+          <InvitacionChoferRegistroForm
+            token={choferInv.token}
+            choferNombre={choferInv.choferNombre}
           />
         ) : (
           <div className="w-full rounded-2xl border border-white/[0.09] bg-white/[0.03] p-6 text-center sm:p-8">

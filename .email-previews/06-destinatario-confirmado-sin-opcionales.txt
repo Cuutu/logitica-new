@@ -1,0 +1,5 @@
+Hola,
+Registramos tu envío y ya podés consultar su estado.
+Número de envío: #ABC12345
+Dirección: Calle Falsa 123
+Seguimiento: https://tukit.app/seguimiento/MYOUP7QY

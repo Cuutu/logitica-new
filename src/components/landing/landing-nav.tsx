@@ -31,7 +31,7 @@ export function LandingNav({ mode = "home" }: { mode?: "home" | "page" }) {
   }, [mode]);
 
   const productHref = mode === "home" ? "#producto" : "/#producto";
-  const howHref = mode === "home" ? "#como-funciona" : "/#como-funciona";
+  const howHref = "/demo";
   const trackHref = mode === "home" ? "#seguimiento" : "/#seguimiento";
 
   return (

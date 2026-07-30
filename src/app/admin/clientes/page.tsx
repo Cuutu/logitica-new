@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 import { clienteWhereLogistica } from "@/lib/tenant";
 import { ClienteFormSheet } from "@/components/clientes/cliente-form-sheet";
-import { ClientesList } from "@/components/clientes/clientes-list";
+import { ClientesBrowser } from "@/components/clientes/clientes-list";
 import { CordonesConfigPanel } from "@/components/clientes/cordones-config-panel";
 import { TiendasPendientesSection } from "@/components/clientes/tiendas-pendientes-section";
 import { PageHeader } from "@/components/admin/page-header";
@@ -111,30 +111,42 @@ export default async function AdminClientesPage() {
   });
 
   return (
-    <div className="min-w-0 space-y-6 overflow-x-hidden">
+    <div className="min-w-0 space-y-4 overflow-x-hidden md:space-y-6">
       <PageHeader
         title="Clientes"
         description={
           clientes.length === 0
             ? "Vendedores que contratan el servicio"
-            : `${clientes.length} cliente${clientes.length === 1 ? "" : "s"}`
+            : `${clientes.length} cliente${clientes.length === 1 ? "" : "s"} registrado${clientes.length === 1 ? "" : "s"}`
         }
       >
-        <ClienteFormSheet />
+        <ClienteFormSheet
+          trigger="+ Nuevo cliente"
+          triggerClassName="h-11 min-h-11 w-full rounded-[11px] bg-primary/80 font-semibold text-primary-foreground hover:bg-primary/90 sm:w-auto"
+        />
       </PageHeader>
 
-      <CordonesConfigPanel
-        zonas={zonas}
-        mapaUrl={logistica?.cordonesMapaUrl ?? null}
-      />
-
-      <TiendasPendientesSection tiendas={tiendasPendientes} />
-
-      <ClientesList
+      <ClientesBrowser
         clientes={listItems}
         zonas={zonasActivas.map((z) => ({ id: z.id, nombre: z.nombre }))}
         mapaUrl={logistica?.cordonesMapaUrl ?? null}
-      />
+        toolbarExtra={
+          <CordonesConfigPanel
+            zonas={zonas}
+            mapaUrl={logistica?.cordonesMapaUrl ?? null}
+            clientes={listItems.map((c) => ({
+              id: c.id,
+              nombre: c.nombre,
+              tarifaPorEnvio: c.tarifaPorEnvio,
+              tarifas: c.tarifas,
+            }))}
+          />
+        }
+      >
+        <div className="space-y-3 pt-1 md:space-y-4 md:pt-0">
+          <TiendasPendientesSection tiendas={tiendasPendientes} />
+        </div>
+      </ClientesBrowser>
     </div>
   );
 }

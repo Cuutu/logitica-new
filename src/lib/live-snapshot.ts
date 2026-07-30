@@ -67,6 +67,7 @@ export async function buildLiveSnapshot(
       where: {
         ...choferScope,
         activo: true,
+        ubicacionHabilitada: true,
         ultimaLat: { not: null },
         ultimaLng: { not: null },
         ultimaUbicAt: { gte: new Date(Date.now() - 10 * 60 * 1000) },

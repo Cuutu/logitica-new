@@ -85,7 +85,7 @@ export function ProductPreview({ floating = false }: ProductPreviewProps) {
                 ["#4821", "Palermo", "En camino", true],
                 ["#4820", "Belgrano", "Asignado", false],
                 ["#4819", "Caballito", "Entregado", false],
-                ["#4818", "Villa Crespo", "Pendiente", false],
+                ["#4818", "Villa Crespo", "No asignado", false],
               ].map(([code, zone, status, active]) => (
                 <div
                   key={code as string}

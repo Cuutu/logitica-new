@@ -190,8 +190,8 @@ export function GlassTabShell({
       className={cn(
         "relative mx-auto max-w-lg px-3 transition-[padding,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
         minimized
-          ? "scale-[0.94] pb-[max(0.4rem,env(safe-area-inset-bottom))] pt-3"
-          : "scale-100 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-5",
+          ? "scale-[0.94] pb-[max(0.4rem,env(safe-area-inset-bottom))] pt-2"
+          : "scale-100 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3",
         className,
       )}
     >

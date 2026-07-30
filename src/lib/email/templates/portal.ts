@@ -27,7 +27,7 @@ export function portalInviteEmail(input: {
       <p style="margin:0 0 24px;font-family:Inter,sans-serif;font-size:15px;color:${C.muted};line-height:1.6;">Acceso al portal de <strong>${escapeHtml(input.clienteNombre)}</strong>.</p>
       ${detailItem("mail", "Email", escapeHtml(input.email))}
       ${detailItem("shield", "Contraseña temporal", `<span style="font-family:ui-monospace,monospace;">${escapeHtml(input.password)}</span>`)}
-      ${primaryButton(input.loginUrl, "Ingresar al portal", "check")}
+      ${primaryButton(input.loginUrl, "Ingresar al portal")}
     `,
   });
 
@@ -59,7 +59,7 @@ export function portalPasswordResetEmail(input: {
       <p style="margin:0 0 24px;font-family:Inter,sans-serif;font-size:15px;color:${C.muted};">Tu contraseña fue restablecida.</p>
       ${detailItem("mail", "Email", escapeHtml(input.email))}
       ${detailItem("shield", "Nueva contraseña", `<span style="font-family:ui-monospace,monospace;">${escapeHtml(input.password)}</span>`)}
-      ${primaryButton(input.loginUrl, "Ingresar al portal", "check")}
+      ${primaryButton(input.loginUrl, "Ingresar al portal")}
     `,
   });
 

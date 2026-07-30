@@ -3,7 +3,7 @@ import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
 import { isEmailConfigured } from "@/lib/email/config";
 import { sendEmail } from "@/lib/email/send";
 import {
-  envioSeguimientoLinkEmail,
+  envioRecibidoEmail,
   type EnvioEmailContext,
 } from "@/lib/email/templates";
 import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
@@ -128,7 +128,7 @@ function toEmailCtx(envio: EnvioHit): EnvioEmailContext {
 
 async function sendEmailLink(envio: EnvioHit, to: string) {
   if (!isEmailConfigured()) return { sent: false as const, skipped: true };
-  const content = envioSeguimientoLinkEmail(toEmailCtx(envio));
+  const content = envioRecibidoEmail(toEmailCtx(envio));
   return sendEmail({ to, ...content });
 }
 

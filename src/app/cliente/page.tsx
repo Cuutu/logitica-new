@@ -36,14 +36,21 @@ async function getClienteKpiCounts(clienteId: string) {
 
   const [pendienteHoy, enCaminoHoy, entregadoHoy, entregadosTotal] =
     await Promise.all([
+      // Sin chofer / sin ruta — coincide con “Sin asignar” de paquetes hoy.
       prisma.envio.count({
         where: {
           clienteId,
-          estado: { in: ["PENDIENTE", "ASIGNADO", "REPROGRAMADO"] },
+          rutaId: null,
+          estado: { in: ["PENDIENTE", "REPROGRAMADO"] },
         },
       }),
+      // Ya en ruta de hoy (asignados o en calle) — aún no entregados/fallidos.
       prisma.envio.count({
-        where: { clienteId, estado: "EN_CAMINO" },
+        where: {
+          clienteId,
+          ruta: { fecha: today },
+          estado: { in: ["PENDIENTE", "ASIGNADO", "EN_CAMINO", "REPROGRAMADO"] },
+        },
       }),
       prisma.envio.count({
         where: {

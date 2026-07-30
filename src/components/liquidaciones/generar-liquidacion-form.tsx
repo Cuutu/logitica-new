@@ -13,6 +13,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DateRangePicker,
+  formatYmdLocal,
+} from "@/components/ui/date-range-picker";
 import { generarLiquidacion } from "@/app/admin/liquidaciones/actions";
 
 type Chofer = { id: string; nombre: string };
@@ -21,12 +25,16 @@ function weekRange() {
   const h = new Date();
   const day = h.getDay();
   const diff = day === 0 ? 6 : day - 1;
-  const lunes = new Date(h);
-  lunes.setDate(h.getDate() - diff);
-  const domingo = new Date(lunes);
-  domingo.setDate(lunes.getDate() + 6);
-  const fmt = (d: Date) => d.toISOString().slice(0, 10);
-  return { desde: fmt(lunes), hasta: fmt(domingo) };
+  const lunes = new Date(h.getFullYear(), h.getMonth(), h.getDate() - diff);
+  const domingo = new Date(
+    lunes.getFullYear(),
+    lunes.getMonth(),
+    lunes.getDate() + 6,
+  );
+  return {
+    desde: formatYmdLocal(lunes),
+    hasta: formatYmdLocal(domingo),
+  };
 }
 
 export function GenerarLiquidacionForm({
@@ -51,6 +59,10 @@ export function GenerarLiquidacionForm({
     e.preventDefault();
     if (!choferId) {
       toast.error("Elegí un chofer");
+      return;
+    }
+    if (!desde || !hasta) {
+      toast.error("Elegí el período");
       return;
     }
     startTransition(async () => {
@@ -99,28 +111,18 @@ export function GenerarLiquidacionForm({
         </Select>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="liq-desde">Desde</Label>
-          <Input
-            id="liq-desde"
-            type="date"
-            value={desde}
-            onChange={(e) => setDesde(e.target.value)}
-            className="h-11"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="liq-hasta">Hasta</Label>
-          <Input
-            id="liq-hasta"
-            type="date"
-            value={hasta}
-            onChange={(e) => setHasta(e.target.value)}
-            className="h-11"
-          />
-        </div>
-      </div>
+      <DateRangePicker
+        id="liq-periodo"
+        label="Período"
+        desde={desde}
+        hasta={hasta}
+        disabled={pending}
+        triggerClassName="h-11"
+        onChange={({ desde: d, hasta: h }) => {
+          setDesde(d);
+          setHasta(h);
+        }}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="liq-notas">Notas (opcional)</Label>
@@ -135,7 +137,7 @@ export function GenerarLiquidacionForm({
 
       <Button
         type="submit"
-        disabled={pending || !choferId}
+        disabled={pending || !choferId || !desde || !hasta}
         className="h-12 w-full"
       >
         {pending ? "Generando..." : "Generar liquidación"}

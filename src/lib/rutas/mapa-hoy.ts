@@ -1,12 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import { rutaWhereLogistica } from "@/lib/tenant";
+import { envioWhereLogistica, rutaWhereLogistica } from "@/lib/tenant";
 import { todayRange } from "@/lib/rutas/chofer-dia";
 import { ensureEnviosCoords } from "@/lib/ensure-coords";
-import {
-  depositoStart,
-  getDepositoLogistica,
-} from "@/lib/logistica-deposito";
-import { fetchRoadRouteForStops } from "@/lib/routing/route-road";
 import {
   routeColorAt,
   type MapPoint,
@@ -24,37 +19,64 @@ export type MapaRutasHoyData = {
   routes: MapRouteLayer[];
   paradaCount: number;
   choferCount: number;
+  pendienteCount: number;
 };
 
-/** Envíos de hoy asignados a choferes (rutas del día), con color por chofer. */
+/**
+ * Mapa del día: puntos + líneas rectas entre paradas.
+ * Incluye pendientes sin asignar para asignar desde mapa.
+ */
 export async function getMapaRutasHoy(
   logisticaId: string,
 ): Promise<MapaRutasHoyData> {
-  const rutasRaw = await prisma.ruta.findMany({
-    where: {
-      ...rutaWhereLogistica(logisticaId),
-      fecha: todayRange(),
-    },
-    include: {
-      chofer: { include: { user: { select: { nombre: true } } } },
-      envios: {
-        orderBy: { orden: "asc" },
-        select: {
-          id: true,
-          direccion: true,
-          lat: true,
-          lng: true,
-          destinatario: true,
-          estado: true,
-          orden: true,
+  const [rutasRaw, pendientesRaw] = await Promise.all([
+    prisma.ruta.findMany({
+      where: {
+        ...rutaWhereLogistica(logisticaId),
+        fecha: todayRange(),
+      },
+      include: {
+        chofer: { include: { user: { select: { nombre: true } } } },
+        envios: {
+          orderBy: { orden: "asc" },
+          select: {
+            id: true,
+            direccion: true,
+            lat: true,
+            lng: true,
+            destinatario: true,
+            estado: true,
+            orden: true,
+          },
         },
       },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.envio.findMany({
+      where: {
+        ...envioWhereLogistica(logisticaId),
+        estado: { in: ["PENDIENTE", "REPROGRAMADO"] },
+        rutaId: null,
+        lat: { not: null },
+        lng: { not: null },
+      },
+      take: 300,
+      select: {
+        id: true,
+        direccion: true,
+        lat: true,
+        lng: true,
+        destinatario: true,
+        estado: true,
+      },
+    }),
+  ]);
 
   const rutasConEnvios = rutasRaw.filter((r) => r.envios.length > 0);
-  const allEnvios = rutasConEnvios.flatMap((r) => r.envios);
+  const allEnvios = [
+    ...rutasConEnvios.flatMap((r) => r.envios),
+    ...pendientesRaw,
+  ];
   const withCoords = await ensureEnviosCoords(allEnvios);
   const coordsById = new Map(withCoords.map((e) => [e.id, e]));
 
@@ -62,31 +84,34 @@ export async function getMapaRutasHoy(
   const colorByChofer = new Map(
     choferIds.map((id, i) => [id, routeColorAt(i)]),
   );
-  const deposito = depositoStart(await getDepositoLogistica(logisticaId));
 
   const points: MapPoint[] = [];
-  const prepared: {
-    rutaId: string;
-    color: string;
-    choferNombre: string;
-    envios: { id: string; lat: number; lng: number }[];
-  }[] = [];
+  const routes: MapRouteLayer[] = [];
+
+  for (const e of pendientesRaw) {
+    const c = coordsById.get(e.id) ?? e;
+    if (c.lat == null || c.lng == null) continue;
+    points.push({
+      id: e.id,
+      lat: c.lat,
+      lng: c.lng,
+      label: e.destinatario,
+      sublabel: e.direccion,
+      estado: e.estado,
+    });
+  }
 
   for (const ruta of rutasConEnvios) {
     const color = colorByChofer.get(ruta.choferId)!;
     const choferNombre = ruta.chofer.user.nombre;
-    const envios = ruta.envios
-      .map((e) => coordsById.get(e.id) ?? e)
-      .filter(
-        (e): e is typeof e & { lat: number; lng: number } =>
-          e.lat != null && e.lng != null,
-      );
 
-    for (const e of envios) {
+    for (const e of ruta.envios) {
+      const c = coordsById.get(e.id) ?? e;
+      if (c.lat == null || c.lng == null) continue;
       points.push({
         id: e.id,
-        lat: e.lat,
-        lng: e.lng,
+        lat: c.lat,
+        lng: c.lng,
         label: e.destinatario,
         sublabel: e.direccion,
         estado: e.estado,
@@ -97,56 +122,31 @@ export async function getMapaRutasHoy(
       });
     }
 
-    if (envios.length >= 2) {
-      prepared.push({
-        rutaId: ruta.id,
+    const enviosConCoords = ruta.envios
+      .map((e) => {
+        const c = coordsById.get(e.id) ?? e;
+        return c.lat != null && c.lng != null
+          ? { lat: c.lat, lng: c.lng }
+          : null;
+      })
+      .filter((e): e is { lat: number; lng: number } => e != null);
+
+    if (enviosConCoords.length >= 2) {
+      routes.push({
+        id: ruta.id,
         color,
-        choferNombre,
-        envios: envios.map((e) => ({ id: e.id, lat: e.lat, lng: e.lng })),
+        label: choferNombre,
+        geometry: straightGeometry(enviosConCoords),
+        dashed: true,
       });
     }
   }
 
-  const routes: MapRouteLayer[] = await Promise.all(
-    prepared.map(async ({ rutaId, color, choferNombre, envios }) => {
-      const fallback: MapRouteLayer = {
-        id: rutaId,
-        color,
-        label: choferNombre,
-        geometry: straightGeometry(envios),
-        dashed: true,
-      };
-
-      const orderedIds = envios.map((e) => e.id);
-
-      try {
-        const road = await fetchRoadRouteForStops({
-          start: deposito,
-          stops: envios,
-          orderedIds,
-        });
-
-        if (road?.geometry?.length) {
-          return {
-            id: rutaId,
-            color,
-            label: choferNombre,
-            geometry: road.geometry,
-            dashed: false,
-          } satisfies MapRouteLayer;
-        }
-      } catch {
-        /* fallback abajo */
-      }
-
-      return fallback;
-    }),
-  );
-
   return {
     points,
     routes,
-    paradaCount: points.length,
+    paradaCount: points.filter((p) => p.rutaId).length,
     choferCount: choferIds.length,
+    pendienteCount: points.filter((p) => !p.rutaId).length,
   };
 }

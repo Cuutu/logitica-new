@@ -15,14 +15,27 @@ type Props = {
 export function ChoferLocationTracker({ rutaId, activo }: Props) {
   const watchId = useRef<number | null>(null);
   const lastPing = useRef(0);
+  const disabledByServer = useRef(false);
   const [denied, setDenied] = useState(false);
 
+  const stopWatch = () => {
+    if (watchId.current != null) {
+      navigator.geolocation.clearWatch(watchId.current);
+      watchId.current = null;
+    }
+  };
+
   useEffect(() => {
-    if (!activo || !navigator.geolocation) return;
+    disabledByServer.current = false;
+    if (!activo || !navigator.geolocation) {
+      stopWatch();
+      return;
+    }
 
     void getGpsPermissionState().then((s) => setDenied(s === "denied"));
 
     async function ping(lat: number, lng: number, accuracy?: number) {
+      if (disabledByServer.current) return;
       const now = Date.now();
       if (now - lastPing.current < PING_MS - 2000) return;
       lastPing.current = now;
@@ -43,6 +56,16 @@ export function ChoferLocationTracker({ rutaId, activo }: Props) {
           body: JSON.stringify({ lat, lng, accuracy, rutaId }),
           keepalive: true,
         });
+        if (res.status === 403) {
+          const body = (await res.json().catch(() => null)) as {
+            code?: string;
+          } | null;
+          if (body?.code === "GPS_DISABLED") {
+            disabledByServer.current = true;
+            stopWatch();
+            return;
+          }
+        }
         if (!res.ok) throw new Error("ping failed");
       } catch {
         await queueGpsPing(payload);
@@ -65,10 +88,7 @@ export function ChoferLocationTracker({ rutaId, activo }: Props) {
     );
 
     return () => {
-      if (watchId.current != null) {
-        navigator.geolocation.clearWatch(watchId.current);
-        watchId.current = null;
-      }
+      stopWatch();
     };
   }, [activo, rutaId]);
 

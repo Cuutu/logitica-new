@@ -7,7 +7,18 @@ import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import { fetchRoadRouteForStops } from "@/lib/routing/route-road";
 import { formatRoadDuration } from "@/lib/routing/osrm";
 import { depositoStart, getDepositoLogistica } from "@/lib/logistica-deposito";
+import { getMapaRutasHoy, type MapaRutasHoyData } from "@/lib/rutas/mapa-hoy";
 import type { MapPoint } from "@/lib/map-utils";
+
+/** Carga mapa del día on-demand (al abrir "Ver mapa"). */
+export async function loadMapaRutasHoy(): Promise<
+  { ok: true; data: MapaRutasHoyData } | { ok: false }
+> {
+  const session = await requireAdmin();
+  const logisticaId = session.user.logisticaId!;
+  const data = await getMapaRutasHoy(logisticaId);
+  return { ok: true, data };
+}
 
 export async function loadRutaMapData(rutaId: string) {
   const session = await requireAdmin();

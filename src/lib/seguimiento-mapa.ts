@@ -18,6 +18,7 @@ type EnvioMapaInput = {
     estado: string;
     chofer: {
       user: { nombre: string };
+      ubicacionHabilitada: boolean;
       ultimaLat: number | null;
       ultimaLng: number | null;
       ultimaUbicAt: Date | null;
@@ -62,6 +63,7 @@ export function buildSeguimientoMapa(envio: EnvioMapaInput): SeguimientoMapa | n
   if (envio.esProximaParada && envio.ruta?.estado === "EN_CURSO") {
     const { chofer } = envio.ruta;
     const fresh =
+      chofer.ubicacionHabilitada &&
       chofer.ultimaUbicAt &&
       Date.now() - chofer.ultimaUbicAt.getTime() < CHOFER_STALE_MS;
 

@@ -1,0 +1,8 @@
+Hola Tienda Demo,
+Entrega fallida para Franco García.
+Número: #MYOUP7QY
+Dirección: Muñiz 1915, C1250 · CABA
+Motivo: Dirección incorrecta
+Intento: 23 de jul de 2026 · 17:15
+Repartidor: Jose
+https://tukit.app/cliente/envios/demo

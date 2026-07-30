@@ -32,17 +32,22 @@ function resolveTheme(theme: AdminTheme): "light" | "dark" {
 }
 
 export function AdminThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<AdminTheme>("system");
+  const [theme, setThemeState] = useState<AdminTheme>("dark");
   const [resolved, setResolved] = useState<"light" | "dark">("light");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "light" || stored === "dark" || stored === "system") {
+    if (stored === "light" || stored === "dark") {
       setThemeState(stored);
       setResolved(resolveTheme(stored));
+    } else if (stored === "system") {
+      const migrated = resolveTheme("system");
+      setThemeState(migrated);
+      setResolved(migrated);
+      localStorage.setItem(STORAGE_KEY, migrated);
     } else {
-      setResolved(resolveTheme("system"));
+      setResolved(resolveTheme("dark"));
     }
     setMounted(true);
   }, []);

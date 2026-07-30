@@ -33,7 +33,9 @@ model Logistica {
   choferes                Chofer[]
   users                   User[]
   zonas                   Zona[]
+  asignacionReglas        AsignacionRegla[]
   invitacionesCliente     ClienteInvitacion[]
+  invitacionesChofer      ChoferInvitacion[]
   deliveryEvidences       DeliveryEvidence[]
   sensitiveDataAccessLogs SensitiveDataAccessLog[]
   createdAt               DateTime                 @default(now())
@@ -160,6 +162,8 @@ model Cliente {
   nombre         String
   telefono       String?
   email          String?
+  /** Logo / foto de perfil (Vercel Blob URL) */
+  logoUrl        String?
   tarifaPorEnvio Decimal?             @db.Decimal(10, 2)
   envios         Envio[]
   integraciones  Integracion[]
@@ -189,15 +193,32 @@ model ClienteInvitacion {
   @@index([logisticaId])
 }
 
+model ChoferInvitacion {
+  id          String    @id @default(cuid())
+  token       String    @unique
+  logisticaId String
+  logistica   Logistica @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  nombre      String
+  telefono    String
+  creadoPorId String?
+  usadoAt     DateTime?
+  userId      String?   @unique
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  @@index([logisticaId])
+}
+
 model Chofer {
   id                String                   @id @default(cuid())
   logisticaId       String
   logistica         Logistica                @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
   userId            String                   @unique
   user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  telefono          String
-  activo            Boolean                  @default(true)
-  ultimaLat         Float?
+  telefono              String
+  activo                Boolean                  @default(true)
+  ubicacionHabilitada   Boolean                  @default(true)
+  ultimaLat             Float?
   ultimaLng         Float?
   ultimaUbicAt      DateTime?
   rutas             Ruta[]
@@ -207,6 +228,8 @@ model Chofer {
   pushSubscriptions ChoferPushSubscription[]
   driverDevices     DriverDevice[]
   mobileCommands    MobileCommand[]
+  asignacionReglas  AsignacionRegla[]
+  asignacionMiembros AsignacionReglaChofer[]
 
   @@index([logisticaId])
 }
@@ -665,11 +688,69 @@ model Zona {
   activo      Boolean             @default(true)
   envios      Envio[]
   tarifas     ClienteZonaTarifa[]
+  reglas      AsignacionRegla[]
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 
   @@unique([logisticaId, nombre])
   @@index([logisticaId, orden])
+}
+
+/**
+ * Regla de asignación por territorio (polígono en mapa).
+ * Varios choferes por territorio OK → menos carga gana.
+ */
+model AsignacionRegla {
+  id          String                 @id @default(cuid())
+  logisticaId String
+  logistica   Logistica              @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  /**
+   * Opcional: vínculo legacy a cordón/zona de tarifa
+   */
+  zonaId      String?
+  zona        Zona?                  @relation(fields: [zonaId], references: [id], onDelete: SetNull)
+  /**
+   * Chofer principal (primer asignado). Color / compat.
+   */
+  choferId    String
+  chofer      Chofer                 @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  miembros    AsignacionReglaChofer[]
+  /**
+   * Nombre visible (ej. "Caballito / Boedo")
+   */
+  nombre      String                 @default("")
+  /**
+   * Anillo exterior [lat, lng][] — mínimo 3 vértices.
+   */
+  polygon     Json?
+  /**
+   * Color hex en mapa
+   */
+  color       String?
+  /**
+   * Desempate interno si misma carga (menor gana). No se muestra en UI.
+   */
+  prioridad   Int                    @default(100)
+  activo      Boolean                @default(true)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  @@index([logisticaId, activo])
+  @@index([zonaId])
+  @@index([choferId])
+}
+
+/** Choferes de un territorio (1..N). */
+model AsignacionReglaChofer {
+  id       String         @id @default(cuid())
+  reglaId  String
+  regla    AsignacionRegla @relation(fields: [reglaId], references: [id], onDelete: Cascade)
+  choferId String
+  chofer   Chofer         @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+
+  @@unique([reglaId, choferId])
+  @@index([choferId])
 }
 
 model ClienteZonaTarifa {

@@ -62,7 +62,7 @@ export function SolutionPage({ content }: { content: SolutionPageContent }) {
           <p className="tukit-body mt-5 max-w-2xl text-base leading-relaxed text-white/50 sm:text-lg">
             {content.description}
           </p>
-          <MarketingCtaGroup className="mt-8" secondaryHref="/#como-funciona" />
+          <MarketingCtaGroup className="mt-8" secondaryHref="/demo" />
         </section>
 
         <section className="border-t border-white/[0.06] py-20">

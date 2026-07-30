@@ -12,7 +12,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { updateEnvioEstado } from "@/app/admin/envios/actions";
+import {
+  asignarEnviosAChofer,
+  desasignarEnvios,
+  reasignarEnviosAChofer,
+  updateEnvioEstado,
+} from "@/app/admin/envios/actions";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
 
@@ -26,62 +31,157 @@ export type AsignarChoferEnvioTarget = {
   choferId?: string | null;
 };
 
+export type AsignarChoferResult = {
+  envioIds: string[];
+  choferId: string;
+  choferNombre: string;
+};
+
 export function AsignarChoferEnvioDialog({
   envio,
+  envioIds,
   choferes,
   open,
   onOpenChange,
+  onAssigned,
+  /** Bulk incluye ASIGNADO → reasignar en vez de asignar. */
+  mode = "asignar",
 }: {
-  envio: AsignarChoferEnvioTarget | null;
+  envio?: AsignarChoferEnvioTarget | null;
+  /** Bulk: varios IDs. Si hay más de 1, usa asignarEnviosAChofer. */
+  envioIds?: string[];
   choferes: ChoferOption[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onAssigned?: (result: AsignarChoferResult) => void;
+  mode?: "asignar" | "reasignar";
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
+  const bulkIds =
+    envioIds && envioIds.length > 0
+      ? envioIds
+      : envio
+        ? [envio.id]
+        : [];
+  /** Selección múltiple (barra): siempre bulk action, aunque sea 1. */
+  const useBulkAction = Boolean(envioIds && envioIds.length > 0);
+  const isBulk = useBulkAction && bulkIds.length > 1;
+  const isReasignar = mode === "reasignar" || (!useBulkAction && envio?.estado === "ASIGNADO");
+
   const puedeVolverPendiente =
-    envio != null && envio.estado !== "PENDIENTE";
+    !useBulkAction && envio != null && envio.estado !== "PENDIENTE";
+  const puedeDesasignarBulk =
+    useBulkAction && mode === "reasignar" && bulkIds.length > 0;
 
   function assign(choferId: string) {
-    if (!envio || pending) return;
+    if (bulkIds.length === 0 || pending) return;
+
+    const chofer = choferes.find((c) => c.id === choferId);
+    const choferNombre = chofer?.nombre ?? "chofer";
+
+    toast.success(
+      useBulkAction
+        ? `${bulkIds.length} envío${bulkIds.length === 1 ? "" : "s"} ${isReasignar ? "reasignado" : "asignado"}${bulkIds.length === 1 ? "" : "s"} a ${choferNombre}`
+        : isReasignar
+          ? `Reasignado a ${choferNombre}`
+          : `Asignado a ${choferNombre}`,
+    );
+    onOpenChange(false);
+    onAssigned?.({
+      envioIds: bulkIds,
+      choferId,
+      choferNombre,
+    });
 
     startTransition(async () => {
-      const result = await updateEnvioEstado({
-        envioId: envio.id,
-        estado: "ASIGNADO",
-        choferId,
-      });
+      const result = useBulkAction
+        ? isReasignar
+          ? await reasignarEnviosAChofer({
+              choferId,
+              envioIds: bulkIds,
+            })
+          : await asignarEnviosAChofer({
+              choferId,
+              envioIds: bulkIds,
+            })
+        : await updateEnvioEstado({
+            envioId: bulkIds[0]!,
+            estado: "ASIGNADO",
+            choferId,
+          });
 
       if (result.error) {
         toast.error(result.error);
+        onAssigned?.({
+          envioIds: bulkIds,
+          choferId: "",
+          choferNombre: "",
+        });
+        void router.refresh();
         return;
       }
 
-      const chofer = choferes.find((c) => c.id === choferId);
-      toast.success(chofer ? `Asignado a ${chofer.nombre}` : "Envío asignado");
-      onOpenChange(false);
-      router.refresh();
+      void router.refresh();
     });
   }
 
   function volverPendiente() {
-    if (!envio || pending) return;
+    if (pending) return;
+
+    if (puedeDesasignarBulk) {
+      toast.success(
+        `${bulkIds.length} envío${bulkIds.length === 1 ? "" : "s"} desasignado${bulkIds.length === 1 ? "" : "s"}`,
+      );
+      onOpenChange(false);
+      onAssigned?.({
+        envioIds: bulkIds,
+        choferId: "",
+        choferNombre: "",
+      });
+
+      startTransition(async () => {
+        const result = await desasignarEnvios({ envioIds: bulkIds });
+        if (result.error) {
+          toast.error(result.error);
+          onAssigned?.({
+            envioIds: bulkIds,
+            choferId: "rollback",
+            choferNombre: "",
+          });
+          void router.refresh();
+          return;
+        }
+        void router.refresh();
+      });
+      return;
+    }
+
+    if (!envio || isBulk) return;
 
     startTransition(async () => {
-      const result = await updateEnvioEstado({
-        envioId: envio.id,
-        estado: "PENDIENTE",
-      });
+      const result =
+        envio.estado === "ASIGNADO"
+          ? await desasignarEnvios({ envioIds: [envio.id] })
+          : await updateEnvioEstado({
+              envioId: envio.id,
+              estado: "PENDIENTE",
+            });
 
       if (result.error) {
         toast.error(result.error);
         return;
       }
 
-      toast.success("Envío pendiente");
+      toast.success("Envío no asignado");
       onOpenChange(false);
-      router.refresh();
+      onAssigned?.({
+        envioIds: [envio.id],
+        choferId: "",
+        choferNombre: "",
+      });
+      void router.refresh();
     });
   }
 
@@ -92,11 +192,23 @@ export function AsignarChoferEnvioDialog({
         showCloseButton
       >
         <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
-          <DialogTitle>Asignar chofer</DialogTitle>
+          <DialogTitle>
+            {useBulkAction
+              ? `${isReasignar ? "Reasignar" : "Asignar"} ${bulkIds.length} envío${bulkIds.length === 1 ? "" : "s"}`
+              : isReasignar
+                ? "Reasignar chofer"
+                : "Asignar chofer"}
+          </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed sm:text-sm">
-            {envio ? (
+            {useBulkAction ? (
+              isReasignar
+                ? "Elegí el nuevo chofer o desasigná los seleccionados."
+                : "Elegí quién reparte estos envíos."
+            ) : envio ? (
               <>
-                <span className="font-medium text-foreground">{envio.barrio}</span>
+                <span className="font-medium text-foreground">
+                  {envio.barrio}
+                </span>
                 <span className="block truncate">{envio.calle}</span>
               </>
             ) : (
@@ -113,7 +225,7 @@ export function AsignarChoferEnvioDialog({
           ) : (
             <ul className="space-y-2">
               {choferes.map((chofer) => {
-                const selected = envio?.choferId === chofer.id;
+                const selected = !useBulkAction && envio?.choferId === chofer.id;
                 return (
                   <li key={chofer.id}>
                     <button
@@ -147,7 +259,7 @@ export function AsignarChoferEnvioDialog({
             </ul>
           )}
 
-          {puedeVolverPendiente ? (
+          {puedeVolverPendiente || puedeDesasignarBulk ? (
             <button
               type="button"
               disabled={pending}
@@ -159,7 +271,9 @@ export function AsignarChoferEnvioDialog({
               )}
             >
               <RotateCcw className="size-4 shrink-0" aria-hidden />
-              Volver a Pendiente
+              {puedeDesasignarBulk
+                ? "Desasignar seleccionados"
+                : "Volver a No asignado"}
             </button>
           ) : null}
         </div>

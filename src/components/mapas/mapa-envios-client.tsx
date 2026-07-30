@@ -32,6 +32,9 @@ type MapaEnviosProps = {
   highlightedId?: string | null;
   highlightedRouteId?: string | null;
   onHighlight?: (id: string | null) => void;
+  /** IDs seleccionados para asignación desde mapa */
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string) => void;
 };
 
 function FitBounds({
@@ -123,6 +126,8 @@ export function MapaEnviosClient({
   highlightedId,
   highlightedRouteId,
   onHighlight,
+  selectedIds,
+  onToggleSelect,
 }: MapaEnviosProps) {
   const validPoints = points.filter((p) => p.lat != null && p.lng != null);
   const routePoints = showRoutePath
@@ -223,6 +228,7 @@ export function MapaEnviosClient({
 
           {validPoints.map((point) => {
             const highlighted = highlightedId === point.id;
+            const selected = selectedIds?.has(point.id) ?? false;
             const isChofer = point.kind === "chofer";
             const dimmed =
               highlightedRouteId != null &&
@@ -230,8 +236,16 @@ export function MapaEnviosClient({
               point.rutaId !== highlightedRouteId;
             const color = isChofer
               ? "#0d9488"
-              : point.routeColor ??
-                ESTADO_ENVIO_MAP_COLOR[point.estado ?? "PENDIENTE"];
+              : selected
+                ? "#111827"
+                : point.routeColor ??
+                  ESTADO_ENVIO_MAP_COLOR[point.estado ?? "PENDIENTE"];
+            const canSelect =
+              Boolean(onToggleSelect) &&
+              !isChofer &&
+              (point.estado === "PENDIENTE" ||
+                point.estado === "REPROGRAMADO" ||
+                point.estado === "ASIGNADO");
             return (
               <Marker
                 key={point.id}
@@ -239,16 +253,23 @@ export function MapaEnviosClient({
                 opacity={dimmed ? 0.35 : 1}
                 icon={makeIcon(
                   color,
-                  String(point.orden ?? ""),
-                  highlighted,
+                  selected ? "✓" : String(point.orden ?? ""),
+                  highlighted || selected,
                   point.kind ?? "destino",
                 )}
-                zIndexOffset={isChofer ? 1000 : highlighted ? 500 : 0}
+                zIndexOffset={
+                  isChofer ? 1000 : selected || highlighted ? 500 : 0
+                }
                 eventHandlers={{
-                  click: () =>
+                  click: () => {
+                    if (canSelect) {
+                      onToggleSelect?.(point.id);
+                      return;
+                    }
                     onHighlight?.(
                       highlightedId === point.id ? null : point.id,
-                    ),
+                    );
+                  },
                 }}
               >
                 {point.label && (

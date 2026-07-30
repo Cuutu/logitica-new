@@ -1,6 +1,6 @@
 "use client";
 
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,10 +11,9 @@ import {
 import { useAdminTheme, type AdminTheme } from "@/components/admin/admin-theme";
 import { cn } from "@/lib/utils";
 
-const options: { value: AdminTheme; label: string; icon: typeof Sun }[] = [
+const options: { value: Exclude<AdminTheme, "system">; label: string; icon: typeof Sun }[] = [
   { value: "light", label: "Claro", icon: Sun },
   { value: "dark", label: "Oscuro", icon: Moon },
-  { value: "system", label: "Sistema", icon: Monitor },
 ];
 
 export function AdminThemeToggle({
@@ -24,8 +23,9 @@ export function AdminThemeToggle({
   className?: string;
   variant?: "outline" | "ghost";
 }) {
-  const { theme, setTheme } = useAdminTheme();
-  const active = options.find((o) => o.value === theme) ?? options[2]!;
+  const { theme, resolved, setTheme } = useAdminTheme();
+  const displayTheme = theme === "system" ? resolved : theme;
+  const active = options.find((o) => o.value === displayTheme) ?? options[0]!;
   const Icon = active.icon;
 
   return (
@@ -49,7 +49,7 @@ export function AdminThemeToggle({
           <DropdownMenuItem
             key={value}
             onClick={() => setTheme(value)}
-            className={cn(theme === value && "bg-accent")}
+            className={cn(displayTheme === value && "bg-accent")}
           >
             <OptionIcon className="size-4" />
             {label}

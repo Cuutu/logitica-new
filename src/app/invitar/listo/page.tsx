@@ -46,7 +46,7 @@ export default async function InvitarListoPage({ searchParams }: PageProps) {
             </p>
           ) : null}
           <p className="tukit-body mt-2 text-sm text-white/55">
-            Ya podés ingresar al portal con tu usuario y contraseña.
+            Ya podés ingresar con tu usuario y contraseña.
           </p>
           <Link
             href="/login"

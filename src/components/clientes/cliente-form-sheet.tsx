@@ -31,12 +31,22 @@ type Cliente = {
 export function ClienteFormSheet({
   cliente,
   trigger,
+  triggerClassName,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   cliente?: Cliente;
   trigger?: React.ReactNode;
+  triggerClassName?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = openProp !== undefined;
+  const open = isControlled ? openProp : uncontrolledOpen;
   const [mode, setMode] = useState<"link" | "manual">("link");
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -47,6 +57,12 @@ export function ClienteFormSheet({
     setMode("link");
     setInviteUrl(null);
     setCopied(false);
+  }
+
+  function setOpen(next: boolean) {
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+    if (!next) resetDialog();
   }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -112,23 +128,20 @@ export function ClienteFormSheet({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        setOpen(v);
-        if (!v) resetDialog();
-      }}
-    >
-      <DialogTrigger
-        className={cn(
-          buttonVariants({
-            variant: isEdit ? "ghost" : "default",
-            size: isEdit ? "sm" : "default",
-          }),
-        )}
-      >
-        {trigger ?? (isEdit ? "Editar" : "Nuevo cliente")}
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={setOpen}>
+      {!hideTrigger ? (
+        <DialogTrigger
+          className={cn(
+            buttonVariants({
+              variant: isEdit ? "ghost" : "default",
+              size: isEdit ? "sm" : "default",
+            }),
+            triggerClassName,
+          )}
+        >
+          {trigger ?? (isEdit ? "Editar" : "Nuevo cliente")}
+        </DialogTrigger>
+      ) : null}
 
       <FormDialogContent
         icon={<Building2 />}

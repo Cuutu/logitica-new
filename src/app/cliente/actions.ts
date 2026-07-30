@@ -275,6 +275,105 @@ export async function changeClientePassword(input: {
   return { success: true };
 }
 
+/** Email/teléfono de la empresa para avisos (no es el login sintético). */
+export async function updateClienteContacto(input: {
+  email: string;
+  telefono: string;
+}) {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+
+  const email = input.email.trim();
+  const telefono = input.telefono.trim();
+
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: "Email inválido" };
+  }
+
+  await prisma.cliente.update({
+    where: { id: clienteId },
+    data: {
+      email: email || null,
+      telefono: telefono || null,
+    },
+  });
+
+  revalidatePath("/cliente/cuenta");
+  return { success: true };
+}
+
+const LOGO_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+]);
+
+/** Sube logo de la tienda (foto de perfil) a Blob. */
+export async function uploadClienteLogo(formData: FormData) {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Elegí una imagen (JPG, PNG o WEBP)" };
+  }
+
+  if (!LOGO_TYPES.has(file.type)) {
+    return { error: "Formato no soportado. Usá JPG, PNG o WEBP" };
+  }
+
+  if (file.size > 2 * 1024 * 1024) {
+    return { error: "La imagen no puede superar 2 MB" };
+  }
+
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return {
+      error:
+        "Falta BLOB_READ_WRITE_TOKEN. Creá un Blob store en Vercel y agregá el token en .env",
+    };
+  }
+
+  try {
+    const { put } = await import("@vercel/blob");
+    const safeName = file.name.replace(/[^\w.\-]+/g, "_").slice(0, 80);
+    const blob = await put(
+      `clientes/${clienteId}/logo-${Date.now()}-${safeName}`,
+      file,
+      {
+        access: "public",
+        token: process.env.BLOB_READ_WRITE_TOKEN,
+      },
+    );
+
+    await prisma.cliente.update({
+      where: { id: clienteId },
+      data: { logoUrl: blob.url },
+    });
+
+    revalidatePath("/cliente/cuenta");
+    revalidatePath("/admin/inicio");
+    return { success: true as const, url: blob.url };
+  } catch (e) {
+    console.error("[uploadClienteLogo]", e);
+    return { error: "Error al subir la imagen. Probá de nuevo." };
+  }
+}
+
+export async function removeClienteLogo() {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+
+  await prisma.cliente.update({
+    where: { id: clienteId },
+    data: { logoUrl: null },
+  });
+
+  revalidatePath("/cliente/cuenta");
+  revalidatePath("/admin/inicio");
+  return { success: true as const };
+}
+
 export async function extractPedidosClienteScreenshot(formData: FormData) {
   await requireCliente();
 
@@ -315,7 +414,7 @@ export async function normalizeSpreadsheetClienteAi(rawText: string) {
   try {
     const pedidos = await normalizeSpreadsheetWithAi(rawText);
     if (!pedidos.length) {
-      return { error: "La IA no encontró pedidos en el archivo" };
+      return { error: "No se encontraron pedidos en el archivo" };
     }
     return {
       success: true as const,

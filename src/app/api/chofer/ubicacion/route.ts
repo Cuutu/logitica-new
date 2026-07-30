@@ -35,6 +35,17 @@ export async function POST(request: Request) {
 
   const choferId = session.user.choferId;
 
+  const chofer = await prisma.chofer.findUnique({
+    where: { id: choferId },
+    select: { ubicacionHabilitada: true },
+  });
+  if (!chofer?.ubicacionHabilitada) {
+    return NextResponse.json(
+      { error: "Seguimiento GPS deshabilitado", code: "GPS_DISABLED" },
+      { status: 403 },
+    );
+  }
+
   if (rutaId) {
     const activas = await getChoferRutaIdsHoy(choferId);
     if (!activas.includes(rutaId)) {

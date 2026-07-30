@@ -182,6 +182,13 @@ async function flushGpsPing(ping: PendingGpsPing) {
       rutaId: ping.rutaId,
     }),
   });
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => null)) as { code?: string } | null;
+    if (body?.code === "GPS_DISABLED") {
+      await removeGpsPing(ping.id);
+      return;
+    }
+  }
   if (!res.ok) throw new Error("GPS sync failed");
   await removeGpsPing(ping.id);
 }

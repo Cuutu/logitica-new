@@ -23,19 +23,26 @@ export default async function AdminChoferesPage() {
     id: c.id,
     telefono: c.telefono,
     activo: c.activo,
+    ubicacionHabilitada: c.ubicacionHabilitada,
     user: c.user,
     rutasCount: c._count.rutas,
   }));
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-4 overflow-x-hidden md:space-y-6">
       <PageHeader
         title="Choferes"
-        description={`${choferes.length} registrados`}
-        actionsAlign="title"
+        description={
+          choferes.length === 0
+            ? "Repartidores de la logística"
+            : `${choferes.length} chofer${choferes.length === 1 ? "" : "es"} registrado${choferes.length === 1 ? "" : "s"}`
+        }
       >
         <AdminWriteOnly>
-          <NuevoChoferSheet />
+          <NuevoChoferSheet
+            trigger="+ Nuevo chofer"
+            triggerClassName="h-11 min-h-11 w-full rounded-[11px] bg-primary/80 px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 sm:w-auto"
+          />
         </AdminWriteOnly>
       </PageHeader>
 

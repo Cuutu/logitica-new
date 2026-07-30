@@ -5,7 +5,6 @@ import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import { signOut } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-import { ClienteDesktopNav } from "@/components/cliente/cliente-nav";
 import { ClienteGlassBottomNav } from "@/components/cliente/cliente-glass-bottom-nav";
 
 export const metadata: Metadata = {
@@ -13,7 +12,7 @@ export const metadata: Metadata = {
   description: "Tus envíos y pedidos",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "tukit",
   },
 };
@@ -37,8 +36,8 @@ export default async function ClienteLayout({
   });
 
   return (
-    <div className="min-h-dvh bg-background">
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-48 bg-[radial-gradient(ellipse_at_top,rgba(5,186,117,0.12),transparent_70%)]" />
+    <div className="dark min-h-dvh bg-background text-foreground">
+      <div className="pointer-events-none fixed inset-x-0 top-0 h-48 bg-[radial-gradient(ellipse_at_top,rgba(5,186,117,0.13),transparent_68%)]" />
 
       <header className="sticky top-0 z-30 border-b border-border/70 bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
         <div className="relative mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
@@ -75,18 +74,13 @@ export default async function ClienteLayout({
             </Button>
           </form>
         </div>
-        <div className="relative mx-auto max-w-3xl">
-          <ClienteDesktopNav />
-        </div>
       </header>
 
-      <main className="relative mx-auto max-w-3xl px-4 py-6 pb-28 md:pb-8">
+      <main className="relative mx-auto max-w-3xl px-4 py-6 pb-28">
         {children}
       </main>
 
-      <div className="md:hidden">
-        <ClienteGlassBottomNav />
-      </div>
+      <ClienteGlassBottomNav />
     </div>
   );
 }

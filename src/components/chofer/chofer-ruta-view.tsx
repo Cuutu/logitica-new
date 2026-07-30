@@ -32,9 +32,14 @@ import {
 type Props = {
   initialDia: ChoferDiaView | null;
   choferNombre: string;
+  ubicacionHabilitada: boolean;
 };
 
-export function ChoferRutaView({ initialDia, choferNombre }: Props) {
+export function ChoferRutaView({
+  initialDia,
+  choferNombre,
+  ubicacionHabilitada,
+}: Props) {
   const router = useRouter();
   const [dia, setDia] = useState<ChoferDiaView | null>(initialDia);
   const [fromCache, setFromCache] = useState(false);
@@ -165,7 +170,7 @@ export function ChoferRutaView({ initialDia, choferNombre }: Props) {
     <div className="relative overscroll-contain-y bg-background">
       <div className="pointer-events-none fixed inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(5,186,117,0.13),transparent_68%)]" />
 
-      {view?.rutaIniciada && trackerRutaId && (
+      {view?.rutaIniciada && trackerRutaId && ubicacionHabilitada && (
         <ChoferLocationTracker rutaId={trackerRutaId} activo />
       )}
 

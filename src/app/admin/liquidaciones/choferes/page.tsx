@@ -9,21 +9,22 @@ import { TarifasChoferTable } from "@/components/liquidaciones/tarifas-chofer-ta
 import { LiquidacionActions } from "@/components/liquidaciones/liquidacion-actions";
 import { formatMoney } from "@/lib/liquidaciones/calc";
 import { choferWhereLogistica } from "@/lib/tenant";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 
-function fmtDate(d: Date) {
+function fmtCompact(d: Date, withYear = false) {
   return new Intl.DateTimeFormat("es-AR", {
     day: "numeric",
     month: "short",
-    year: "numeric",
-  }).format(d);
+    ...(withYear ? { year: "2-digit" as const } : {}),
+  })
+    .format(d)
+    .replace(/\s*de\s*/gi, " ")
+    .replace(/\./g, "")
+    .trim();
+}
+
+function fmtPeriodo(desde: Date, hasta: Date) {
+  const crossYear = desde.getFullYear() !== hasta.getFullYear();
+  return `${fmtCompact(desde, crossYear)} – ${fmtCompact(hasta, crossYear)}`;
 }
 
 export default async function LiquidacionesChoferesPage() {
@@ -121,56 +122,44 @@ export default async function LiquidacionesChoferesPage() {
       </div>
 
       <div className="surface-card overflow-hidden">
-        <div className="border-b px-4 py-3">
-          <h2 className="font-semibold">Historial</h2>
+        <div className="border-b px-3 py-2">
+          <h2 className="text-sm font-semibold">Historial</h2>
         </div>
         {liquidaciones.length === 0 ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">
+          <p className="p-4 text-center text-sm text-muted-foreground">
             Sin liquidaciones todavía
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Chofer</TableHead>
-                  <TableHead>Período</TableHead>
-                  <TableHead>Rutas</TableHead>
-                  <TableHead>Entregas</TableHead>
-                  <TableHead>Total</TableHead>
-                  <TableHead>Estado</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {liquidaciones.map((l) => (
-                  <TableRow key={l.id}>
-                    <TableCell className="font-medium">
+          <ul className="divide-y">
+            {liquidaciones.map((l) => (
+              <li
+                key={l.id}
+                className="flex items-center gap-2 px-3 py-2.5 sm:gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="truncate text-sm font-medium">
                       {l.chofer.user.nombre}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {fmtDate(l.periodoDesde)} – {fmtDate(l.periodoHasta)}
-                    </TableCell>
-                    <TableCell>{l.rutas}</TableCell>
-                    <TableCell>
-                      {l.entregas}
-                      {l.fallidos > 0 && (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          / {l.fallidos} fall.
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="font-semibold tabular-nums">
+                    </span>
+                    <span className="text-sm font-semibold tabular-nums">
                       {formatMoney(Number(l.total))}
-                    </TableCell>
-                    <TableCell>
-                      <LiquidacionActions id={l.id} estado={l.estado} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                    {fmtPeriodo(l.periodoDesde, l.periodoHasta)}
+                    <span className="mx-1 opacity-40">·</span>
+                    {l.rutas} ruta{l.rutas === 1 ? "" : "s"}
+                    <span className="mx-1 opacity-40">·</span>
+                    {l.entregas} ent.
+                    {l.fallidos > 0 ? ` · ${l.fallidos} fall.` : ""}
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <LiquidacionActions id={l.id} estado={l.estado} />
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 

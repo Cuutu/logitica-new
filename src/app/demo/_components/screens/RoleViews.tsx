@@ -421,7 +421,7 @@ export function ClienteViewScreen({ orders }: { orders: DemoOrder[] }) {
               {(
                 [
                   {
-                    label: "Pendiente",
+                    label: "No asignado",
                     value: counts.pendiente,
                     text: "text-blue-400",
                   },

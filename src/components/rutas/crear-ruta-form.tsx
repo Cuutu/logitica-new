@@ -127,10 +127,10 @@ export function CrearRutaForm({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div>
-          <h3 className="mb-3 font-medium">Envíos pendientes ({envios.length})</h3>
+          <h3 className="mb-3 font-medium">Envíos no asignados ({envios.length})</h3>
           <div className="max-h-[360px] space-y-2 overflow-y-auto rounded-lg border p-3">
             {envios.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No hay envíos pendientes.</p>
+              <p className="text-sm text-muted-foreground">No hay envíos no asignados.</p>
             ) : (
               envios.map((envio) => (
                 <label

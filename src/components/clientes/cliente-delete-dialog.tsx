@@ -22,6 +22,9 @@ type Props = {
   clienteNombre: string;
   enviosCount: number;
   triggerClassName?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 };
 
 export function ClienteDeleteDialog({
@@ -29,9 +32,14 @@ export function ClienteDeleteDialog({
   clienteNombre,
   enviosCount,
   triggerClassName,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
 }: Props) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = openProp !== undefined;
+  const open = isControlled ? openProp : uncontrolledOpen;
   const [confirm, setConfirm] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -39,7 +47,8 @@ export function ClienteDeleteDialog({
   const matches = confirm.trim() === clienteNombre;
 
   function handleOpenChange(next: boolean) {
-    setOpen(next);
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
     if (!next) setConfirm("");
   }
 
@@ -51,7 +60,7 @@ export function ClienteDeleteDialog({
         return;
       }
       toast.success("Tienda eliminada");
-      setOpen(false);
+      handleOpenChange(false);
       setConfirm("");
       router.refresh();
     });
@@ -60,16 +69,18 @@ export function ClienteDeleteDialog({
   return (
     <AdminWriteOnly>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "sm" }),
-            "text-destructive hover:bg-destructive/10 hover:text-destructive",
-            triggerClassName,
-          )}
-        >
-          <Trash2 className="mr-1 size-3.5" />
-          Borrar
-        </DialogTrigger>
+        {!hideTrigger ? (
+          <DialogTrigger
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "text-destructive hover:bg-destructive/10 hover:text-destructive",
+              triggerClassName,
+            )}
+          >
+            <Trash2 className="mr-1 size-3.5" />
+            Borrar
+          </DialogTrigger>
+        ) : null}
 
         <FormDialogContent
           tone="destructive"

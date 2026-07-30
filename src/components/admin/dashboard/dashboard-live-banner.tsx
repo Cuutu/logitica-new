@@ -52,7 +52,7 @@ export function DashboardLiveBanner({
           </h2>
 
           <p className="text-sm text-muted-foreground">
-            {pendientes} pendiente{pendientes !== 1 ? "s" : ""} por asignar
+            {pendientes} no asignado{pendientes !== 1 ? "s" : ""}
             {tasaEntregaHoy != null ? (
               <>
                 {" "}

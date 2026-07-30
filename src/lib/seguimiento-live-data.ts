@@ -27,6 +27,7 @@ type EnvioSeguimiento = {
       ultimaLat: number | null;
       ultimaLng: number | null;
       ultimaUbicAt: Date | null;
+      ubicacionHabilitada: boolean;
     };
   } | null;
 };
@@ -67,6 +68,7 @@ export async function buildSeguimientoLiveData(
             estado: envio.ruta.estado,
             chofer: {
               user: envio.ruta.chofer.user,
+              ubicacionHabilitada: envio.ruta.chofer.ubicacionHabilitada,
               ultimaLat: envio.ruta.chofer.ultimaLat,
               ultimaLng: envio.ruta.chofer.ultimaLng,
               ultimaUbicAt: envio.ruta.chofer.ultimaUbicAt,

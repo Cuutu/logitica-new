@@ -23,10 +23,12 @@ import { EstadoBadge } from "@/components/envios/estado-badge";
 import { PageHeader } from "@/components/admin/page-header";
 import { getPortalCargasHoy } from "@/lib/admin-portal-cargas-hoy";
 import { getTiendasPendientesAprobacion } from "@/lib/portal-invitacion";
+import { todayRange } from "@/lib/rutas/chofer-dia";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
 
 const INICIO_KPI: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO", "ENTREGADO"];
+const INICIO_KPI_STOCK: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO"];
 
 type PageProps = {
   searchParams: Promise<{ q?: string }>;
@@ -42,19 +44,29 @@ function formatDate(date: Date) {
 }
 
 async function getInicioCounts(logisticaId: string) {
-  const groups = await prisma.envio.groupBy({
-    by: ["estado"],
-    where: {
-      ...envioWhereLogistica(logisticaId),
-      estado: { in: INICIO_KPI },
-    },
-    _count: { _all: true },
-  });
+  const scope = envioWhereLogistica(logisticaId);
+  const [groups, entregadosHoy] = await Promise.all([
+    prisma.envio.groupBy({
+      by: ["estado"],
+      where: {
+        ...scope,
+        estado: { in: INICIO_KPI_STOCK },
+      },
+      _count: { _all: true },
+    }),
+    prisma.envio.count({
+      where: {
+        ...scope,
+        estado: "ENTREGADO",
+        updatedAt: todayRange(),
+      },
+    }),
+  ]);
 
   const counts: Partial<Record<EstadoEnvio, number>> = {
     PENDIENTE: 0,
     EN_CAMINO: 0,
-    ENTREGADO: 0,
+    ENTREGADO: entregadosHoy,
   };
 
   for (const g of groups) {

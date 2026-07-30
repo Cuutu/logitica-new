@@ -42,14 +42,14 @@ export function LiquidacionActions({
   }
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
         {ESTADO_LABEL[estado]}
       </span>
       {canWrite && estado === "BORRADOR" && (
         <>
           <Button
-            size="sm"
+            size="xs"
             variant="secondary"
             disabled={pending}
             onClick={() => run(() => cerrarLiquidacion(id))}
@@ -57,7 +57,7 @@ export function LiquidacionActions({
             Cerrar
           </Button>
           <Button
-            size="sm"
+            size="xs"
             variant="ghost"
             disabled={pending}
             onClick={() => run(() => eliminarLiquidacionBorrador(id))}
@@ -68,11 +68,11 @@ export function LiquidacionActions({
       )}
       {canWrite && estado === "CERRADA" && (
         <Button
-          size="sm"
+          size="xs"
           disabled={pending}
           onClick={() => run(() => marcarLiquidacionPagada(id))}
         >
-          Marcar pagada
+          Pagada
         </Button>
       )}
     </div>

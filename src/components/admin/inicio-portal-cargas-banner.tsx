@@ -2,15 +2,40 @@ import Link from "next/link";
 import { Store, ChevronRight } from "lucide-react";
 import type { PortalCargaHoy } from "@/lib/admin-portal-cargas-hoy";
 
+function ClienteAvatar({
+  nombre,
+  logoUrl,
+}: {
+  nombre: string;
+  logoUrl: string | null;
+}) {
+  if (logoUrl) {
+    return (
+      <span className="flex size-11 shrink-0 overflow-hidden rounded-xl bg-primary/15">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={logoUrl}
+          alt=""
+          className="size-full object-cover"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+      <Store className="size-5" aria-hidden />
+      <span className="sr-only">{nombre}</span>
+    </span>
+  );
+}
+
 export function InicioPortalCargasBanner({
   cargas,
 }: {
   cargas: PortalCargaHoy[];
 }) {
   if (cargas.length === 0) return null;
-
-  const total = cargas.reduce((a, c) => a + c.count, 0);
-  const tiendas = cargas.length;
 
   return (
     <section className="space-y-2">
@@ -19,44 +44,44 @@ export function InicioPortalCargasBanner({
         Cargas del portal hoy
       </h2>
 
-      <div className="surface-card overflow-hidden border-primary/20 bg-primary/5">
-        <div className="flex items-start gap-3 border-b border-primary/15 px-4 py-3.5">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <Store className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold leading-snug">
-              Hoy{" "}
-              <span className="tabular-nums">{tiendas}</span> tienda
-              {tiendas === 1 ? "" : "s"} cargaron{" "}
-              <span className="tabular-nums text-primary">{total}</span> envío
-              {total === 1 ? "" : "s"}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Portal cliente · revisá y asigná a ruta (evitá doble carga)
-            </p>
-          </div>
-        </div>
-
-        <ul className="max-h-64 divide-y overflow-y-auto overscroll-contain">
-          {cargas.map((c) => (
-            <li key={c.clienteId}>
-              <Link
-                href={`/admin/envios?clienteId=${c.clienteId}&estado=PENDIENTE`}
-                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-primary/10"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  {c.clienteNombre}
-                </span>
-                <span className="shrink-0 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-primary">
-                  {c.count}
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ul className="space-y-2">
+        {cargas.map((c) => (
+          <li key={c.clienteId}>
+            <Link
+              href={`/admin/envios?clienteId=${c.clienteId}&estado=PENDIENTE`}
+              className="surface-card flex items-center gap-3 border-primary/20 bg-primary/5 px-4 py-4 transition-colors hover:bg-primary/10"
+            >
+              <ClienteAvatar nombre={c.clienteNombre} logoUrl={c.logoUrl} />
+              <p className="min-w-0 flex-1 truncate text-xl font-bold tracking-tight sm:text-2xl">
+                {c.clienteNombre}
+              </p>
+              <div className="shrink-0 text-right leading-tight">
+                {c.pendientes > 0 ? (
+                  <p className="text-sm font-semibold tabular-nums text-primary">
+                    {c.pendientes}{" "}
+                    <span className="font-medium text-primary/80">
+                      por asignar
+                    </span>
+                  </p>
+                ) : null}
+                <p
+                  className={
+                    c.pendientes > 0
+                      ? "mt-0.5 text-sm text-muted-foreground"
+                      : "text-sm text-muted-foreground"
+                  }
+                >
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {c.cargados}
+                  </span>{" "}
+                  cargados
+                </p>
+              </div>
+              <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

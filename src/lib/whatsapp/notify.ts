@@ -23,6 +23,18 @@ export async function notifyEnvioEnCamino(envioId: string) {
   const envio = await loadEnvioForNotify(envioId);
   if (!envio?.telefono) return { skipped: true as const, reason: "Sin teléfono" };
 
+  // Rate-limit: ya hubo EN_CAMINO antes de este ciclo (no reenviar el mismo día)
+  const prior = await prisma.eventoEnvio.count({
+    where: {
+      envioId,
+      estado: "EN_CAMINO",
+      createdAt: { lt: new Date(Date.now() - 15_000) },
+    },
+  });
+  if (prior > 0) {
+    return { skipped: true as const, reason: "Ya avisado" };
+  }
+
   const to = normalizeWhatsAppPhone(envio.telefono);
   if (!to) return { skipped: true as const, reason: "Teléfono inválido" };
 

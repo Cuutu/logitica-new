@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/session";
 import { EnviosFilters } from "@/components/envios/envios-filters";
 import { EnviosTable } from "@/components/envios/envios-table";
 import { EnviosHeaderActions } from "@/components/envios/envios-header-actions";
+import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
 import { ExportarCsvButton } from "@/components/envios/exportar-csv-button";
 import { PageHeader } from "@/components/admin/page-header";
 import { KpiCards } from "@/components/admin/kpi-cards";
@@ -15,6 +16,7 @@ import {
   choferWhereLogistica,
   envioWhereLogistica,
 } from "@/lib/tenant";
+import { todayRange } from "@/lib/rutas/chofer-dia";
 
 type PageProps = {
   searchParams: Promise<{
@@ -51,11 +53,21 @@ function buildWhere(filters: Filters, logisticaId: string): Prisma.EnvioWhereInp
 }
 
 async function getEstadoCounts(logisticaId: string) {
-  const groups = await prisma.envio.groupBy({
-    by: ["estado"],
-    where: envioWhereLogistica(logisticaId),
-    _count: { _all: true },
-  });
+  const scope = envioWhereLogistica(logisticaId);
+  const [groups, entregadosHoy] = await Promise.all([
+    prisma.envio.groupBy({
+      by: ["estado"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    prisma.envio.count({
+      where: {
+        ...scope,
+        estado: "ENTREGADO",
+        updatedAt: todayRange(),
+      },
+    }),
+  ]);
 
   const counts = {
     PENDIENTE: 0,
@@ -69,6 +81,7 @@ async function getEstadoCounts(logisticaId: string) {
   for (const g of groups) {
     counts[g.estado] = g._count._all;
   }
+  counts.ENTREGADO = entregadosHoy;
   return counts;
 }
 
@@ -84,7 +97,7 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
     q: params.q,
   };
 
-  const [envios, clientes, counts, zonas, choferes] = await Promise.all([
+  const [enviosRaw, clientes, counts, zonas, choferes] = await Promise.all([
     prisma.envio.findMany({
       where: buildWhere(filters, logisticaId),
       include: {
@@ -120,6 +133,14 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
     }),
   ]);
 
+  // No asignados (PENDIENTE) siempre arriba; dentro de cada grupo, más recientes primero.
+  const envios = [...enviosRaw].sort((a, b) => {
+    const aTop = a.estado === "PENDIENTE" ? 0 : 1;
+    const bTop = b.estado === "PENDIENTE" ? 0 : 1;
+    if (aTop !== bTop) return aTop - bTop;
+    return b.createdAt.getTime() - a.createdAt.getTime();
+  });
+
   const choferesOptions = choferes.map((c) => ({
     id: c.id,
     nombre: c.user.nombre,
@@ -132,14 +153,19 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
         description={`${envios.length} resultado(s) en el listado`}
         actionsAlign="title"
       >
-        <EnviosHeaderActions clientes={clientes} zonas={zonas} />
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden md:block">
+            <AsignarAutomaticoButton />
+          </div>
+          <EnviosHeaderActions clientes={clientes} zonas={zonas} />
+        </div>
       </PageHeader>
 
       <div className="hidden md:block">
         <KpiCards counts={counts} activeEstado={filters.estado} />
       </div>
 
-      <div className="sticky top-[57px] z-20 -mx-4 bg-background/95 px-4 py-3 backdrop-blur md:top-[57px] md:-mx-0 md:rounded-xl md:border md:px-4 md:shadow-sm">
+      <div className="sticky top-[57px] z-20 -mx-4 space-y-3 bg-background/95 px-4 py-3 backdrop-blur md:top-[57px] md:-mx-0 md:space-y-0 md:rounded-xl md:border md:px-4 md:shadow-sm">
         <Suspense
           fallback={
             <div className="h-16 animate-pulse rounded-lg bg-muted/60" />
@@ -147,6 +173,9 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
         >
           <EnviosFilters clientes={clientes} />
         </Suspense>
+        <div className="md:hidden">
+          <AsignarAutomaticoButton className="w-full" size="default" />
+        </div>
       </div>
 
       <EnviosTable envios={envios} choferes={choferesOptions} />

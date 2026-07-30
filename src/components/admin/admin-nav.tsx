@@ -17,6 +17,7 @@ import {
   BarChart3,
   Plug,
   Wallet,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ const navItems: {
   // TEMP oculto — no borrar
   { href: "/admin/en-vivo", label: "En vivo", icon: Radio, hidden: true },
   { href: "/admin/envios", label: "Envíos", icon: Package },
+  { href: "/admin/asignacion", label: "Asignación", icon: Sparkles },
   // TEMP oculto — no borrar
   { href: "/admin/integraciones", label: "Integraciones", icon: Plug, hidden: true },
   // TEMP oculto — no borrar
