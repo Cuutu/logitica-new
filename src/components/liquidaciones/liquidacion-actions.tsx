@@ -21,9 +21,13 @@ const ESTADO_LABEL: Record<EstadoLiquidacion, string> = {
 export function LiquidacionActions({
   id,
   estado,
+  hideEstadoBadge = false,
+  payLabel = "Registrar pago",
 }: {
   id: string;
   estado: EstadoLiquidacion;
+  hideEstadoBadge?: boolean;
+  payLabel?: string;
 }) {
   const router = useRouter();
   const { canWrite } = useAdminPanel();
@@ -43,22 +47,26 @@ export function LiquidacionActions({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
-      <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
-        {ESTADO_LABEL[estado]}
-      </span>
+      {!hideEstadoBadge ? (
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+          {ESTADO_LABEL[estado]}
+        </span>
+      ) : null}
       {canWrite && estado === "BORRADOR" && (
         <>
           <Button
-            size="xs"
+            size="sm"
             variant="secondary"
+            className="h-11"
             disabled={pending}
             onClick={() => run(() => cerrarLiquidacion(id))}
           >
             Cerrar
           </Button>
           <Button
-            size="xs"
+            size="sm"
             variant="ghost"
+            className="h-11"
             disabled={pending}
             onClick={() => run(() => eliminarLiquidacionBorrador(id))}
           >
@@ -68,11 +76,12 @@ export function LiquidacionActions({
       )}
       {canWrite && estado === "CERRADA" && (
         <Button
-          size="xs"
+          size="sm"
+          className="h-11 px-3.5 font-semibold"
           disabled={pending}
           onClick={() => run(() => marcarLiquidacionPagada(id))}
         >
-          Pagada
+          {payLabel}
         </Button>
       )}
     </div>

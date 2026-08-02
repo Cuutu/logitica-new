@@ -26,6 +26,7 @@ import { getTiendasPendientesAprobacion } from "@/lib/portal-invitacion";
 import { todayRange } from "@/lib/rutas/chofer-dia";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
+import { formatDateTimeAr } from "@/lib/timezone-ar";
 
 const INICIO_KPI: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO", "ENTREGADO"];
 const INICIO_KPI_STOCK: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO"];
@@ -35,12 +36,7 @@ type PageProps = {
 };
 
 function formatDate(date: Date) {
-  return new Intl.DateTimeFormat("es-AR", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(date));
+  return formatDateTimeAr(new Date(date));
 }
 
 async function getInicioCounts(logisticaId: string) {

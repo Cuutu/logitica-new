@@ -34,7 +34,6 @@ export default function DemoPage() {
           {LANDING.ctaPrimary}
           <span aria-hidden>→</span>
         </a>
-        <p className="mt-3 text-xs text-white/30">{LANDING.trustLine}</p>
       </div>
     </div>
   );

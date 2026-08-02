@@ -1,58 +1,82 @@
 import Link from "next/link";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ChevronRight, Route } from "lucide-react";
 import type { RutaAtrasada } from "@/lib/rutas/atrasadas";
 import { ResolverRutaAtrasadaButton } from "@/components/rutas/resolver-ruta-atrasada-button";
+import { formatDateAr } from "@/lib/timezone-ar";
 
-function fmtDate(d: Date) {
-  return new Intl.DateTimeFormat("es-AR", {
+function fmtRutaDate(d: Date) {
+  return formatDateAr(d, {
     day: "numeric",
     month: "short",
-  }).format(d);
+    year: undefined,
+  })
+    .replace(/\./g, "")
+    .replace(/\s*de\s*/gi, " ")
+    .trim();
 }
 
 export function RutasAtrasadasAlert({
   rutas,
   compact = false,
+  showBrowseLink = true,
 }: {
   rutas: RutaAtrasada[];
   compact?: boolean;
+  /** Link inferior (inicio/dashboard). En /admin/rutas suele ocultarse. */
+  showBrowseLink?: boolean;
 }) {
   if (rutas.length === 0) return null;
 
+  const title =
+    rutas.length === 1
+      ? "1 ruta atrasada"
+      : `${rutas.length} rutas atrasadas`;
+
   return (
-    <section className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-900/50 dark:bg-amber-950/30">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="size-4 text-amber-600" />
-          <h2 className="font-semibold text-amber-900 dark:text-amber-100">
-            {rutas.length} ruta{rutas.length !== 1 ? "s" : ""} atrasada
-            {rutas.length !== 1 ? "s" : ""}
-          </h2>
+    <section className="surface-card rounded-2xl border border-amber-500/25 p-4">
+      <div className="mb-3 flex items-start gap-2.5">
+        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-400">
+          <AlertTriangle className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-semibold text-foreground">{title}</h2>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            Mové las paradas pendientes a la ruta de hoy para cerrar las rutas
+            anteriores.
+          </p>
         </div>
-        <p className="text-xs text-amber-800/80 dark:text-amber-200/80">
-          Las paradas pendientes pasan a la ruta de hoy; la ruta vieja se cierra.
-        </p>
       </div>
+
       <ul className={compact ? "space-y-1.5" : "space-y-2"}>
         {rutas.map((r) => (
           <li key={r.id}>
-            <div className="flex items-stretch gap-2 rounded-lg border border-amber-200/60 bg-background/60 transition-colors hover:bg-background">
+            <div className="flex flex-col gap-2 rounded-xl border border-border/50 bg-muted/15 p-3 transition-colors hover:bg-muted/25 sm:flex-row sm:items-center sm:gap-3 sm:py-2.5 sm:pl-3 sm:pr-2">
               <Link
                 href={`/admin/rutas/${r.id}`}
-                className="min-w-0 flex-1 px-3 py-2 text-sm"
+                className="flex min-w-0 flex-1 items-start gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-medium">{r.choferNombre}</span>
-                    <span className="text-muted-foreground"> · {fmtDate(r.fecha)}</span>
-                  </div>
-                  <span className="shrink-0 text-xs font-medium text-amber-700 dark:text-amber-300">
-                    {r.paradasPendientes} pend. de {r.paradasTotal}
+                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+                  <Route className="size-3.5" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-foreground">
+                    {r.choferNombre}
                   </span>
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">{r.motivo}</p>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    Ruta del {fmtRutaDate(r.fecha)}
+                  </span>
+                  <span className="mt-1 block text-xs font-medium tabular-nums text-amber-400/90">
+                    {r.paradasPendientes} de {r.paradasTotal} pendiente
+                    {r.paradasPendientes === 1 ? "" : "s"}
+                  </span>
+                  {r.motivo ? (
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground/80">
+                      {r.motivo}
+                    </span>
+                  ) : null}
+                </span>
               </Link>
-              <div className="flex items-center pr-2">
+              <div className="shrink-0 sm:self-center">
                 <ResolverRutaAtrasadaButton
                   rutaId={r.id}
                   paradasPendientes={r.paradasPendientes}
@@ -63,14 +87,16 @@ export function RutasAtrasadasAlert({
           </li>
         ))}
       </ul>
-      {!compact && (
+
+      {!compact && showBrowseLink ? (
         <Link
           href="/admin/rutas"
-          className="mt-3 inline-block text-sm font-medium text-amber-800 underline dark:text-amber-200"
+          className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/60 bg-muted/20 px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
-          Ver todas las rutas
+          Ver rutas anteriores
+          <ChevronRight className="size-3.5 opacity-70" aria-hidden />
         </Link>
-      )}
+      ) : null}
     </section>
   );
 }

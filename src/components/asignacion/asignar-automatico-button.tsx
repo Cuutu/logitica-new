@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -25,12 +25,14 @@ export function AsignarAutomaticoButton({
   variant = "outline",
   size = "sm",
   label = "Asignar automático",
+  icon,
   className,
 }: {
   envioIds?: string[];
-  variant?: "outline" | "default" | "secondary";
+  variant?: "outline" | "default" | "secondary" | "ghost";
   size?: "sm" | "default";
   label?: string;
+  icon?: ReactNode;
   className?: string;
 }) {
   const { canWrite } = useAdminPanel();
@@ -90,7 +92,14 @@ export function AsignarAutomaticoButton({
         onClick={openPreview}
         className={cn(className)}
       >
-        {pending && !open ? "Calculando…" : label}
+        {pending && !open ? (
+          "Calculando…"
+        ) : (
+          <>
+            {icon}
+            {label}
+          </>
+        )}
       </Button>
 
       <Dialog

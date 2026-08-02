@@ -5,6 +5,12 @@ import {
   rutaWhereLogistica,
 } from "@/lib/tenant";
 import { buildChartSeries } from "@/lib/informes/chart";
+import {
+  AR_OFFSET,
+  addDaysToDateKey,
+  dateKeyAr,
+  formatDateAr,
+} from "@/lib/timezone-ar";
 import type {
   DailyPoint,
   InformesData,
@@ -22,73 +28,70 @@ export type InformesRangeInput = {
   hasta?: string | null;
 };
 
-function startOfLocalDay(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+function isYmd(ymd: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd);
 }
 
-function endOfLocalDay(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+function startOfArDay(ymd: string) {
+  return new Date(`${ymd}T00:00:00${AR_OFFSET}`);
 }
 
-function addLocalDays(d: Date, days: number) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+function endOfArDay(ymd: string) {
+  return new Date(`${ymd}T23:59:59.999${AR_OFFSET}`);
 }
 
-function parseYmd(ymd: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
-  const [y, m, d] = ymd.split("-").map(Number);
-  if (!y || !m || !d) return null;
-  const date = new Date(y, m - 1, d);
-  if (
-    date.getFullYear() !== y ||
-    date.getMonth() !== m - 1 ||
-    date.getDate() !== d
-  ) {
-    return null;
-  }
-  return date;
+function dayCountInclusive(fromYmd: string, toYmd: string) {
+  const [fy, fm, fd] = fromYmd.split("-").map(Number);
+  const [ty, tm, td] = toYmd.split("-").map(Number);
+  const a = Date.UTC(fy!, fm! - 1, fd!);
+  const b = Date.UTC(ty!, tm! - 1, td!);
+  return Math.max(1, Math.round((b - a) / 86_400_000) + 1);
 }
 
 export function dayKey(d: Date) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return dateKeyAr(d);
 }
 
 function dayLabel(key: string) {
   const [y, m, day] = key.split("-").map(Number);
-  return new Intl.DateTimeFormat("es-AR", {
+  return formatDateAr(new Date(Date.UTC(y!, m! - 1, day!)), {
     day: "numeric",
     month: "short",
-  }).format(new Date(y, m - 1, day));
+    year: undefined,
+  });
 }
 
 export function formatInformesRangeLabel(from: Date, to: Date) {
-  const sameMonth =
-    from.getMonth() === to.getMonth() && from.getFullYear() === to.getFullYear();
-  const sameYear = from.getFullYear() === to.getFullYear();
+  const fromKey = dateKeyAr(from);
+  const toKey = dateKeyAr(to);
+  const [fy, fm, fd] = fromKey.split("-").map(Number);
+  const [ty, tm, td] = toKey.split("-").map(Number);
+  const fromDate = new Date(Date.UTC(fy!, fm! - 1, fd!));
+  const toDate = new Date(Date.UTC(ty!, tm! - 1, td!));
+
+  const sameMonth = fy === ty && fm === tm;
+  const sameYear = fy === ty;
 
   if (sameMonth) {
-    const monthYear = new Intl.DateTimeFormat("es-AR", {
+    const monthYear = formatDateAr(fromDate, {
       month: "long",
       year: "numeric",
-    }).format(from);
-    return `${from.getDate()}–${to.getDate()} de ${monthYear}`;
+      day: undefined,
+    });
+    return `${fd}–${td} de ${monthYear}`;
   }
 
   const fmt = (d: Date, withYear: boolean) =>
-    new Intl.DateTimeFormat("es-AR", {
+    formatDateAr(d, {
       day: "numeric",
       month: "short",
-      ...(withYear ? { year: "numeric" as const } : {}),
+      ...(withYear ? { year: "numeric" as const } : { year: undefined }),
     })
-      .format(d)
       .replace(/\s*de\s*/gi, " ")
       .replace(/\./g, "")
       .trim();
 
-  return `${fmt(from, !sameYear)} – ${fmt(to, true)}`;
+  return `${fmt(fromDate, !sameYear)} – ${fmt(toDate, true)}`;
 }
 
 export function parseInformesPeriod(value?: string | null): InformesPeriod {
@@ -106,36 +109,37 @@ export function resolveInformesRange(input: InformesRangeInput): {
   const dias = input.dias?.trim() ?? "";
 
   if (dias === "custom" || (input.desde && input.hasta)) {
-    const fromRaw = parseYmd(input.desde ?? "");
-    const toRaw = parseYmd(input.hasta ?? "");
-    if (fromRaw && toRaw) {
-      const from = startOfLocalDay(fromRaw);
-      const to = endOfLocalDay(toRaw);
-      if (from <= to) {
-        const dayCount =
-          Math.round(
-            (startOfLocalDay(to).getTime() - from.getTime()) / 86_400_000,
-          ) + 1;
-        return {
-          period: "custom",
-          from,
-          to,
-          dayCount: Math.max(1, dayCount),
-        };
-      }
+    const fromKey = input.desde ?? "";
+    const toKey = input.hasta ?? "";
+    if (isYmd(fromKey) && isYmd(toKey) && fromKey <= toKey) {
+      return {
+        period: "custom",
+        from: startOfArDay(fromKey),
+        to: endOfArDay(toKey),
+        dayCount: dayCountInclusive(fromKey, toKey),
+      };
     }
   }
 
   const period = parseInformesPeriod(dias || undefined);
-  const to = endOfLocalDay(new Date());
-  const from = startOfLocalDay(addLocalDays(to, -(period - 1)));
-  return { period, from, to, dayCount: period };
+  const toKey = dateKeyAr();
+  const fromKey = addDaysToDateKey(toKey, -(period - 1));
+  return {
+    period,
+    from: startOfArDay(fromKey),
+    to: endOfArDay(toKey),
+    dayCount: period,
+  };
 }
 
 function previousRange(from: Date, dayCount: number) {
-  const prevTo = endOfLocalDay(addLocalDays(from, -1));
-  const prevFrom = startOfLocalDay(addLocalDays(prevTo, -(dayCount - 1)));
-  return { from: prevFrom, to: prevTo };
+  const fromKey = dateKeyAr(from);
+  const prevToKey = addDaysToDateKey(fromKey, -1);
+  const prevFromKey = addDaysToDateKey(prevToKey, -(dayCount - 1));
+  return {
+    from: startOfArDay(prevFromKey),
+    to: endOfArDay(prevToKey),
+  };
 }
 
 function bump(map: Map<string, number>, date: Date) {
@@ -152,10 +156,9 @@ function buildDailySeries(
   pendientes: Map<string, number>,
 ): DailyPoint[] {
   const out: DailyPoint[] = [];
-  const cursor = startOfLocalDay(from);
-  const end = startOfLocalDay(to);
-  while (cursor <= end) {
-    const key = dayKey(cursor);
+  let key = dateKeyAr(from);
+  const endKey = dateKeyAr(to);
+  while (key <= endKey) {
     out.push({
       date: key,
       label: dayLabel(key),
@@ -164,7 +167,7 @@ function buildDailySeries(
       creados: creados.get(key) ?? 0,
       pendientes: pendientes.get(key) ?? 0,
     });
-    cursor.setDate(cursor.getDate() + 1);
+    key = addDaysToDateKey(key, 1);
   }
   return out;
 }

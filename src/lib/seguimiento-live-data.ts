@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   buildSeguimientoMapa,
+  enviosAntesEnRuta,
   esProximaParadaEnRuta,
 } from "@/lib/seguimiento-mapa";
 import type { SeguimientoLiveData } from "@/lib/live-types";
@@ -36,12 +37,15 @@ export async function buildSeguimientoLiveData(
   envio: EnvioSeguimiento,
 ): Promise<SeguimientoLiveData> {
   let esProximaParada = false;
+  let cola: SeguimientoLiveData["cola"] = null;
+
   if (envio.rutaId) {
     const siblings = await prisma.envio.findMany({
       where: { rutaId: envio.rutaId },
       select: { id: true, estado: true, orden: true },
     });
     esProximaParada = esProximaParadaEnRuta(envio.id, siblings);
+    cola = enviosAntesEnRuta(envio.id, siblings);
   }
 
   return {
@@ -76,5 +80,6 @@ export async function buildSeguimientoLiveData(
           }
         : null,
     }),
+    cola,
   };
 }

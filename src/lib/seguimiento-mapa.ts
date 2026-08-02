@@ -46,6 +46,35 @@ export function esProximaParadaEnRuta(
   return activa?.id === envioId;
 }
 
+/**
+ * Cuántas paradas pendientes quedan antes de este envío en la ruta.
+ * `null` si el envío ya terminó o no está en la cola.
+ */
+export function enviosAntesEnRuta(
+  envioId: string,
+  siblings: Array<{ id: string; estado: EstadoEnvio; orden: number | null }>,
+): { enviosAntes: number; totalPendientes: number } | null {
+  if (siblings.length === 0) return null;
+  const mine = siblings.find((e) => e.id === envioId);
+  if (!mine || TERMINADO.includes(mine.estado)) return null;
+
+  const ranked = sortParadasMerged(
+    siblings.map((e) => ({
+      ...e,
+      rutaCreatedAt: 0,
+      rutaIndex: 0,
+    })),
+  );
+  const pendientes = ranked.filter((e) => !TERMINADO.includes(e.estado));
+  const idx = pendientes.findIndex((e) => e.id === envioId);
+  if (idx < 0) return null;
+
+  return {
+    enviosAntes: idx,
+    totalPendientes: pendientes.length,
+  };
+}
+
 export function buildSeguimientoMapa(envio: EnvioMapaInput): SeguimientoMapa | null {
   if (!MAPA_ESTADOS.includes(envio.estado)) return null;
   if (envio.lat == null || envio.lng == null) return null;

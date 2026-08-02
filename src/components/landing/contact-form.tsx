@@ -144,9 +144,18 @@ export function ContactForm() {
         {status === "loading" ? "Enviando…" : "Enviar consulta"}
       </button>
 
-      <p className="text-xs text-white/35">
-        También podés escribirnos a{" "}
-        <a href={`mailto:${LANDING.email}`} className="text-[#05BA75]">
+      <p className="text-xs text-white/40">
+        Preferís WhatsApp?{" "}
+        <a
+          href={LANDING.whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#05BA75] underline-offset-2 hover:underline"
+        >
+          {LANDING.ctaDemo}
+        </a>
+        {" · "}
+        <a href={`mailto:${LANDING.email}`} className="text-[#05BA75] underline-offset-2 hover:underline">
           {LANDING.email}
         </a>
         .

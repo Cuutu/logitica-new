@@ -57,7 +57,7 @@ export default async function AdminRutasPage({ searchParams }: PageProps) {
       choferes={choferesOptions}
     >
       {rutasAtrasadas.length > 0 && (
-        <RutasAtrasadasAlert rutas={rutasAtrasadas} />
+        <RutasAtrasadasAlert rutas={rutasAtrasadas} showBrowseLink={false} />
       )}
 
       <RutasChoferesList

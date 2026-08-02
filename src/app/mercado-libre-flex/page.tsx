@@ -53,8 +53,8 @@ export default function MercadoLibreFlexPage() {
             body: `Estado actual de la integración: ${status}. No prometemos sincronizaciones que todavía no estén habilitadas en tu cuenta.`,
           },
           {
-            title: "Acceso anticipado",
-            body: `${LANDING.offerMonths} meses sin cargo para probar con acompañamiento.`,
+            title: "Implementación acompañada",
+            body: "Te ayudamos a configurar la operación Flex junto al resto de tus entregas.",
           },
         ],
         faqs: [

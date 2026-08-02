@@ -37,6 +37,11 @@ type Props = {
   triggerLabel?: string;
   showTriggerIcon?: boolean;
   hideAmountBadge?: boolean;
+  /** Controlado: abrir desde “Ver entregas” u otra zona de la tarjeta. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+  dialogTitle?: string;
 };
 
 function fmtShort(d: Date | string) {
@@ -96,9 +101,15 @@ export function ClienteLiquidarSheet({
   triggerLabel = "Liquidar",
   showTriggerIcon = false,
   hideAmountBadge = false,
+  open: openProp,
+  onOpenChange: onOpenChangeProp,
+  hideTrigger = false,
+  dialogTitle = "Liquidar",
 }: Props) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = openProp ?? uncontrolledOpen;
+  const setOpen = onOpenChangeProp ?? setUncontrolledOpen;
   const [saldo, setSaldo] = useState<ClienteLiquidacionResumen | null>(null);
   const [preview, setPreview] = useState<LiquidacionClientePreview | null>(null);
   const [generada, setGenerada] = useState<LiquidacionClientePreview | null>(null);
@@ -190,26 +201,28 @@ export function ClienteLiquidarSheet({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        className={cn(
-          buttonVariants({ variant: "default", size: "sm" }),
-          triggerClassName,
-        )}
-      >
-        {showTriggerIcon ? (
-          <Wallet className="size-4 shrink-0 opacity-90" aria-hidden />
-        ) : null}
-        {triggerLabel}
-        {!hideAmountBadge && (sinLiquidarMonto > 0 || porCobrar > 0) ? (
-          <span className="ml-1.5 tabular-nums opacity-90">
-            · {formatMoney(sinLiquidarMonto + porCobrar)}
-          </span>
-        ) : null}
-      </DialogTrigger>
+      {!hideTrigger ? (
+        <DialogTrigger
+          className={cn(
+            buttonVariants({ variant: "default", size: "sm" }),
+            triggerClassName,
+          )}
+        >
+          {showTriggerIcon ? (
+            <Wallet className="size-4 shrink-0 opacity-90" aria-hidden />
+          ) : null}
+          {triggerLabel}
+          {!hideAmountBadge && (sinLiquidarMonto > 0 || porCobrar > 0) ? (
+            <span className="ml-1.5 tabular-nums opacity-90">
+              · {formatMoney(sinLiquidarMonto + porCobrar)}
+            </span>
+          ) : null}
+        </DialogTrigger>
+      ) : null}
 
       <FormDialogContent
         icon={<Wallet />}
-        title="Liquidar"
+        title={dialogTitle}
         description={clienteNombre}
         showCloseButton
         className="sm:max-w-lg"

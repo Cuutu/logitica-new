@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import L from "leaflet";
 import {
   MapContainer,
   TileLayer,
   Marker,
-  Popup,
   Polyline,
   useMap,
+  useMapEvents,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -19,22 +19,24 @@ import {
 } from "@/lib/map-utils";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
 import type { EstadoEnvio } from "@/generated/prisma/client";
+import {
+  MapMarkerBottomSheet,
+  MapMarkerDesktopPopover,
+} from "@/components/mapas/mapa-marker-detail";
 
 type MapaEnviosProps = {
   points: MapPoint[];
   height?: string;
   showLegend?: boolean;
   showRoutePath?: boolean;
-  /** Una sola ruta (detalle de ruta) */
   routeGeometry?: [number, number][];
-  /** Varias rutas del día (mapa admin) */
   routes?: MapRouteLayer[];
   highlightedId?: string | null;
   highlightedRouteId?: string | null;
   onHighlight?: (id: string | null) => void;
-  /** IDs seleccionados para asignación desde mapa */
   selectedIds?: Set<string>;
   onToggleSelect?: (id: string) => void;
+  selectionToolbarActive?: boolean;
 };
 
 function FitBounds({
@@ -47,6 +49,13 @@ function FitBounds({
   routes?: MapRouteLayer[];
 }) {
   const map = useMap();
+  const boundsKey = [
+    points.map((p) => `${p.id}:${p.lat},${p.lng}`).join("|"),
+    routeGeometry?.map((c) => c.join(",")).join("|") ?? "",
+    (routes ?? [])
+      .map((r) => `${r.id}:${r.geometry.map((c) => c.join(",")).join(";")}`)
+      .join("|"),
+  ].join("::");
 
   useEffect(() => {
     if (points.length === 0) return;
@@ -58,62 +67,87 @@ function FitBounds({
     }
 
     if (coords.length === 1) {
-      map.setView(coords[0], 14);
+      map.setView(coords[0]!, 14);
       return;
     }
 
     const bounds = L.latLngBounds(coords);
     map.fitBounds(bounds, { padding: [48, 48] });
-  }, [points, routeGeometry, routes, map]);
+    // boundsKey captura la geometría; evita re-fit por arrays nuevos cada render.
+  }, [boundsKey, map]);
 
   return null;
 }
 
-function FlyToHighlight({
-  points,
-  highlightedId,
-}: {
-  points: MapPoint[];
-  highlightedId?: string | null;
-}) {
+function MapInstanceBridge({ onMap }: { onMap: (map: L.Map) => void }) {
   const map = useMap();
-
   useEffect(() => {
-    if (!highlightedId) return;
-    const point = points.find((p) => p.id === highlightedId);
-    if (!point) return;
-    map.flyTo([point.lat, point.lng], Math.max(map.getZoom(), 15), {
-      duration: 0.4,
-    });
-  }, [highlightedId, points, map]);
+    onMap(map);
+  }, [map, onMap]);
+  return null;
+}
 
+function MapBackgroundClose({ onClose }: { onClose: () => void }) {
+  useMapEvents({
+    click: () => onClose(),
+  });
   return null;
 }
 
 function makeIcon(
   color: string,
   label: string,
-  highlighted: boolean,
+  emphasized: boolean,
   kind: "destino" | "chofer" = "destino",
 ) {
-  const size = kind === "chofer" ? (highlighted ? 38 : 32) : highlighted ? 34 : 28;
-  const fontSize = kind === "chofer" ? (highlighted ? 16 : 14) : highlighted ? 12 : 11;
+  const size = kind === "chofer" ? (emphasized ? 38 : 32) : emphasized ? 36 : 28;
+  const fontSize =
+    kind === "chofer" ? (emphasized ? 16 : 14) : emphasized ? 12 : 11;
   const display = kind === "chofer" ? "🚚" : label;
+  const ring = emphasized
+    ? `box-shadow:0 0 0 3px ${color}55,0 0 0 6px ${color}22,0 4px 14px rgba(0,0,0,.4);transform:scale(1.06);`
+    : `box-shadow:0 2px 6px rgba(0,0,0,.30);`;
   return L.divIcon({
     className: "",
     html: `<div style="
       background:${color};
       width:${size}px;height:${size}px;
       border-radius:${kind === "chofer" ? "8px" : "50%"};
-      border:${highlighted ? "3px" : "2px"} solid white;
-      box-shadow:0 ${highlighted ? "4px 12px" : "2px 6px"} rgba(0,0,0,.${highlighted ? "35" : "30"});
+      border:2px solid white;
+      ${ring}
       display:flex;align-items:center;justify-content:center;
       color:white;font-size:${fontSize}px;font-weight:700;
-      transition:all .15s ease;
+      transition:transform .15s ease,box-shadow .15s ease;
     ">${display}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
+}
+
+function clampPopover(
+  x: number,
+  y: number,
+  containerW: number,
+  containerH: number,
+) {
+  const halfW = 160;
+  const popH = 220;
+  const left = Math.min(Math.max(x, halfW + 8), containerW - halfW - 8);
+  const top = Math.min(Math.max(y, popH + 8), containerH - 8);
+  return { left, top };
+}
+
+function pointCanSelect(
+  point: MapPoint,
+  hasToggle: boolean,
+): boolean {
+  return (
+    hasToggle &&
+    point.kind !== "chofer" &&
+    (point.estado === "PENDIENTE" ||
+      point.estado === "REPROGRAMADO" ||
+      point.estado === "ASIGNADO")
+  );
 }
 
 export function MapaEnviosClient({
@@ -128,7 +162,14 @@ export function MapaEnviosClient({
   onHighlight,
   selectedIds,
   onToggleSelect,
+  selectionToolbarActive = false,
 }: MapaEnviosProps) {
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; top: number } | null>(
+    null,
+  );
+
   const validPoints = points.filter((p) => p.lat != null && p.lng != null);
   const routePoints = showRoutePath
     ? [...validPoints].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
@@ -136,6 +177,61 @@ export function MapaEnviosClient({
   const singleRoadPath =
     routeGeometry && routeGeometry.length > 1 ? routeGeometry : null;
   const multiRoutes = (routes ?? []).filter((r) => r.geometry.length > 1);
+  const detailPoint = detailId
+    ? (validPoints.find((p) => p.id === detailId) ?? null)
+    : null;
+  const hasToggle = Boolean(onToggleSelect);
+
+  const handleMapReady = useCallback((map: L.Map) => {
+    setMapInstance(map);
+  }, []);
+
+  const closeDetail = useCallback(() => {
+    setDetailId(null);
+  }, []);
+
+  useEffect(() => {
+    if (!detailPoint || !mapInstance) {
+      setPopoverPos((prev) => (prev == null ? prev : null));
+      return;
+    }
+
+    const lat = detailPoint.lat;
+    const lng = detailPoint.lng;
+
+    const update = () => {
+      const container = mapInstance.getContainer();
+      const pt = mapInstance.latLngToContainerPoint([lat, lng]);
+      const next = clampPopover(
+        pt.x,
+        pt.y,
+        container.clientWidth,
+        container.clientHeight,
+      );
+      setPopoverPos((prev) =>
+        prev && prev.left === next.left && prev.top === next.top ? prev : next,
+      );
+    };
+
+    update();
+    mapInstance.on("moveend", update);
+    mapInstance.on("zoomend", update);
+    mapInstance.on("resize", update);
+    return () => {
+      mapInstance.off("moveend", update);
+      mapInstance.off("zoomend", update);
+      mapInstance.off("resize", update);
+    };
+  }, [detailPoint, mapInstance]);
+
+  useEffect(() => {
+    if (!detailId) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") closeDetail();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detailId, closeDetail]);
 
   if (validPoints.length === 0) {
     return (
@@ -170,17 +266,19 @@ export function MapaEnviosClient({
           zoom={12}
           style={{ height: "100%", width: "100%" }}
           scrollWheelZoom
+          className="tukit-map"
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          <MapInstanceBridge onMap={handleMapReady} />
+          <MapBackgroundClose onClose={closeDetail} />
           <FitBounds
             points={validPoints}
             routeGeometry={singleRoadPath ?? undefined}
             routes={multiRoutes}
           />
-          <FlyToHighlight points={validPoints} highlightedId={highlightedId} />
 
           {multiRoutes.map((route) => {
             const dimmed =
@@ -192,8 +290,10 @@ export function MapaEnviosClient({
                 pathOptions={{
                   color: route.color,
                   weight: dimmed ? 3 : 5,
-                  opacity: dimmed ? 0.25 : 0.9,
-                  dashArray: route.dashed ? "8 8" : undefined,
+                  opacity: dimmed ? 0.28 : 0.92,
+                  dashArray: route.dashed ? "8 10" : undefined,
+                  lineCap: "round",
+                  lineJoin: "round",
                 }}
               />
             );
@@ -227,41 +327,45 @@ export function MapaEnviosClient({
             ))}
 
           {validPoints.map((point) => {
-            const highlighted = highlightedId === point.id;
             const selected = selectedIds?.has(point.id) ?? false;
+            const isDetail = detailId === point.id;
+            const highlighted = highlightedId === point.id;
             const isChofer = point.kind === "chofer";
-            const dimmed =
+            const dimmedByRoute =
               highlightedRouteId != null &&
               point.rutaId != null &&
               point.rutaId !== highlightedRouteId;
+            const dimmedByDetail =
+              detailId != null && !isDetail && !selected;
             const color = isChofer
               ? "#0d9488"
-              : selected
-                ? "#111827"
-                : point.routeColor ??
-                  ESTADO_ENVIO_MAP_COLOR[point.estado ?? "PENDIENTE"];
-            const canSelect =
-              Boolean(onToggleSelect) &&
-              !isChofer &&
-              (point.estado === "PENDIENTE" ||
-                point.estado === "REPROGRAMADO" ||
-                point.estado === "ASIGNADO");
+              : point.routeColor ??
+                ESTADO_ENVIO_MAP_COLOR[point.estado ?? "PENDIENTE"];
+            const canSelect = pointCanSelect(point, hasToggle);
+            const emphasized = isDetail || selected || highlighted;
+
             return (
               <Marker
                 key={point.id}
                 position={[point.lat, point.lng]}
-                opacity={dimmed ? 0.35 : 1}
+                opacity={dimmedByRoute ? 0.35 : dimmedByDetail ? 0.55 : 1}
                 icon={makeIcon(
                   color,
                   selected ? "✓" : String(point.orden ?? ""),
-                  highlighted || selected,
+                  emphasized,
                   point.kind ?? "destino",
                 )}
                 zIndexOffset={
-                  isChofer ? 1000 : selected || highlighted ? 500 : 0
+                  isChofer
+                    ? 1000
+                    : isDetail || selected || highlighted
+                      ? 600
+                      : 0
                 }
                 eventHandlers={{
-                  click: () => {
+                  click: (e) => {
+                    L.DomEvent.stopPropagation(e.originalEvent);
+                    setDetailId(point.id);
                     if (canSelect) {
                       onToggleSelect?.(point.id);
                       return;
@@ -271,30 +375,32 @@ export function MapaEnviosClient({
                     );
                   },
                 }}
-              >
-                {point.label && (
-                  <Popup>
-                    <strong>{point.label}</strong>
-                    {point.choferNombre && (
-                      <p className="mt-1 text-xs font-medium" style={{ color }}>
-                        {point.choferNombre}
-                      </p>
-                    )}
-                    {point.sublabel && (
-                      <p className="mt-1 text-xs">{point.sublabel}</p>
-                    )}
-                    {isChofer && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Chofer en ruta
-                      </p>
-                    )}
-                  </Popup>
-                )}
-              </Marker>
+              />
             );
           })}
         </MapContainer>
+
+        {detailPoint ? (
+          <>
+            <MapMarkerBottomSheet
+              point={detailPoint}
+              selected={selectedIds?.has(detailPoint.id) ?? false}
+              onClose={closeDetail}
+              liftForToolbar={selectionToolbarActive}
+            />
+            {popoverPos ? (
+              <MapMarkerDesktopPopover
+                point={detailPoint}
+                selected={selectedIds?.has(detailPoint.id) ?? false}
+                onClose={closeDetail}
+                left={popoverPos.left}
+                top={popoverPos.top}
+              />
+            ) : null}
+          </>
+        ) : null}
       </div>
+
       {showLegend && (
         <div className="flex flex-wrap gap-3 px-1 text-xs">
           {showRouteLegend

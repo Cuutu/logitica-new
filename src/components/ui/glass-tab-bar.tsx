@@ -110,20 +110,39 @@ export function useSlidingPill(
     }
     const c = container.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    setPill({
-      x: r.left - c.left,
-      y: r.top - c.top,
-      w: r.width,
-      h: r.height,
-    });
+    // Ancestros con scale (minimize) distorsionan getBoundingClientRect.
+    // Convertimos a coords de layout del contenedor.
+    const scaleX =
+      container.offsetWidth > 0 ? c.width / container.offsetWidth : 1;
+    const scaleY =
+      container.offsetHeight > 0 ? c.height / container.offsetHeight : 1;
+    const next = {
+      x: (r.left - c.left) / scaleX,
+      y: (r.top - c.top) / scaleY,
+      w: r.width / scaleX,
+      h: r.height / scaleY,
+    };
+    setPill((prev) =>
+      prev &&
+      Math.abs(prev.x - next.x) < 0.5 &&
+      Math.abs(prev.y - next.y) < 0.5 &&
+      Math.abs(prev.w - next.w) < 0.5 &&
+      Math.abs(prev.h - next.h) < 0.5
+        ? prev
+        : next,
+    );
     setReady(true);
   }, [activeKey, containerRef]);
 
   useLayoutEffect(() => {
     measure();
-    // Labels animate 300ms — snap pill after collapse.
-    const t = window.setTimeout(measure, 320);
-    return () => window.clearTimeout(t);
+    // Labels + scale animan ~300ms — re-medir en el medio y al final.
+    const t1 = window.setTimeout(measure, 160);
+    const t2 = window.setTimeout(measure, 320);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
   }, [measure, layoutKey]);
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { isEnvioAbierto, ESTADOS_ABIERTOS } from "@/lib/rutas/pendientes";
 import { rutaWhereLogistica } from "@/lib/tenant";
+import { startOfTodayAr } from "@/lib/timezone-ar";
 
 export type RutaAtrasada = {
   id: string;
@@ -12,17 +13,11 @@ export type RutaAtrasada = {
   motivo: string;
 };
 
-function startOfToday() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
 export async function getRutasAtrasadas(
   logisticaId: string,
   limit = 10,
 ): Promise<RutaAtrasada[]> {
-  const hoy = startOfToday();
+  const hoy = startOfTodayAr();
   const rutaScope = rutaWhereLogistica(logisticaId);
 
   const rutas = await prisma.ruta.findMany({

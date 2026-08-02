@@ -17,6 +17,7 @@ import {
 import { createRuta } from "@/app/admin/actions";
 import { OptimizarOrdenButton } from "@/components/rutas/optimizar-orden-button";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { dateKeyAr } from "@/lib/timezone-ar";
 
 type EnvioPendiente = {
   id: string;
@@ -41,7 +42,7 @@ export function CrearRutaForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [choferId, setChoferId] = useState("");
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(() => dateKeyAr());
   const [selected, setSelected] = useState<string[]>([]);
 
   function toggle(id: string) {

@@ -217,7 +217,7 @@ export default function LoginPage() {
                 rel="noopener noreferrer"
                 className="text-[#05BA75] transition hover:text-[#05BA75]/80"
               >
-                Solicitar acceso gratis
+                Solicitar acceso
               </a>
             </p>
             <p className="mt-3 text-center text-sm text-white/30">

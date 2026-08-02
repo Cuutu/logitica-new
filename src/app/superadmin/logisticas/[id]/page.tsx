@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { todayRangeAr } from "@/lib/timezone-ar";
 
 export default async function LogisticaDetailPage({
   params,
@@ -31,14 +32,13 @@ export default async function LogisticaDetailPage({
 
   if (!logistica) notFound();
 
+  const today = todayRangeAr();
   const [enviosTotal, enviosHoy] = await Promise.all([
     prisma.envio.count({ where: { cliente: { logisticaId: id } } }),
     prisma.envio.count({
       where: {
         cliente: { logisticaId: id },
-        createdAt: {
-          gte: new Date(new Date().toISOString().slice(0, 10) + "T00:00:00"),
-        },
+        createdAt: today,
       },
     }),
   ]);

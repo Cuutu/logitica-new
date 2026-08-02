@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPanel, requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
-import { createLiquidacion } from "@/lib/liquidaciones/calc";
+import { createLiquidacion, previewLiquidacion } from "@/lib/liquidaciones/calc";
 import { createLiquidacionCliente, previewLiquidacionCliente } from "@/lib/liquidaciones/cliente-calc";
 import { getClienteLiquidacionResumen } from "@/lib/liquidaciones/cliente-saldo";
 import {
@@ -15,6 +15,7 @@ import {
   choferWhereLogistica,
   clienteWhereLogistica,
 } from "@/lib/tenant";
+import { dateKeyAr } from "@/lib/timezone-ar";
 
 function revalidateLiquidaciones() {
   revalidatePath("/admin/liquidaciones");
@@ -74,6 +75,8 @@ export async function generarLiquidacion(input: {
   periodoDesde: string;
   periodoHasta: string;
   notas?: string;
+  colectas?: number;
+  gastosExtras?: { titulo: string; monto: number }[];
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -85,12 +88,16 @@ export async function generarLiquidacion(input: {
     return { error: "Período inválido" };
   }
 
+  const colectas = Math.max(0, Math.floor(Number(input.colectas) || 0));
+
   const result = await createLiquidacion({
     choferId: input.choferId,
     periodoDesde: desde,
     periodoHasta: hasta,
     logisticaId,
     notas: input.notas,
+    colectas,
+    gastosExtras: input.gastosExtras,
   });
 
   if ("error" in result) return result;
@@ -106,6 +113,50 @@ export async function generarLiquidacion(input: {
   revalidateLiquidaciones();
   revalidatePath("/admin/choferes");
   return { success: true, liquidacionId: result.liquidacionId };
+}
+
+export async function previewLiquidacionAction(input: {
+  choferId: string;
+  periodoDesde: string;
+  periodoHasta: string;
+  colectas?: number;
+  gastosExtras?: { titulo: string; monto: number }[];
+}) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const desde = new Date(`${input.periodoDesde}T00:00:00`);
+  const hasta = new Date(`${input.periodoHasta}T23:59:59.999`);
+
+  if (desde > hasta) {
+    return { error: "Período inválido" };
+  }
+
+  const colectas = Math.max(0, Math.floor(Number(input.colectas) || 0));
+
+  const preview = await previewLiquidacion({
+    choferId: input.choferId,
+    periodoDesde: desde,
+    periodoHasta: hasta,
+    logisticaId,
+    colectas,
+    gastosExtras: input.gastosExtras,
+  });
+
+  if ("error" in preview) return preview;
+
+  return {
+    success: true as const,
+    preview: {
+      ...preview,
+      periodoDesde: dateKeyAr(desde),
+      periodoHasta: dateKeyAr(hasta),
+      lineas: preview.lineas.map((l) => ({
+        ...l,
+        fecha: dateKeyAr(l.fecha),
+      })),
+    },
+  };
 }
 
 export async function cerrarLiquidacion(liquidacionId: string) {

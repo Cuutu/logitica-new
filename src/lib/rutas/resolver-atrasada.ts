@@ -2,11 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { todayRange } from "@/lib/rutas/chofer-dia";
 import { isEnvioAbierto } from "@/lib/rutas/pendientes";
 import { rutaWhereLogistica } from "@/lib/tenant";
+import { noonTodayAr } from "@/lib/timezone-ar";
 
 function fechaHoyMediodia() {
-  const fecha = new Date();
-  fecha.setHours(12, 0, 0, 0);
-  return fecha;
+  return noonTodayAr();
 }
 
 export async function resolverRutaAtrasada(rutaId: string, logisticaId: string) {

@@ -23,6 +23,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
+import { formatDateTimeAr } from "@/lib/timezone-ar";
 
 export type EnvioRow = {
   id: string;
@@ -64,12 +65,7 @@ function isBulkSelectable(envio: EnvioRow) {
 }
 
 function formatDate(date: Date) {
-  return new Intl.DateTimeFormat("es-AR", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(date));
+  return formatDateTimeAr(new Date(date));
 }
 
 function envioLabels(envio: EnvioRow) {

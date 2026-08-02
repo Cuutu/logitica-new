@@ -180,6 +180,43 @@ export function SeguimientoLive({
           <TrackingStepper estadoActual={data.estado} />
         </section>
 
+        {data.cola ? (
+          <section
+            className="tukit-enter shrink-0 rounded-2xl border border-[#05BA75]/25 bg-[#05BA75]/10 px-3.5 py-3 backdrop-blur-xl"
+            aria-live="polite"
+          >
+            {data.cola.enviosAntes === 0 ? (
+              <>
+                <p className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#05BA75]/80">
+                  En cola
+                </p>
+                <p className="mt-1 tukit-display text-lg font-semibold tracking-tight text-white">
+                  Tu pedido es el próximo
+                </p>
+                <p className="mt-0.5 text-xs text-white/50">
+                  El repartidor va hacia tu dirección.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#05BA75]/80">
+                  En cola
+                </p>
+                <p className="mt-1 tukit-display text-lg font-semibold tracking-tight text-white">
+                  <span className="tabular-nums text-[#05BA75]">
+                    {data.cola.enviosAntes}
+                  </span>{" "}
+                  envío{data.cola.enviosAntes === 1 ? "" : "s"} antes del tuyo
+                </p>
+                <p className="mt-0.5 text-xs text-white/50">
+                  De {data.cola.totalPendientes} pendiente
+                  {data.cola.totalPendientes === 1 ? "" : "s"} en la ruta
+                </p>
+              </>
+            )}
+          </section>
+        ) : null}
+
         {data.eventos.length > 0 ? (
           <details className="tukit-enter group shrink-0 rounded-2xl border border-white/12 bg-white/[0.05] backdrop-blur-xl">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[10px] font-medium uppercase tracking-[0.2em] text-white/35 [&::-webkit-details-marker]:hidden">

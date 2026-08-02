@@ -606,6 +606,10 @@ model Liquidacion {
   entregas     Int
   fallidos     Int
   rutas        Int
+  /** Colectas cargadas manualmente por la logística al generar. */
+  colectas     Int                @default(0)
+  /** Gastos extras opcionales: [{ titulo, monto }] */
+  gastosExtras Json               @default("[]")
   notas        String?
   cerradaAt    DateTime?
   pagadaAt     DateTime?

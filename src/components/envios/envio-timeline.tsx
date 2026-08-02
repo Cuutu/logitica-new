@@ -1,6 +1,7 @@
 import { ESTADO_ENVIO_LABELS, ESTADO_ENVIO_STYLE } from "@/lib/constants";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
+import { formatDateTimeAr } from "@/lib/timezone-ar";
 
 type Evento = {
   id: string;
@@ -39,13 +40,13 @@ export function EnvioTimeline({ eventos }: { eventos: Evento[] }) {
             <div className="min-w-0 flex-1 pt-0.5">
               <p className="text-sm font-medium">{ESTADO_ENVIO_LABELS[ev.estado]}</p>
               <p className="text-xs text-muted-foreground">
-                {new Intl.DateTimeFormat("es-AR", {
+                {formatDateTimeAr(ev.createdAt, {
                   day: "numeric",
                   month: "short",
                   year: "numeric",
                   hour: "2-digit",
                   minute: "2-digit",
-                }).format(ev.createdAt)}
+                })}
               </p>
               {ev.nota && (
                 <p className="mt-1 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground">

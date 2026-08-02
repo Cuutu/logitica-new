@@ -30,8 +30,6 @@ export function LandingNav({ mode = "home" }: { mode?: "home" | "page" }) {
     return () => window.removeEventListener("scroll", onScroll);
   }, [mode]);
 
-  const productHref = mode === "home" ? "#producto" : "/#producto";
-  const howHref = "/demo";
   const trackHref = mode === "home" ? "#seguimiento" : "/#seguimiento";
 
   return (
@@ -40,13 +38,13 @@ export function LandingNav({ mode = "home" }: { mode?: "home" | "page" }) {
         className={cn(
           "pointer-events-auto mx-auto transition-all duration-300 ease-out",
           compact
-            ? "mt-3 max-w-[min(100%-1.5rem,48rem)] px-0 sm:mt-4"
+            ? "mt-3 max-w-[min(100%-1.5rem,40rem)] px-0 sm:mt-4"
             : "mt-0 max-w-6xl px-5 sm:px-8",
         )}
       >
         <div
           className={cn(
-            "flex items-center justify-between transition-all duration-300 ease-out",
+            "flex items-center justify-between gap-3 transition-all duration-300 ease-out",
             compact
               ? "h-12 rounded-full border border-white/10 bg-[#0a0a0a]/80 px-3 shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:h-14 sm:px-4"
               : "h-16 rounded-none border border-transparent bg-transparent px-0 sm:h-20",
@@ -64,29 +62,11 @@ export function LandingNav({ mode = "home" }: { mode?: "home" | "page" }) {
             )}
           />
 
-          <nav className="flex items-center gap-1 sm:gap-2">
-            <a
-              href={productHref}
-              className={cn(
-                "hidden text-sm text-white/55 transition hover:text-white md:inline",
-                compact ? "rounded-full px-2.5 py-1.5" : "rounded-full px-3 py-2",
-              )}
-            >
-              Producto
-            </a>
-            <a
-              href={howHref}
-              className={cn(
-                "hidden text-sm text-white/55 transition hover:text-white md:inline",
-                compact ? "rounded-full px-2.5 py-1.5" : "rounded-full px-3 py-2",
-              )}
-            >
-              Cómo funciona
-            </a>
+          <nav className="flex shrink-0 items-center gap-1 sm:gap-2">
             <a
               href={trackHref}
               className={cn(
-                "hidden text-sm text-white/55 transition hover:text-white lg:inline",
+                "whitespace-nowrap text-sm text-white/65 transition hover:text-white",
                 compact ? "rounded-full px-2.5 py-1.5" : "rounded-full px-3 py-2",
               )}
             >
@@ -97,7 +77,7 @@ export function LandingNav({ mode = "home" }: { mode?: "home" | "page" }) {
               target="_blank"
               rel="noopener noreferrer"
               className={cn(
-                "hidden border border-[#05BA75]/40 bg-[#05BA75]/10 font-medium text-[#05BA75] transition hover:bg-[#05BA75]/20 sm:inline",
+                "hidden whitespace-nowrap border border-[#05BA75]/40 bg-[#05BA75]/10 font-medium text-[#05BA75] transition hover:bg-[#05BA75]/20 sm:inline",
                 compact
                   ? "rounded-full px-3 py-1.5 text-xs"
                   : "rounded-full px-3.5 py-2 text-sm",
@@ -108,7 +88,7 @@ export function LandingNav({ mode = "home" }: { mode?: "home" | "page" }) {
             <Link
               href={LANDING.loginUrl}
               className={cn(
-                "border border-white/15 font-medium text-white/85 transition hover:border-white/35 hover:text-white",
+                "whitespace-nowrap border border-white/15 font-medium text-white/85 transition hover:border-white/35 hover:text-white",
                 compact
                   ? "rounded-full px-3.5 py-1.5 text-xs sm:text-sm"
                   : "rounded-full px-4 py-2 text-sm",

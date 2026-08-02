@@ -37,12 +37,10 @@ import {
   // Radio,
 } from "lucide-react";
 
+import { todayRangeAr, formatDateAr } from "@/lib/timezone-ar";
+
 function dayRange() {
-  const d = new Date().toISOString().slice(0, 10);
-  return {
-    gte: new Date(`${d}T00:00:00`),
-    lt: new Date(`${d}T23:59:59.999`),
-  };
+  return todayRangeAr();
 }
 
 async function DashboardChart({ logisticaId }: { logisticaId: string }) {
@@ -76,11 +74,12 @@ export default async function AdminDashboardPage() {
   const envioScope = envioWhereLogistica(logisticaId);
   const rutaScope = rutaWhereLogistica(logisticaId);
   const today = dayRange();
-  const fechaLabel = new Intl.DateTimeFormat("es-AR", {
+  const fechaLabel = formatDateAr(new Date(), {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(new Date());
+    year: undefined,
+  });
 
   const [
     counts,

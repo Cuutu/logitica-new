@@ -20,6 +20,64 @@ export function parseDatetimeLocalAsAr(
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
+/** Fecha calendario YYYY-MM-DD en zona AR. */
+export function dateKeyAr(d = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: AR_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** Suma días a una key YYYY-MM-DD (calendario, sin TZ drift). */
+export function addDaysToDateKey(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d! + days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+/** Interpreta YYYY-MM-DD como día calendario AR → inicio del día. */
+export function parseDateKeyAsArStart(dateKey: string): Date {
+  return new Date(`${dateKey}T00:00:00${AR_OFFSET}`);
+}
+
+/** Fin exclusivo del día siguiente (rangos Prisma `lt`). */
+export function parseDateKeyAsArEndExclusive(dateKey: string): Date {
+  return parseDateKeyAsArStart(addDaysToDateKey(dateKey, 1));
+}
+
+/** Rango de un día calendario AR: `[gte, lt)`. */
+export function dayRangeAr(dateKey?: string): { gte: Date; lt: Date } {
+  const key = dateKey ?? dateKeyAr();
+  return {
+    gte: parseDateKeyAsArStart(key),
+    lt: parseDateKeyAsArEndExclusive(key),
+  };
+}
+
+/** “Hoy” en Argentina. */
+export function todayRangeAr(now = new Date()): { gte: Date; lt: Date } {
+  return dayRangeAr(dateKeyAr(now));
+}
+
+/** Inicio del día de hoy en AR. */
+export function startOfTodayAr(now = new Date()): Date {
+  return todayRangeAr(now).gte;
+}
+
+/** Mediodía de hoy en AR (guardar `fecha` de ruta sin drift TZ). */
+export function noonTodayAr(now = new Date()): Date {
+  const key = dateKeyAr(now);
+  return new Date(`${key}T12:00:00${AR_OFFSET}`);
+}
+
 /** Valor para input `datetime-local` desde Date, en hora AR. */
 export function toDatetimeLocalAr(d: Date | null | undefined): string {
   if (!d) return "";
@@ -48,6 +106,7 @@ export function formatTimeAr(
     timeZone: AR_TZ,
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
     ...opts,
   }).format(d);
 }
@@ -62,6 +121,21 @@ export function formatDateTimeAr(
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
+    ...opts,
+  }).format(d);
+}
+
+/** Fecha calendario en AR (sin hora). */
+export function formatDateAr(
+  d: Date,
+  opts?: Intl.DateTimeFormatOptions,
+): string {
+  return new Intl.DateTimeFormat("es-AR", {
+    timeZone: AR_TZ,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
     ...opts,
   }).format(d);
 }
@@ -79,29 +153,6 @@ export function formatVentanaChofer(
   return `Desde ${formatTimeAr(desde!)}`;
 }
 
-/** Fecha calendario YYYY-MM-DD en zona AR. */
-export function dateKeyAr(d = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: AR_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(d);
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
-}
-
-/** Suma días a una key YYYY-MM-DD (calendario, sin TZ drift). */
-export function addDaysToDateKey(dateKey: string, days: number): string {
-  const [y, m, d] = dateKey.split("-").map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d! + days));
-  const yy = dt.getUTCFullYear();
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getUTCDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
-}
-
 /** Formato amigable: "mar 14 jul · 19:00" */
 export function formatDatetimeLocalDisplay(value: string): string {
   const d = parseDatetimeLocalAsAr(value);
@@ -113,6 +164,7 @@ export function formatDatetimeLocalDisplay(value: string): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   }).format(d);
 }
 
@@ -196,4 +248,3 @@ export function parseVentanaText(raw: string): string | null {
   const local = `${dateKey}T${hh}:${mm}`;
   return parseDatetimeLocalAsAr(local) ? local : null;
 }
-

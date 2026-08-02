@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { SolutionPage } from "@/components/landing/solution-page";
-import { LANDING } from "@/lib/landing";
 
 export const metadata: Metadata = {
   title: "Software de reparto para Tiendanube",
@@ -51,8 +50,8 @@ export default function TiendanubePage() {
             body: "También podés sumar envíos manuales o por archivo cuando haga falta.",
           },
           {
-            title: "Acceso anticipado",
-            body: `${LANDING.offerMonths} meses sin cargo, sin tarjeta y con acompañamiento.`,
+            title: "Implementación acompañada",
+            body: "Te ayudamos a configurar la operación y a poner en marcha el flujo de reparto.",
           },
         ],
         faqs: [

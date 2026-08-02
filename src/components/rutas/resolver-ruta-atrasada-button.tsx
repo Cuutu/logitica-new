@@ -34,7 +34,11 @@ export function ResolverRutaAtrasadaButton({
         type="button"
         variant={compact ? "outline" : "default"}
         size="sm"
-        className={compact ? "shrink-0" : undefined}
+        className={
+          compact
+            ? "h-9 w-full shrink-0 sm:w-auto"
+            : undefined
+        }
         disabled={pending}
         onClick={(e) => {
           e.preventDefault();

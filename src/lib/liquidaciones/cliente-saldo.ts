@@ -12,6 +12,7 @@ import {
   saldoPendiente,
   totalACobrar,
 } from "@/lib/liquidaciones/cliente-liquidacion-utils";
+import { dateKeyAr } from "@/lib/timezone-ar";
 
 export type EnvioSinLiquidarRow = {
   id: string;
@@ -49,7 +50,7 @@ export type ClienteLiquidacionResumen = {
 };
 
 function fmtDate(d: Date) {
-  return d.toISOString().slice(0, 10);
+  return dateKeyAr(d);
 }
 
 function buildPorZona(envios: EnvioSinLiquidarRow[]) {

@@ -1,10 +1,10 @@
 import { LANDING, siteUrl, LANDING_FAQ } from "@/lib/landing";
 import { MarketingShell } from "./marketing-shell";
 import { HeroSection } from "./hero-section";
-import { ProductSection } from "./product-section";
-import { ProductShowcase } from "./product-showcase";
+import { FeaturesShowcase } from "./features-showcase";
+import { SupportSection } from "./support-section";
+import { PainSection } from "./pain-section";
 import { IntegrationsSection } from "./integrations-section";
-import { HowItWorksSection } from "./how-it-works-section";
 import { TrackingLookupSection } from "./tracking-lookup-section";
 import { FaqSection } from "./faq-section";
 import { OfferSection } from "./offer-section";
@@ -35,9 +35,10 @@ export function LandingPage() {
               description: LANDING.seo.description,
               offers: {
                 "@type": "Offer",
-                price: "0",
                 priceCurrency: "ARS",
-                description: `Acceso anticipado: ${LANDING.offerMonths} meses sin cargo`,
+                description:
+                  "Propuesta según volumen de paquetes y necesidades de la operación.",
+                availability: "https://schema.org/OnlineOnly",
               },
             },
             {
@@ -58,19 +59,10 @@ export function LandingPage() {
       <main>
         <HeroSection />
 
-        <div className="relative mx-auto max-w-6xl border-t border-white/[0.06] px-5 py-10 sm:px-8 sm:py-12">
-          <p className="tukit-body max-w-2xl text-sm leading-relaxed text-white/40 sm:text-[15px]">
-            {LANDING.audienceLine}
-          </p>
-          <p className="tukit-body mt-2 max-w-2xl text-sm leading-relaxed text-white/30">
-            {LANDING.audienceAlt}
-          </p>
-        </div>
-
-        <ProductSection />
-        <ProductShowcase />
+        <FeaturesShowcase />
+        <SupportSection />
+        <PainSection />
         <IntegrationsSection />
-        <HowItWorksSection />
         <TrackingLookupSection />
         <FaqSection />
         <OfferSection />

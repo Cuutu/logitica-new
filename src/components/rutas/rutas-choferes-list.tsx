@@ -30,61 +30,130 @@ type EnvioPendiente = {
 
 function ProgressBar({ pct }: { pct: number }) {
   return (
-    <div className="mt-2.5 flex items-center gap-3">
+    <div className="flex items-center gap-2.5">
       <div
-        className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+        className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-emerald-950/80"
         role="progressbar"
         aria-valuenow={pct}
         aria-valuemin={0}
         aria-valuemax={100}
       >
         <div
-          className={cn(
-            "h-full rounded-full transition-[width] duration-500",
-            pct >= 80
-              ? "bg-primary"
-              : pct >= 40
-                ? "bg-amber-500"
-                : "bg-primary/80",
-          )}
-          style={{ width: `${pct}%` }}
+          className="h-full rounded-full bg-primary transition-[width] duration-500"
+          style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
         />
       </div>
-      <span className="shrink-0 text-sm font-bold tabular-nums">{pct}%</span>
+      <span className="w-9 shrink-0 text-right text-sm font-semibold tabular-nums text-foreground">
+        {pct}%
+      </span>
     </div>
   );
+}
+
+function estadoBadge(chofer: ChoferRutaHoy): {
+  label: string;
+  className: string;
+} | null {
+  if (chofer.sinRuta) return null;
+
+  if (chofer.enCurso || chofer.rutas.some((r) => r.estado === "EN_CURSO")) {
+    return {
+      label: "En curso",
+      className:
+        "border-transparent bg-primary/15 text-primary hover:bg-primary/15",
+    };
+  }
+
+  if (
+    chofer.rutas.length > 0 &&
+    chofer.rutas.every((r) => r.estado === "FINALIZADA")
+  ) {
+    return {
+      label: "Finalizada",
+      className:
+        "border-transparent bg-muted text-muted-foreground hover:bg-muted",
+    };
+  }
+
+  if (chofer.rutas.some((r) => r.estado === "PLANIFICADA")) {
+    return {
+      label: "Planificada",
+      className:
+        "border-transparent bg-sky-500/12 text-sky-300/90 hover:bg-sky-500/12",
+    };
+  }
+
+  return {
+    label: "Finalizada",
+    className:
+      "border-transparent bg-muted text-muted-foreground hover:bg-muted",
+  };
+}
+
+function progressLabel(chofer: ChoferRutaHoy) {
+  const n = chofer.entregados;
+  const unit = n === 1 ? "entregado" : "entregados";
+  return `${n} de ${chofer.total} ${unit}`;
 }
 
 function ChoferConRuta({ chofer }: { chofer: ChoferRutaHoy }) {
   const href = chofer.primaryRutaId
     ? `/admin/rutas/${chofer.primaryRutaId}`
     : "/admin/rutas";
+  const badge = estadoBadge(chofer);
 
   return (
     <Link
       href={href}
-      className="surface-card flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30"
+      className="surface-card group flex flex-col gap-3 rounded-2xl px-4 py-3.5 transition-colors hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 md:flex-row md:items-center md:gap-5"
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-        <Truck className="size-4" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="font-medium">{chofer.nombre}</p>
-          <Badge
-            variant={chofer.enCurso ? "default" : "secondary"}
-            className="text-[10px]"
-          >
-            {chofer.enCurso ? "En curso" : "Finalizada"}
-          </Badge>
+      <div className="flex min-w-0 flex-1 items-center gap-3 md:max-w-[280px] md:flex-none lg:max-w-[320px]">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <Truck className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="truncate font-semibold text-foreground">
+              {chofer.nombre}
+            </p>
+            {badge ? (
+              <Badge
+                variant="secondary"
+                className={cn("text-[10px] font-medium", badge.className)}
+              >
+                {badge.label}
+              </Badge>
+            ) : null}
+          </div>
+          {chofer.pendientes > 0 ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {chofer.pendientes} pendiente
+              {chofer.pendientes === 1 ? "" : "s"}
+              {chofer.enCamino > 0
+                ? ` · ${chofer.enCamino} en camino`
+                : ""}
+            </p>
+          ) : chofer.enCamino > 0 ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {chofer.enCamino} en camino
+            </p>
+          ) : null}
         </div>
-        <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-          {chofer.entregados}/{chofer.total} entregados
-          {chofer.enCamino > 0 ? ` · ${chofer.enCamino} en camino` : ""}
-        </p>
-        <ProgressBar pct={chofer.progress} />
       </div>
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+
+      <div className="min-w-0 flex-1 pl-[3.25rem] md:pl-0">
+        <p className="text-xs tabular-nums text-muted-foreground">
+          {progressLabel(chofer)}
+        </p>
+        <div className="mt-1.5">
+          <ProgressBar pct={chofer.progress} />
+        </div>
+      </div>
+
+      <ChevronRight
+        className="hidden size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 md:block"
+        aria-hidden
+      />
     </Link>
   );
 }
@@ -144,7 +213,10 @@ function AsignarEnviosDialog({
         if (!next) setSelected([]);
       }}
     >
-      <DialogContent className="flex max-h-[min(85dvh,560px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md" showCloseButton>
+      <DialogContent
+        className="flex max-h-[min(85dvh,560px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        showCloseButton
+      >
         <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
           <DialogTitle>Asignar a {chofer.nombre}</DialogTitle>
           <DialogDescription>
@@ -175,7 +247,9 @@ function AsignarEnviosDialog({
                         className="mt-0.5"
                       />
                       <span className="min-w-0">
-                        <span className="block text-sm font-medium">{barrio}</span>
+                        <span className="block text-sm font-medium">
+                          {barrio}
+                        </span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {calle}
                         </span>
@@ -188,7 +262,7 @@ function AsignarEnviosDialog({
           )}
         </div>
 
-        <div className="shrink-0 flex gap-2 border-t p-3">
+        <div className="flex shrink-0 gap-2 border-t p-3">
           <Button
             type="button"
             variant="outline"
@@ -226,14 +300,14 @@ function ChoferSinRuta({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="surface-card flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+        className="surface-card flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-          <Truck className="size-4" />
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+          <Truck className="size-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-medium">{chofer.nombre}</p>
-          <p className="text-xs text-muted-foreground">Sin paradas</p>
+          <p className="font-semibold text-foreground">{chofer.nombre}</p>
+          <p className="text-xs text-muted-foreground">Sin ruta asignada</p>
         </div>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </button>
@@ -248,6 +322,12 @@ function ChoferSinRuta({
   );
 }
 
+function sectionSubtitle(conRuta: number, total: number) {
+  if (total === 0) return "Sin choferes asignados";
+  if (conRuta === 0) return "Sin choferes con ruta asignada";
+  return `${conRuta} de ${total} con ruta asignada`;
+}
+
 export function RutasChoferesList({
   choferes,
   enviosPendientes,
@@ -259,13 +339,18 @@ export function RutasChoferesList({
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-        Choferes hoy ({conParadas.length}/{choferes.length})
-      </h2>
+      <div>
+        <h2 className="text-base font-semibold text-foreground">
+          Choferes de hoy
+        </h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {sectionSubtitle(conParadas.length, choferes.length)}
+        </p>
+      </div>
 
       <ul className="space-y-2">
         {choferes.length === 0 ? (
-          <li className="surface-muted rounded-xl p-8 text-center text-sm text-muted-foreground">
+          <li className="surface-muted rounded-2xl p-8 text-center text-sm text-muted-foreground">
             No hay choferes activos.
           </li>
         ) : (

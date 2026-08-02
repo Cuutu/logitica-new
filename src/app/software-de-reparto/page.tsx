@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { SolutionPage } from "@/components/landing/solution-page";
-import { LANDING } from "@/lib/landing";
 
 export const metadata: Metadata = {
   title: "Software de reparto y última milla",
@@ -52,7 +51,7 @@ export default function SoftwareDeRepartoPage() {
           },
           {
             title: "Puesta en marcha acompañada",
-            body: `${LANDING.offerMonths} meses sin cargo para probar con tu operación real.`,
+            body: "Te ayudamos a configurar canales, choferes y el flujo del día a día.",
           },
         ],
         faqs: [
@@ -62,7 +61,7 @@ export default function SoftwareDeRepartoPage() {
           },
           {
             q: "¿Necesito cambiar todo de un día para el otro?",
-            a: "No. El acceso anticipado incluye acompañamiento para configurar la operación de forma gradual.",
+            a: "No. Incluye acompañamiento para configurar la operación de forma gradual.",
           },
           {
             q: "¿El cliente final usa una app?",

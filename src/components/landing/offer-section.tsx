@@ -5,40 +5,35 @@ export function OfferSection() {
   return (
     <section
       id="oferta"
-      className="border-t border-white/[0.06] py-20 sm:py-28"
+      className="border-t border-white/[0.06] py-12 sm:py-16 lg:py-[4.25rem]"
     >
-      <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-white/[0.07] via-white/[0.02] to-transparent px-6 py-12 sm:px-12 sm:py-16">
-          <div className="pointer-events-none absolute -right-16 top-1/2 h-64 w-64 -translate-y-1/2 rounded-full bg-[#05BA75]/15 blur-3xl" />
+      <div className="mx-auto max-w-6xl pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] sm:pl-[max(2rem,env(safe-area-inset-left))] sm:pr-[max(2rem,env(safe-area-inset-right))]">
+        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-white/[0.07] via-white/[0.02] to-transparent px-5 py-7 sm:px-10 sm:py-9">
+          <div className="pointer-events-none absolute -right-16 top-1/2 h-56 w-56 -translate-y-1/2 rounded-full bg-[#05BA75]/15 blur-3xl" />
 
-          <div className="relative grid gap-10 lg:grid-cols-[1.2fr_0.9fr] lg:items-start">
-            <div>
+          <div className="relative grid min-w-0 gap-7 lg:grid-cols-[1.2fr_0.9fr] lg:items-center lg:gap-10">
+            <div className="min-w-0">
               <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#05BA75]">
-                Acceso anticipado
+                Hablemos de tu operación
               </p>
-              <h2 className="tukit-display mt-4 text-[clamp(2rem,5vw,3.1rem)] font-bold leading-[1.05] tracking-tight">
-                Probá tukit.app durante {LANDING.offerMonths} meses sin cargo.
+              <h2 className="tukit-display mt-2.5 text-balance text-[clamp(1.75rem,5.5vw,2.85rem)] font-bold leading-[1.08] tracking-tight text-white sm:mt-3 sm:leading-[1.05]">
+                Veamos cómo Tukit se adapta a tu operación
               </h2>
-              <p className="tukit-body mt-4 max-w-lg text-base leading-relaxed text-white/50">
-                Te ayudamos a configurar tu operación, conectar tus canales y
-                empezar a gestionar tus repartos desde un solo lugar.
+              <p className="tukit-body mt-3.5 max-w-lg text-[15px] leading-relaxed text-white/[0.68] sm:mt-3 sm:text-base sm:text-white/70">
+                Coordiná una demo y te mostramos cómo organizar envíos, rutas,
+                choferes, seguimiento y liquidaciones desde un solo lugar.
               </p>
-              {LANDING.earlyAccessNote ? (
-                <p className="tukit-body mt-4 max-w-lg text-sm text-white/40">
-                  {LANDING.earlyAccessNote}
-                </p>
-              ) : null}
             </div>
 
-            <div>
-              <ul className="space-y-3">
+            <div className="min-w-0">
+              <ul className="space-y-2.5">
                 {LANDING_OFFER_POINTS.map((point) => (
                   <li
                     key={point}
-                    className="flex items-start gap-3 text-sm text-white/65"
+                    className="flex items-start gap-3 text-sm text-white/75"
                   >
                     <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#05BA75]" />
-                    {point}
+                    <span className="min-w-0">{point}</span>
                   </li>
                 ))}
               </ul>
@@ -47,12 +42,11 @@ export function OfferSection() {
                 href={LANDING.whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="tukit-btn-primary mt-8 w-full sm:w-auto"
+                className="tukit-btn-primary mt-3.5 min-h-11 w-full sm:mt-4 sm:w-auto"
               >
-                {LANDING.ctaPrimary}
-                <ArrowRight className="size-4" />
+                {LANDING.ctaDemo}
+                <ArrowRight className="size-4 shrink-0" />
               </a>
-              <p className="mt-3 text-xs text-white/35">{LANDING.trustLine}</p>
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown } from "lucide-react";
@@ -18,11 +18,25 @@ type TarifaRow = {
   montoPorColecta: number;
 };
 
-export function TarifasChoferTable({ rows }: { rows: TarifaRow[] }) {
-  const [sectionOpen, setSectionOpen] = useState(true);
+export function TarifasChoferTable({
+  rows,
+  defaultOpen = false,
+  focusChoferId = null,
+}: {
+  rows: TarifaRow[];
+  defaultOpen?: boolean;
+  focusChoferId?: string | null;
+}) {
+  const [sectionOpen, setSectionOpen] = useState(
+    defaultOpen || Boolean(focusChoferId),
+  );
+
+  useEffect(() => {
+    if (focusChoferId) setSectionOpen(true);
+  }, [focusChoferId]);
 
   return (
-    <div className="surface-card overflow-hidden">
+    <div id="tarifas-chofer" className="surface-card overflow-hidden">
       <button
         type="button"
         className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
@@ -53,7 +67,11 @@ export function TarifasChoferTable({ rows }: { rows: TarifaRow[] }) {
         ) : (
           <ul className="divide-y border-t">
             {rows.map((row) => (
-              <ChoferTarifaItem key={row.choferId} row={row} />
+              <ChoferTarifaItem
+                key={row.choferId}
+                row={row}
+                defaultOpen={focusChoferId === row.choferId}
+              />
             ))}
           </ul>
         )
@@ -62,12 +80,22 @@ export function TarifasChoferTable({ rows }: { rows: TarifaRow[] }) {
   );
 }
 
-function ChoferTarifaItem({ row }: { row: TarifaRow }) {
+function ChoferTarifaItem({
+  row,
+  defaultOpen = false,
+}: {
+  row: TarifaRow;
+  defaultOpen?: boolean;
+}) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [pending, startTransition] = useTransition();
   const [entrega, setEntrega] = useState(String(row.montoPorEntrega || ""));
   const [colecta, setColecta] = useState(String(row.montoPorColecta || ""));
+
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
 
   const hasTarifa = row.montoPorEntrega > 0 || row.montoPorColecta > 0;
 
@@ -88,7 +116,7 @@ function ChoferTarifaItem({ row }: { row: TarifaRow }) {
   }
 
   return (
-    <li>
+    <li id={`tarifa-${row.choferId}`}>
       <button
         type="button"
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"

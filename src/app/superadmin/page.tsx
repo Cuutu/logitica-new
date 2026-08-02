@@ -3,13 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/tenant";
 import { PageHeader } from "@/components/admin/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { todayRangeAr } from "@/lib/timezone-ar";
 
 function dayRange() {
-  const d = new Date().toISOString().slice(0, 10);
-  return {
-    gte: new Date(`${d}T00:00:00`),
-    lt: new Date(`${d}T23:59:59.999`),
-  };
+  return todayRangeAr();
 }
 
 export default async function SuperAdminDashboardPage() {

@@ -18,6 +18,7 @@ import {
   envioWhereLogistica,
   rutaWhereLogistica,
 } from "@/lib/tenant";
+import { dateKeyAr, formatDateAr } from "@/lib/timezone-ar";
 import type { MapPoint } from "@/lib/map-utils";
 import { RutaDetailMapPanel } from "@/components/rutas/ruta-detail-map-panel";
 
@@ -80,13 +81,14 @@ export default async function RutaDetailPage({ params }: PageProps) {
     ? Math.round(((entregados + fallidos) / ruta.envios.length) * 100)
     : 0;
 
-  const fechaLabel = new Intl.DateTimeFormat("es-AR", {
+  const fechaLabel = formatDateAr(ruta.fecha, {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(ruta.fecha);
+    year: undefined,
+  });
 
-  const fechaInput = ruta.fecha.toISOString().slice(0, 10);
+  const fechaInput = dateKeyAr(ruta.fecha);
 
   return (
     <div className="space-y-6">

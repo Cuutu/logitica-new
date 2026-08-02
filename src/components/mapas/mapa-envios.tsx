@@ -15,6 +15,8 @@ type MapaEnviosProps = {
   onHighlight?: (id: string | null) => void;
   selectedIds?: Set<string>;
   onToggleSelect?: (id: string) => void;
+  /** Espacio inferior para toolbar de selección flotante (ficha mobile). */
+  selectionToolbarActive?: boolean;
 };
 
 const MapaEnviosClient = dynamic(

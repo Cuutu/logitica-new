@@ -7,6 +7,8 @@ import {
   type MapPoint,
   type MapRouteLayer,
 } from "@/lib/map-utils";
+import { fetchRoadRouteForStops } from "@/lib/routing/route-road";
+import { depositoStart, getDepositoLogistica } from "@/lib/logistica-deposito";
 
 function straightGeometry(
   stops: { lat: number; lng: number }[],
@@ -23,13 +25,14 @@ export type MapaRutasHoyData = {
 };
 
 /**
- * Mapa del día: puntos + líneas rectas entre paradas.
+ * Mapa del día: puntos + geometría por calle (OSRM).
+ * Fallback a línea recta punteada si el routing falla.
  * Incluye pendientes sin asignar para asignar desde mapa.
  */
 export async function getMapaRutasHoy(
   logisticaId: string,
 ): Promise<MapaRutasHoyData> {
-  const [rutasRaw, pendientesRaw] = await Promise.all([
+  const [rutasRaw, pendientesRaw, deposito] = await Promise.all([
     prisma.ruta.findMany({
       where: {
         ...rutaWhereLogistica(logisticaId),
@@ -70,8 +73,10 @@ export async function getMapaRutasHoy(
         estado: true,
       },
     }),
+    getDepositoLogistica(logisticaId),
   ]);
 
+  const start = depositoStart(deposito);
   const rutasConEnvios = rutasRaw.filter((r) => r.envios.length > 0);
   const allEnvios = [
     ...rutasConEnvios.flatMap((r) => r.envios),
@@ -86,7 +91,6 @@ export async function getMapaRutasHoy(
   );
 
   const points: MapPoint[] = [];
-  const routes: MapRouteLayer[] = [];
 
   for (const e of pendientesRaw) {
     const c = coordsById.get(e.id) ?? e;
@@ -121,30 +125,55 @@ export async function getMapaRutasHoy(
         choferNombre,
       });
     }
+  }
 
-    const enviosConCoords = ruta.envios
-      .map((e) => {
-        const c = coordsById.get(e.id) ?? e;
-        return c.lat != null && c.lng != null
-          ? { lat: c.lat, lng: c.lng }
-          : null;
-      })
-      .filter((e): e is { lat: number; lng: number } => e != null);
+  const routes: MapRouteLayer[] = await Promise.all(
+    rutasConEnvios.map(async (ruta) => {
+      const color = colorByChofer.get(ruta.choferId)!;
+      const choferNombre = ruta.chofer.user.nombre;
 
-    if (enviosConCoords.length >= 2) {
-      routes.push({
+      const stops = ruta.envios
+        .map((e) => {
+          const c = coordsById.get(e.id) ?? e;
+          return c.lat != null && c.lng != null
+            ? { id: e.id, lat: c.lat, lng: c.lng }
+            : null;
+        })
+        .filter((e): e is { id: string; lat: number; lng: number } => e != null);
+
+      const fallback = straightGeometry(stops);
+      if (stops.length < 1) {
+        return {
+          id: ruta.id,
+          color,
+          label: choferNombre,
+          geometry: fallback,
+          dashed: true,
+        };
+      }
+
+      const road = await fetchRoadRouteForStops({
+        start,
+        stops,
+        orderedIds: stops.map((s) => s.id),
+      });
+
+      return {
         id: ruta.id,
         color,
         label: choferNombre,
-        geometry: straightGeometry(enviosConCoords),
-        dashed: true,
-      });
-    }
-  }
+        geometry:
+          road?.geometry && road.geometry.length > 1
+            ? road.geometry
+            : fallback,
+        dashed: !(road?.geometry && road.geometry.length > 1),
+      };
+    }),
+  );
 
   return {
     points,
-    routes,
+    routes: routes.filter((r) => r.geometry.length > 1),
     paradaCount: points.filter((p) => p.rutaId).length,
     choferCount: choferIds.length,
     pendienteCount: points.filter((p) => !p.rutaId).length,

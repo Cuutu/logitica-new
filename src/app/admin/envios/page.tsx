@@ -17,6 +17,7 @@ import {
   envioWhereLogistica,
 } from "@/lib/tenant";
 import { todayRange } from "@/lib/rutas/chofer-dia";
+import { dayRangeAr } from "@/lib/timezone-ar";
 
 type PageProps = {
   searchParams: Promise<{
@@ -33,10 +34,8 @@ function buildWhere(filters: Filters, logisticaId: string): Prisma.EnvioWhereInp
   if (filters.estado) where.estado = filters.estado;
   if (filters.clienteId) where.clienteId = filters.clienteId;
 
-  if (filters.fecha) {
-    const start = new Date(`${filters.fecha}T00:00:00`);
-    const end = new Date(`${filters.fecha}T23:59:59.999`);
-    where.createdAt = { gte: start, lt: end };
+  if (filters.fecha && /^\d{4}-\d{2}-\d{2}$/.test(filters.fecha)) {
+    where.createdAt = dayRangeAr(filters.fecha);
   }
 
   if (filters.q?.trim()) {

@@ -1,12 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import type { EstadoEnvio } from "@/generated/prisma/client";
+import { todayRangeAr } from "@/lib/timezone-ar";
 
+/** Rango de “hoy” en horario Argentina (America/Argentina/Buenos_Aires). */
 export function todayRange() {
-  const d = new Date().toISOString().slice(0, 10);
-  return {
-    gte: new Date(`${d}T00:00:00`),
-    lt: new Date(`${d}T23:59:59.999`),
-  };
+  return todayRangeAr();
 }
 
 export type ParadaDia = {

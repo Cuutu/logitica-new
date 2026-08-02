@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Map, Loader2 } from "lucide-react";
+import { Map, Loader2, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/page-header";
 import {
@@ -19,6 +19,7 @@ import { AsignarChoferEnvioDialog } from "@/components/envios/asignar-chofer-env
 import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
 import { desasignarEnvios } from "@/app/admin/envios/actions";
 import { useAdminPanel } from "@/components/admin/admin-panel-context";
+import { cn } from "@/lib/utils";
 
 type ChoferOption = { id: string; nombre: string };
 
@@ -30,7 +31,13 @@ type Props = {
   children: React.ReactNode;
 };
 
-function ChoferLegend({ points }: { points: MapPoint[] }) {
+function ChoferLegend({
+  points,
+  pendienteCount,
+}: {
+  points: MapPoint[];
+  pendienteCount?: number;
+}) {
   const choferes = useMemo(() => {
     const seen = new Set<string>();
     const items: { nombre: string; color: string }[] = [];
@@ -42,27 +49,126 @@ function ChoferLegend({ points }: { points: MapPoint[] }) {
     return items.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   }, [points]);
 
-  const pendientes = points.some((p) => !p.rutaId && p.estado === "PENDIENTE");
+  const pendientes =
+    (pendienteCount ?? 0) > 0 ||
+    points.some(
+      (p) =>
+        !p.rutaId &&
+        (p.estado === "PENDIENTE" || p.estado === "REPROGRAMADO"),
+    );
 
   if (choferes.length === 0 && !pendientes) return null;
 
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-2 border-b border-border/60 bg-muted/20 px-4 py-3 text-xs">
-      {pendientes ? (
-        <span className="flex items-center gap-1.5">
-          <span className="size-3 shrink-0 rounded-full bg-slate-400" />
-          <span className="font-medium">Sin asignar</span>
-        </span>
-      ) : null}
-      {choferes.map((c) => (
-        <span key={c.nombre} className="flex items-center gap-1.5">
+    <div className="space-y-2 border-b border-border/60 bg-muted/15 px-4 py-3">
+      <div className="-mx-1 flex gap-2 overflow-x-auto overscroll-x-contain px-1 pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {pendientes ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/50 bg-card/60 px-2.5 py-1 text-xs font-medium text-foreground">
+            <span className="size-2.5 shrink-0 rounded-full bg-slate-400" />
+            Sin asignar
+          </span>
+        ) : null}
+        {choferes.map((c) => (
           <span
-            className="size-3 shrink-0 rounded-full"
-            style={{ backgroundColor: c.color }}
-          />
-          <span className="font-medium">{c.nombre}</span>
-        </span>
-      ))}
+            key={c.nombre}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/50 bg-card/60 px-2.5 py-1 text-xs font-medium text-foreground"
+          >
+            <span
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: c.color }}
+            />
+            {c.nombre}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MapaSeleccionToolbar({
+  count,
+  canAsignar,
+  canDesasignar,
+  actionPending,
+  onClear,
+  onDesasignar,
+  onAsignar,
+  selectedIds,
+}: {
+  count: number;
+  canAsignar: boolean;
+  canDesasignar: boolean;
+  actionPending: boolean;
+  onClear: () => void;
+  onDesasignar: () => void;
+  onAsignar: () => void;
+  selectedIds: string[];
+}) {
+  return (
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-0 z-[1100] px-3",
+        "pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+      )}
+    >
+      <div
+        role="toolbar"
+        aria-label="Acciones de selección"
+        className={cn(
+          "pointer-events-auto rounded-2xl border border-border/70 bg-card p-2 shadow-[0_8px_28px_rgba(0,0,0,0.4)]",
+          "flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center min-[400px]:justify-between",
+          "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200",
+        )}
+      >
+        <p className="min-w-0 shrink px-1 text-sm font-medium tabular-nums text-foreground max-[399px]:text-center">
+          {count} seleccionado{count === 1 ? "" : "s"}
+        </p>
+        <div className="flex flex-wrap items-center justify-end gap-1.5 max-[399px]:justify-center">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={onClear}
+            disabled={actionPending}
+            aria-label="Limpiar selección"
+            className="h-10 gap-1.5 px-2.5"
+          >
+            <X className="size-3.5" aria-hidden />
+            Limpiar
+          </Button>
+          {canDesasignar ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={actionPending}
+              onClick={onDesasignar}
+              className="h-10 px-2.5"
+            >
+              Desasignar
+            </Button>
+          ) : null}
+          {canAsignar ? (
+            <>
+              <AsignarAutomaticoButton
+                envioIds={selectedIds}
+                label="Autoasignar"
+                icon={<Sparkles className="size-3.5" aria-hidden />}
+                className="h-10 gap-1.5 px-2.5 text-[0.8rem] max-[360px]:px-2"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={actionPending}
+                onClick={onAsignar}
+                className="h-10 px-3 font-semibold"
+              >
+                Asignar
+              </Button>
+            </>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -130,6 +236,7 @@ export function RutasMapaHoy({
   const canDesasignar =
     selectedAsignados.length > 0 &&
     selectedAsignados.length === selectedIds.size;
+  const hasSelection = canWrite && selectedIds.size > 0;
 
   function clearSelection() {
     setSelectedIds(new Set());
@@ -155,9 +262,9 @@ export function RutasMapaHoy({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 md:space-y-8">
       <PageHeader title="Rutas" actionsAlign="title">
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex h-9 shrink-0 items-center gap-2">
           <DepositoConfigSheet deposito={deposito} />
           <button
             type="button"
@@ -183,70 +290,47 @@ export function RutasMapaHoy({
             </p>
           ) : (
             <>
-              <ChoferLegend points={points} />
-              {canWrite ? (
-                <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
-                  Tocá pines para seleccionar · pendientes o asignados (mismo
-                  tipo)
-                  {mapa?.pendienteCount
-                    ? ` · ${mapa.pendienteCount} sin asignar`
-                    : ""}
-                </p>
-              ) : null}
-              <MapaEnvios
+              <ChoferLegend
                 points={points}
-                routes={routes}
-                height="min(60vh, 520px)"
-                showLegend={false}
-                selectedIds={canWrite ? selectedIds : undefined}
-                onToggleSelect={canWrite ? toggleSelect : undefined}
+                pendienteCount={mapa?.pendienteCount}
               />
-              {canWrite && selectedIds.size > 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
-                  <p className="text-sm font-medium tabular-nums">
-                    {selectedIds.size} seleccionado
-                    {selectedIds.size === 1 ? "" : "s"}
+              {canWrite ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
+                  <p className="text-xs text-muted-foreground">
+                    Tocá los pines para seleccionar
                   </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={clearSelection}
-                      disabled={actionPending}
-                    >
-                      Limpiar
-                    </Button>
-                    {canDesasignar ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={actionPending}
-                        onClick={desasignarSeleccion}
-                      >
-                        Desasignar
-                      </Button>
-                    ) : null}
-                    {canAsignar ? (
-                      <>
-                        <AsignarAutomaticoButton
-                          envioIds={[...selectedIds]}
-                          label="Auto"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={actionPending}
-                          onClick={() => setAsignarOpen(true)}
-                        >
-                          Asignar
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
+                  {mapa?.pendienteCount ? (
+                    <span className="inline-flex rounded-full border border-border/50 bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground">
+                      {mapa.pendienteCount === 1
+                        ? "1 sin asignar"
+                        : `${mapa.pendienteCount} sin asignar`}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
+              <div className="relative">
+                <MapaEnvios
+                  points={points}
+                  routes={routes}
+                  height="min(60vh, 520px)"
+                  showLegend={false}
+                  selectedIds={canWrite ? selectedIds : undefined}
+                  onToggleSelect={canWrite ? toggleSelect : undefined}
+                  selectionToolbarActive={hasSelection}
+                />
+                {hasSelection ? (
+                  <MapaSeleccionToolbar
+                    count={selectedIds.size}
+                    canAsignar={canAsignar}
+                    canDesasignar={canDesasignar}
+                    actionPending={actionPending}
+                    onClear={clearSelection}
+                    onDesasignar={desasignarSeleccion}
+                    onAsignar={() => setAsignarOpen(true)}
+                    selectedIds={[...selectedIds]}
+                  />
+                ) : null}
+              </div>
             </>
           )}
         </div>
