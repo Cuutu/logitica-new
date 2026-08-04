@@ -9,7 +9,7 @@ import { canMarcarEntrega, isMarcarEventoIdempotent } from "@/lib/envio/marcar-e
 import { parseDni } from "@/lib/envio/dni";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
 import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
-import { formatVentana } from "@/lib/email/templates/utils";
+import { iniciarRutaConEnviosEnCamino } from "@/lib/rutas/iniciar";
 
 async function requireChoferAction() {
   const session = await auth();
@@ -44,8 +44,9 @@ async function uploadBlob(file: File, prefix: string) {
 
 export async function salirARuta(rutaId?: string) {
   const session = await requireChoferAction();
+  const choferId = session.user.choferId!;
 
-  const rutaIds = rutaId ? [rutaId] : await getChoferRutaIdsHoy(session.user.choferId!);
+  const rutaIds = rutaId ? [rutaId] : await getChoferRutaIdsHoy(choferId);
   if (rutaIds.length === 0) {
     return { error: "No hay rutas activas hoy" };
   }
@@ -53,57 +54,64 @@ export async function salirARuta(rutaId?: string) {
   const rutas = await prisma.ruta.findMany({
     where: {
       id: { in: rutaIds },
-      choferId: session.user.choferId,
-      estado: "EN_CURSO",
+      choferId,
+      estado: { in: ["PLANIFICADA", "EN_CURSO"] },
+      finishedAt: null,
     },
-    include: { envios: true },
+    include: {
+      envios: {
+        select: {
+          id: true,
+          estado: true,
+          codigo: true,
+          ventanaDesde: true,
+          ventanaHasta: true,
+        },
+      },
+    },
   });
 
   if (rutas.length === 0) {
     return { error: "Ruta no encontrada" };
   }
 
-  const pendientes = rutas.flatMap((r) =>
+  const pendientesAntes = rutas.flatMap((r) =>
     r.envios.filter((e) => e.estado === "ASIGNADO"),
   );
-
-  if (pendientes.length === 0) {
+  if (pendientesAntes.length === 0) {
     return { error: "No hay paradas pendientes de iniciar" };
   }
 
-  await prisma.$transaction(
-    pendientes.flatMap((envio) => {
-      const eta =
-        formatVentana(envio.ventanaDesde, envio.ventanaHasta) ||
-        "hoy en tu franja";
-      return [
-        prisma.eventoEnvio.create({
-          data: {
-            envioId: envio.id,
-            estado: "EN_CAMINO",
-            nota: `Salió a repartir · ETA ${eta}`,
-          },
-        }),
-        prisma.envio.update({
-          where: { id: envio.id },
-          data: { estado: "EN_CAMINO" },
-        }),
-      ];
-    }),
-  );
+  const iniciados: string[] = [];
+  await prisma.$transaction(async (tx) => {
+    for (const ruta of rutas) {
+      const { envioIds } = await iniciarRutaConEnviosEnCamino(tx, {
+        rutaId: ruta.id,
+        choferId,
+        userId: session.user.id,
+        envios: ruta.envios,
+      });
+      iniciados.push(...envioIds);
+    }
+  });
 
   const { notifyEnvioEnCaminoAsync } = await import("@/lib/notifications/envio");
-  for (const envio of pendientes) {
-    notifyEnvioEnCaminoAsync(envio.id);
+  for (const envio of pendientesAntes) {
+    if (iniciados.includes(envio.id)) {
+      notifyEnvioEnCaminoAsync(envio.id);
+    }
   }
 
-  for (const envio of pendientes) {
+  for (const envio of pendientesAntes) {
     revalidatePath(`/seguimiento/${envio.codigo}`);
     revalidatePath(`/chofer/escaneo/${envio.codigo}`);
   }
   revalidatePath("/chofer");
   revalidatePath("/admin/rutas");
-  return { success: true, paradas: pendientes.length };
+  revalidatePath("/admin/envios");
+  revalidatePath("/admin/inicio");
+  revalidatePath("/admin");
+  return { success: true, paradas: iniciados.length };
 }
 
 export async function uploadFotoEntrega(formData: FormData) {

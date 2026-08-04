@@ -59,6 +59,7 @@ export async function createRuta(input: {
     data: {
       choferId: input.choferId,
       fecha,
+      estado: "PLANIFICADA",
     },
   });
 
@@ -333,6 +334,7 @@ export async function duplicarRuta(rutaId: string) {
     data: {
       choferId: ruta.choferId,
       fecha,
+      estado: "PLANIFICADA",
     },
   });
 
@@ -482,23 +484,24 @@ export async function createChofer(input: {
   nombre: string;
   email: string;
   password: string;
-  telefono: string;
+  telefono?: string;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
+  const email = input.email.trim().toLowerCase();
 
-  if (!input.nombre.trim() || !input.email.trim() || !input.password || !input.telefono.trim()) {
-    return { error: "Todos los campos son obligatorios" };
+  if (!input.nombre.trim() || !email || !input.password) {
+    return { error: "Nombre, email y contraseña son obligatorios" };
   }
 
-  const exists = await prisma.user.findUnique({ where: { email: input.email } });
+  const exists = await prisma.user.findUnique({ where: { email } });
   if (exists) return { error: "Email ya registrado" };
 
   const hash = await bcrypt.hash(input.password, 10);
 
   const user = await prisma.user.create({
     data: {
-      email: input.email.trim(),
+      email,
       password: hash,
       nombre: input.nombre.trim(),
       rol: "CHOFER",
@@ -506,7 +509,7 @@ export async function createChofer(input: {
       chofer: {
         create: {
           logisticaId,
-          telefono: input.telefono.trim(),
+          telefono: input.telefono?.trim() || "",
           activo: true,
         },
       },
@@ -527,7 +530,7 @@ export async function createChofer(input: {
 
 export async function createChoferYLinkInvitacion(input: {
   nombre: string;
-  telefono: string;
+  telefono?: string;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -626,14 +629,15 @@ export async function createUsuarioPortal(input: {
 
   if (!cliente) return { error: "Cliente no encontrado" };
 
-  const exists = await prisma.user.findUnique({ where: { email: input.email.trim() } });
+  const email = input.email.trim().toLowerCase();
+  const exists = await prisma.user.findUnique({ where: { email } });
   if (exists) return { error: "Email ya registrado" };
 
   const hash = await bcrypt.hash(input.password, 10);
 
   await prisma.user.create({
     data: {
-      email: input.email.trim(),
+      email,
       password: hash,
       nombre: input.nombre?.trim() || cliente.nombre,
       rol: "CLIENTE",
@@ -647,7 +651,7 @@ export async function createUsuarioPortal(input: {
     accion: "CREAR",
     entidad: "UsuarioPortal",
     entidadId: input.clienteId,
-    detalle: `${cliente.nombre} — ${input.email.trim()}`,
+    detalle: `${cliente.nombre} — ${email}`,
   });
 
   revalidatePath("/admin/clientes");

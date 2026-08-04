@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { choferWhereLogistica, rutaWhereLogistica } from "@/lib/tenant";
 import { todayRange } from "@/lib/rutas/chofer-dia";
+import { isRutaIniciada } from "@/lib/rutas/iniciar";
 import type { EstadoEnvio, EstadoRuta } from "@/generated/prisma/client";
 
 export type ChoferDiaParada = {
@@ -37,6 +38,8 @@ export async function getChoferesDia(
     where: {
       ...rutaWhereLogistica(logisticaId),
       fecha: todayRange(),
+      estado: { in: ["PLANIFICADA", "EN_CURSO"] },
+      finishedAt: null,
     },
     include: {
       chofer: {
@@ -78,6 +81,8 @@ export async function getChoferesDia(
 
     if (paradas.length === 0 && !existing) continue;
 
+    const rutaEnCurso = isRutaIniciada(ruta, ruta.envios);
+
     if (!existing) {
       const total = paradas.length;
       const entregados = paradas.filter((p) => p.estado === "ENTREGADO").length;
@@ -100,7 +105,7 @@ export async function getChoferesDia(
         enCamino,
         pendientes,
         progress: total ? Math.round((entregados / total) * 100) : 0,
-        enCurso: ruta.estado === "EN_CURSO",
+        enCurso: rutaEnCurso,
         rutas: [{ id: ruta.id, estado: ruta.estado }],
         paradas,
       });
@@ -109,7 +114,7 @@ export async function getChoferesDia(
 
     existing.rutas.push({ id: ruta.id, estado: ruta.estado });
     existing.paradas.push(...paradas);
-    existing.enCurso = existing.enCurso || ruta.estado === "EN_CURSO";
+    existing.enCurso = existing.enCurso || rutaEnCurso;
     existing.total = existing.paradas.length;
     existing.entregados = existing.paradas.filter(
       (p) => p.estado === "ENTREGADO",

@@ -93,7 +93,7 @@ export function AsignarAutomaticoButton({
         className={cn(className)}
       >
         {pending && !open ? (
-          "Calculando…"
+          "Geocodificando…"
         ) : (
           <>
             {icon}
@@ -113,22 +113,45 @@ export function AsignarAutomaticoButton({
           <DialogHeader className="border-b px-4 py-4 pr-12 text-left">
             <DialogTitle>Preview asignación</DialogTitle>
             <DialogDescription>
-              Revisá y confirmá. Sin regla o sin zona = quedan afuera.
+              Revisá y confirmá. Sin GPS o fuera de territorio = quedan afuera.
             </DialogDescription>
           </DialogHeader>
 
           {preview ? (
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               {preview.asignaciones.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Nada para asignar.{" "}
-                  <Link
-                    href="/admin/asignacion"
-                    className="font-medium text-primary hover:underline"
-                  >
-                    Configurar reglas
-                  </Link>
-                </p>
+                <div className="space-y-2 text-sm text-muted-foreground">
+                  <p>Nada para asignar.</p>
+                  {preview.sinZona.length > 0 ? (
+                    <p>
+                      {preview.sinZona.length} envío
+                      {preview.sinZona.length === 1 ? "" : "s"} sin ubicación
+                      GPS (no se pudo geocodificar la dirección). Revisá las
+                      direcciones o configurá{" "}
+                      <code className="text-[11px]">GOOGLE_MAPS_API_KEY</code>.
+                    </p>
+                  ) : preview.sinRegla.length > 0 ? (
+                    <p>
+                      {preview.sinRegla.length} fuera de los territorios
+                      dibujados.{" "}
+                      <Link
+                        href="/admin/asignacion"
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Ajustar reglas
+                      </Link>
+                    </p>
+                  ) : (
+                    <p>
+                      <Link
+                        href="/admin/asignacion"
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Configurar reglas
+                      </Link>
+                    </p>
+                  )}
+                </div>
               ) : (
                 <ul className="space-y-2">
                   {preview.asignaciones.map((a) => (
@@ -147,7 +170,8 @@ export function AsignarAutomaticoButton({
 
               {(preview.sinZona.length > 0 ||
                 preview.sinRegla.length > 0 ||
-                preview.overlap > 0) && (
+                preview.overlap > 0) &&
+              preview.asignaciones.length > 0 ? (
                 <p className="text-xs text-muted-foreground">
                   {preview.sinZona.length > 0
                     ? `${preview.sinZona.length} sin coordenadas. `
@@ -159,7 +183,7 @@ export function AsignarAutomaticoButton({
                     ? `${preview.overlap} en zona compartida (menos carga).`
                     : ""}
                 </p>
-              )}
+              ) : null}
             </div>
           ) : null}
 

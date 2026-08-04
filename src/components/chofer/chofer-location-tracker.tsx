@@ -65,7 +65,10 @@ export function ChoferLocationTracker({ rutaId, activo }: Props) {
             stopWatch();
             return;
           }
+          // Ruta no activa / sin permiso — no encolar basura
+          return;
         }
+        if (res.status === 401) return;
         if (!res.ok) throw new Error("ping failed");
       } catch {
         await queueGpsPing(payload);

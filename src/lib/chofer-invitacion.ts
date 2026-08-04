@@ -26,12 +26,12 @@ export async function createChoferInvitacionLink(input: {
   logisticaId: string;
   creadoPorId: string;
   nombre: string;
-  telefono: string;
+  telefono?: string;
 }) {
   const nombre = input.nombre.trim();
-  const telefono = input.telefono.trim();
-  if (!nombre || !telefono) {
-    return { error: "Nombre y teléfono son obligatorios" as const };
+  const telefono = input.telefono?.trim() || "";
+  if (!nombre) {
+    return { error: "Nombre es obligatorio" as const };
   }
 
   const token = newToken();

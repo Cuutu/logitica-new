@@ -24,7 +24,7 @@ describe("findUserByLoginIdentifier", () => {
   });
 
   it("mantiene el login por email", async () => {
-    const user = { id: "user-1", rol: "CHOFER" };
+    const user = { id: "user-1", rol: "CHOFER", nombre: "Chofer" };
     userFindUnique.mockResolvedValue(user);
 
     await expect(
@@ -38,7 +38,7 @@ describe("findUserByLoginIdentifier", () => {
   });
 
   it("prioriza el nombre de portal para no cambiar el login legacy", async () => {
-    const portalUser = { id: "portal-1", rol: "CLIENTE" };
+    const portalUser = { id: "portal-1", rol: "CLIENTE", nombre: "Mi tienda" };
     userFindMany.mockResolvedValueOnce([portalUser]);
 
     await expect(findUserByLoginIdentifier("Mi tienda")).resolves.toBe(
@@ -48,8 +48,15 @@ describe("findUserByLoginIdentifier", () => {
     expect(userFindMany).toHaveBeenCalledTimes(1);
   });
 
+  it("acepta usuario en minúsculas aunque esté guardado con mayúsculas", async () => {
+    const user = { id: "admin-1", rol: "ADMIN", nombre: "Demo01" };
+    userFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([user]);
+
+    await expect(findUserByLoginIdentifier("demo01")).resolves.toBe(user);
+  });
+
   it("permite nombre único para choferes y operadores", async () => {
-    const driver = { id: "driver-1", rol: "CHOFER" };
+    const driver = { id: "driver-1", rol: "CHOFER", nombre: "José" };
     userFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([driver]);
 
     await expect(findUserByLoginIdentifier("José")).resolves.toBe(driver);
@@ -68,8 +75,8 @@ describe("findUserByLoginIdentifier", () => {
     userFindMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
-        { id: "driver-1", rol: "CHOFER" },
-        { id: "driver-2", rol: "CHOFER" },
+        { id: "driver-1", rol: "CHOFER", nombre: "José" },
+        { id: "driver-2", rol: "CHOFER", nombre: "José" },
       ]);
 
     await expect(findUserByLoginIdentifier("José")).resolves.toBeNull();

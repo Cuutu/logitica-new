@@ -20,6 +20,17 @@ function normalizeHeader(h: string) {
     .replace(/\s+/g, "_");
 }
 
+/** Clave estable para matchear tienda/cliente (case + acentos + espacios). */
+export function normalizeClienteKey(name: string) {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "")
+    .replace(/\s+/g, "");
+}
+
 function rowFromRecord(row: Record<string, string>): SpreadsheetEnvioRow {
   const get = (...keys: string[]) => {
     for (const k of keys) {
@@ -188,6 +199,40 @@ export function spreadsheetMissingCliente(rows: SpreadsheetEnvioRow[]): boolean 
   if (!rows.length) return true;
   const withCliente = rows.filter((r) => r.cliente?.trim()).length;
   return withCliente / rows.length < 0.5;
+}
+
+/**
+ * Nombres de tienda en la planilla que no matchean ningún cliente conocido.
+ * Si hay unmatched, el admin debe elegir un cliente default.
+ */
+export function spreadsheetUnmatchedClientes(
+  rows: SpreadsheetEnvioRow[],
+  clientes: { id: string; nombre: string }[],
+): string[] {
+  const known = new Set(
+    clientes.map((c) => normalizeClienteKey(c.nombre)).filter(Boolean),
+  );
+  const unmatched = new Set<string>();
+  for (const row of rows) {
+    const name = row.cliente?.trim();
+    if (!name) continue;
+    const key = normalizeClienteKey(name);
+    if (!key || known.has(key)) continue;
+    unmatched.add(name);
+  }
+  return [...unmatched];
+}
+
+/**
+ * ¿Hace falta elegir cliente a mano? (falta columna o nombres sin match)
+ */
+export function spreadsheetNeedsClienteSelect(
+  rows: SpreadsheetEnvioRow[],
+  clientes: { id: string; nombre: string }[],
+): boolean {
+  if (!rows.length) return true;
+  if (spreadsheetMissingCliente(rows)) return true;
+  return spreadsheetUnmatchedClientes(rows, clientes).length > 0;
 }
 
 /**

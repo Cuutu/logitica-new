@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Building2, Check, Copy, Link2 } from "lucide-react";
+import { Building2, Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,6 @@ import {
   FormFieldLabel,
 } from "@/components/admin/form-dialog";
 import {
-  createCliente,
   createClienteYLinkInvitacion,
   updateCliente,
 } from "@/app/admin/actions";
@@ -47,14 +46,12 @@ export function ClienteFormSheet({
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isControlled = openProp !== undefined;
   const open = isControlled ? openProp : uncontrolledOpen;
-  const [mode, setMode] = useState<"link" | "manual">("link");
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
   const isEdit = !!cliente;
 
   function resetDialog() {
-    setMode("link");
     setInviteUrl(null);
     setCopied(false);
   }
@@ -88,29 +85,17 @@ export function ClienteFormSheet({
         return;
       }
 
-      if (mode === "link") {
-        const result = await createClienteYLinkInvitacion({
-          nombre: data.nombre,
-          telefono: data.telefono,
-        });
-        if ("error" in result && result.error) {
-          toast.error(result.error);
-          return;
-        }
-        if (!("url" in result) || !result.url) return;
-        setInviteUrl(result.url);
-        toast.success("Cliente creado — copiá el link y envialo por WhatsApp");
-        router.refresh();
-        return;
-      }
-
-      const result = await createCliente(data);
+      const result = await createClienteYLinkInvitacion({
+        nombre: data.nombre,
+        telefono: data.telefono,
+      });
       if ("error" in result && result.error) {
         toast.error(result.error);
         return;
       }
-      toast.success("Cliente creado");
-      setOpen(false);
+      if (!("url" in result) || !result.url) return;
+      setInviteUrl(result.url);
+      toast.success("Cliente creado — copiá el link y envialo por WhatsApp");
       router.refresh();
     });
   }
@@ -151,36 +136,11 @@ export function ClienteFormSheet({
             ? "Actualizá datos de contacto."
             : inviteUrl
               ? "Compartí el link con la tienda para que cree su acceso."
-              : "Invitá con link o cargá el cliente vos en la logística."
+              : "Invitá con link. La tienda elige contraseña."
         }
       >
         <form onSubmit={handleSubmit}>
           <FormDialogBody>
-            {!isEdit && !inviteUrl ? (
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={mode === "link" ? "default" : "outline"}
-                  className="flex-1"
-                  onClick={() => setMode("link")}
-                >
-                  <Link2 className="mr-1 size-3.5" />
-                  Invitar con link
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={mode === "manual" ? "default" : "outline"}
-                  className="flex-1"
-                  onClick={() => setMode("manual")}
-                >
-                  <Building2 className="mr-1 size-3.5" />
-                  Crear por logística
-                </Button>
-              </div>
-            ) : null}
-
             {inviteUrl ? (
               <div className="space-y-2">
                 <FormFieldLabel>Link de invitación</FormFieldLabel>
@@ -231,7 +191,7 @@ export function ClienteFormSheet({
                     className="h-11"
                   />
                 </div>
-                {isEdit || mode === "manual" ? (
+                {isEdit ? (
                   <div className="space-y-2">
                     <FormFieldLabel htmlFor="email">Email</FormFieldLabel>
                     <Input
@@ -242,13 +202,12 @@ export function ClienteFormSheet({
                       className="h-11"
                     />
                   </div>
-                ) : null}
-                {!isEdit && mode === "link" ? (
+                ) : (
                   <p className="text-xs text-muted-foreground">
                     Con el link la tienda solo elige contraseña. Ingresa con el
                     nombre de la tienda.
                   </p>
-                ) : null}
+                )}
               </>
             )}
           </FormDialogBody>
@@ -268,9 +227,7 @@ export function ClienteFormSheet({
                   ? "Guardando..."
                   : isEdit
                     ? "Guardar cambios"
-                    : mode === "link"
-                      ? "Crear y generar link"
-                      : "Crear cliente"}
+                    : "Crear y generar link"}
               </Button>
             ) : null}
           </FormDialogActions>

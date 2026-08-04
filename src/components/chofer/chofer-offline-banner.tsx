@@ -2,15 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CloudOff, RefreshCw, Wifi } from "lucide-react";
+import { CloudOff, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { OFFLINE_CHANGED_EVENT } from "@/lib/chofer-offline/types";
-import { flushOfflineQueue, getOfflineCounts, discardAllPendingDeliveries } from "@/lib/chofer-offline/sync";
+import {
+  flushOfflineQueue,
+  getOfflineCounts,
+  discardAllPendingDeliveries,
+} from "@/lib/chofer-offline/sync";
 import { checkRealConnectivity } from "@/lib/chofer-offline/utils";
 
-const RETRY_MS = 20_000;
+const RETRY_MS = 15_000;
 
+/**
+ * Solo avisa si no hay red o hay entregas/salidas pendientes.
+ * GPS se sincroniza en silencio — el chofer no toca nada.
+ */
 export function ChoferOfflineBanner() {
   const router = useRouter();
   const [online, setOnline] = useState(true);
@@ -38,26 +46,24 @@ export function ChoferOfflineBanner() {
 
           const synced =
             result.deliveriesSynced > 0 ||
-            result.gpsSynced > 0 ||
-            result.routeStartsSynced > 0;
-
-          if (synced) {
-            setLastError(null);
-            if (!opts?.silent) {
-              toast.success(
-                `Sincronizado: ${result.deliveriesSynced} entrega(s), ${result.gpsSynced} GPS, ${result.routeStartsSynced} salida(s)`,
-              );
-            }
-            router.refresh();
-          }
+            result.routeStartsSynced > 0 ||
+            result.gpsSynced > 0;
 
           if (result.errors.length) {
-            setLastError(result.errors[0] ?? "Error al sincronizar");
+            setLastError(result.errors[0] ?? "No se pudo sincronizar");
             if (!opts?.silent) {
               toast.error(result.errors[0]);
             }
-          } else if (synced) {
+          } else {
             setLastError(null);
+            if (synced && !opts?.silent && (result.deliveriesSynced > 0 || result.routeStartsSynced > 0)) {
+              toast.success(
+                result.deliveriesSynced > 0
+                  ? `${result.deliveriesSynced} entrega(s) sincronizada(s)`
+                  : "Salida sincronizada",
+              );
+            }
+            if (synced) router.refresh();
           }
         } finally {
           syncingRef.current = false;
@@ -72,7 +78,7 @@ export function ChoferOfflineBanner() {
 
     const onOnline = () => {
       void refresh().then((isOnline) => {
-        if (isOnline) runSync();
+        if (isOnline) runSync({ silent: true });
       });
     };
 
@@ -81,10 +87,9 @@ export function ChoferOfflineBanner() {
       void refresh();
     };
 
-    /** Al encolar entrega/GPS → intentar sync ya (antes solo refrescaba el contador). */
     const onQueueChanged = () => {
       void refresh().then((isOnline) => {
-        if (isOnline) runSync({ silent: false });
+        if (isOnline) runSync({ silent: true });
       });
     };
 
@@ -94,7 +99,9 @@ export function ChoferOfflineBanner() {
 
     if (navigator.onLine) {
       void getOfflineCounts().then((c) => {
-        if (c.gps + c.deliveries + c.routeStarts > 0) runSync();
+        if (c.gps + c.deliveries + c.routeStarts > 0) {
+          runSync({ silent: true });
+        }
       });
     }
 
@@ -105,16 +112,18 @@ export function ChoferOfflineBanner() {
     };
   }, [refresh, runSync]);
 
-  const pending = counts.gps + counts.deliveries + counts.routeStarts;
+  /** Solo entregas/salidas cuentan para el banner (GPS = silencio). */
+  const visiblePending = counts.deliveries + counts.routeStarts;
+  const anyPending = visiblePending + counts.gps;
 
   useEffect(() => {
-    if (!online || pending === 0) return;
+    if (!online || anyPending === 0) return;
     const id = window.setInterval(() => runSync({ silent: true }), RETRY_MS);
     return () => window.clearInterval(id);
-  }, [online, pending, runSync]);
+  }, [online, anyPending, runSync]);
 
-  if (online && pending === 0 && !lastError) return null;
-  if (online && pending === 0) return null;
+  // Online + sin entregas pendientes → no molestar (GPS se limpia solo)
+  if (online && visiblePending === 0) return null;
 
   function manualSync() {
     startSync(async () => {
@@ -122,21 +131,19 @@ export function ChoferOfflineBanner() {
       try {
         const result = await flushOfflineQueue();
         await refresh();
-        if (
+        if (result.errors.length) {
+          setLastError(result.errors[0] ?? "No se pudo sincronizar");
+          toast.error(result.errors[0]);
+        } else if (
           result.deliveriesSynced ||
-          result.gpsSynced ||
-          result.routeStartsSynced
+          result.routeStartsSynced ||
+          result.gpsSynced
         ) {
           setLastError(null);
-          toast.success("Datos sincronizados");
+          toast.success("Listo, ya quedó sincronizado");
           router.refresh();
-        } else if (result.errors.length) {
-          setLastError(result.errors[0] ?? "Error al sincronizar");
-          toast.error(result.errors[0]);
         } else if (!online) {
-          toast.message("Sin conexión estable");
-        } else {
-          toast.message("Nada pendiente");
+          toast.message("Todavía sin señal");
         }
       } finally {
         syncingRef.current = false;
@@ -154,30 +161,26 @@ export function ChoferOfflineBanner() {
     >
       <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2">
-          {online ? (
-            <Wifi className="mt-0.5 size-4 shrink-0" />
-          ) : (
-            <CloudOff className="mt-0.5 size-4 shrink-0" />
-          )}
+          <CloudOff className="mt-0.5 size-4 shrink-0" />
           <div className="min-w-0">
             <p className="font-medium leading-tight">
               {!online
-                ? "Sin conexión — se guarda en el celular"
-                : "Pendiente de sincronizar"}
+                ? "Sin señal — las entregas se guardan solas"
+                : "Hay entregas guardadas en el celular"}
             </p>
             <p className="text-xs opacity-80">
-              {pending > 0
-                ? `${counts.deliveries} en el celu · 0 en servidor hasta que Sync ande`
-                : "Volvé a tener señal para enviar"}
+              {!online
+                ? "Cuando vuelva la red se envían solas"
+                : `${counts.deliveries} pendiente${counts.deliveries === 1 ? "" : "s"} — se envían solas`}
             </p>
-            {lastError ? (
+            {lastError && visiblePending > 0 ? (
               <p className="mt-1 text-xs font-medium text-red-700/90 dark:text-red-300">
                 {lastError}
               </p>
             ) : null}
           </div>
         </div>
-        {pending > 0 && online && (
+        {visiblePending > 0 && online ? (
           <div className="flex shrink-0 flex-col gap-1.5">
             <Button
               type="button"
@@ -190,7 +193,7 @@ export function ChoferOfflineBanner() {
               <RefreshCw
                 className={`mr-1 size-3.5 ${syncing ? "animate-spin" : ""}`}
               />
-              Sync
+              Reintentar
             </Button>
             <Button
               type="button"
@@ -205,8 +208,8 @@ export function ChoferOfflineBanner() {
                   await refresh();
                   toast.message(
                     r.discarded
-                      ? `Descartaste ${r.discarded} entrega(s) local(es). Volvé a marcarlas.`
-                      : "Nada para descartar",
+                      ? `Sacaste ${r.discarded} del celular. Volvé a marcarlas si hace falta.`
+                      : "Nada para sacar",
                   );
                   router.refresh();
                 });
@@ -215,7 +218,7 @@ export function ChoferOfflineBanner() {
               Descartar
             </Button>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

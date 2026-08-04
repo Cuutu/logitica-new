@@ -29,6 +29,10 @@ model Logistica {
    * Foto de referencia del mapa de cordones (Vercel Blob URL)
    */
   cordonesMapaUrl         String?
+  /**
+   * Precio TUKIT → logística por pedido ENTREGADO (ARS). Snapshot en liquidaciones.
+   */
+  precioPorEntrega        Decimal                  @default(40) @db.Decimal(10, 2)
   clientes                Cliente[]
   choferes                Chofer[]
   users                   User[]
@@ -38,6 +42,8 @@ model Logistica {
   invitacionesChofer      ChoferInvitacion[]
   deliveryEvidences       DeliveryEvidence[]
   sensitiveDataAccessLogs SensitiveDataAccessLog[]
+  liquidacionesPlatform   LiquidacionPlatform[]
+  auditLogs               AuditLog[]
   createdAt               DateTime                 @default(now())
 }
 
@@ -102,6 +108,14 @@ enum EstadoLiquidacion {
   BORRADOR
   CERRADA
   PAGADA
+}
+
+/** Liquidación TUKIT → logística ($40 / pedido ENTREGADO). */
+enum EstadoLiquidacionPlatform {
+  BORRADOR
+  EMITIDA
+  PAGADA
+  ANULADA
 }
 
 enum IntegracionPlataforma {
@@ -287,11 +301,12 @@ model Envio {
   rutaId             String?
   ruta               Ruta?                     @relation(fields: [rutaId], references: [id], onDelete: SetNull)
   orden              Int?
-  eventos            EventoEnvio[]
-  rutaParadas        RutaParada[]
-  liquidacionLineas  LiquidacionClienteLinea[]
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
+  eventos                   EventoEnvio[]
+  rutaParadas               RutaParada[]
+  liquidacionLineas         LiquidacionClienteLinea[]
+  liquidacionPlatformItems  LiquidacionPlatformItem[]
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
 
   @@unique([integracionId, externalId])
   @@index([estado])
@@ -318,21 +333,28 @@ model EventoEnvio {
   createdAt        DateTime          @default(now())
 
   @@index([envioId])
+  @@index([estado, createdAt])
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accion    String
-  entidad   String
-  entidadId String?
-  detalle   String?
-  createdAt DateTime @default(now())
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /**
+   * Logística afectada (admin de esa logística o acción Superadmin sobre ella).
+   */
+  logisticaId String?
+  logistica   Logistica? @relation(fields: [logisticaId], references: [id], onDelete: SetNull)
+  accion      String
+  entidad     String
+  entidadId   String?
+  detalle     String?
+  createdAt   DateTime   @default(now())
 
   @@index([userId])
   @@index([createdAt])
   @@index([entidad, entidadId])
+  @@index([logisticaId, createdAt])
 }
 
 model Ruta {
@@ -673,6 +695,57 @@ model LiquidacionClienteLinea {
   monto                Decimal            @db.Decimal(10, 2)
 
   @@index([liquidacionClienteId])
+  @@index([envioId])
+}
+
+/**
+ * Cobro TUKIT → logística: $40 por pedido con primer evento ENTREGADO.
+ * Independiente de Liquidacion (chofer) y LiquidacionCliente (tienda).
+ */
+model LiquidacionPlatform {
+  id             String                     @id @default(cuid())
+  logisticaId    String
+  logistica      Logistica                  @relation(fields: [logisticaId], references: [id], onDelete: Restrict)
+  periodoDesde   DateTime
+  periodoHasta   DateTime
+  cantidadEnvios Int
+  precioUnitario Decimal                    @db.Decimal(10, 2)
+  importeTotal   Decimal                    @db.Decimal(10, 2)
+  estado         EstadoLiquidacionPlatform  @default(BORRADOR)
+  emitidaAt      DateTime?
+  pagadaAt       DateTime?
+  anuladaAt      DateTime?
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  items          LiquidacionPlatformItem[]
+
+  @@index([logisticaId, createdAt])
+  @@index([estado])
+  @@index([periodoDesde, periodoHasta])
+  @@index([pagadaAt])
+}
+
+/**
+ * Ítem de liquidación platform. billingKey única mientras la liquidación
+ * esté vigente (BORRADOR/EMITIDA/PAGADA). Al anular → billingKey = null
+ * para liberar el envío sin borrar historial.
+ */
+model LiquidacionPlatformItem {
+  id             String              @id @default(cuid())
+  liquidacionId  String
+  liquidacion    LiquidacionPlatform @relation(fields: [liquidacionId], references: [id], onDelete: Cascade)
+  envioId        String
+  envio          Envio               @relation(fields: [envioId], references: [id], onDelete: Restrict)
+  entregadoAt    DateTime
+  precioUnitario Decimal             @db.Decimal(10, 2)
+  importe        Decimal             @db.Decimal(10, 2)
+  /**
+   * Clave de cobro activo: platform:{envioId}. Unique nullable (PG permite varios NULL).
+   */
+  billingKey     String?             @unique
+  createdAt      DateTime            @default(now())
+
+  @@index([liquidacionId])
   @@index([envioId])
 }
 

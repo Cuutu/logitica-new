@@ -30,28 +30,45 @@ export function geocodeVariants(direccion: string): string[] {
   const parts = base.split(",").map((p) => p.trim()).filter(Boolean);
   const street = parts[0];
   const cp = extractPostalCode(base);
+  const hasCaba = /\bcaba\b|capital federal|ciudad autonoma/i.test(base);
 
-  const variants = new Set<string>();
-  variants.add(base);
-  if (simplified && simplified !== base) variants.add(simplified);
+  const variants: string[] = [];
+  const add = (v?: string) => {
+    const t = v?.trim();
+    if (t && !variants.includes(t)) variants.push(t);
+  };
 
+  // Calle + ciudad PRIMERO (sin barrio declarado).
+  // Barrio mal cargado en Excel sesga Nominatim/Google y a veces no matchea.
+  if (street && hasCaba) {
+    add(`${street}, CABA, Argentina`);
+    add(`${street}, Ciudad Autónoma de Buenos Aires, Argentina`);
+  }
   if (street && cp) {
-    variants.add(`${street}, ${cp}, Argentina`);
-    variants.add(`${street}, CP ${cp}, Argentina`);
-    variants.add(`${street}, ${cp}, CABA, Argentina`);
-    variants.add(`${street}, ${cp}, Buenos Aires, Argentina`);
+    add(`${street}, ${cp}, Argentina`);
+    add(`${street}, CP ${cp}, Argentina`);
+    if (hasCaba) add(`${street}, ${cp}, CABA, Argentina`);
+    add(`${street}, ${cp}, Buenos Aires, Argentina`);
+  }
+  if (street && parts.length >= 2) {
+    const last = parts[parts.length - 1];
+    if (last && !/^argentina$/i.test(last)) {
+      add(`${street}, ${last}`);
+      add(`${street}, ${last}, Argentina`);
+    }
   }
 
-  // Calle + barrio + ciudad (primeras 4 partes útiles)
+  // Dirección completa (por si el barrio declarado sí era correcto)
+  add(base);
+  if (simplified && simplified !== base) add(simplified);
   if (parts.length >= 3) {
-    variants.add(parts.slice(0, 4).join(", ") + ", Argentina");
+    add(`${parts.slice(0, 4).join(", ")}, Argentina`);
   }
-
   if (!base.toLowerCase().includes("argentina")) {
-    variants.add(`${base}, Argentina`);
+    add(`${base}, Argentina`);
   }
 
-  return [...variants].filter(Boolean);
+  return variants;
 }
 
 export function extractPostalCode(direccion: string): string | null {

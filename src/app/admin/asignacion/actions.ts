@@ -15,6 +15,7 @@ import {
 } from "@/lib/asignacion/polygon";
 import { asignarEnviosAChofer } from "@/app/admin/envios/actions";
 import { logAudit } from "@/lib/audit";
+import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import type { EstadoEnvio, Prisma } from "@/generated/prisma/client";
 import { MAP_ROUTE_COLORS } from "@/lib/map-utils";
 
@@ -238,18 +239,27 @@ export async function previewAsignacionPorReglas(input: {
     rutaId: null,
   };
 
-  const envios = await prisma.envio.findMany({
+  const enviosRaw = await prisma.envio.findMany({
     where:
       input.envioIds && input.envioIds.length > 0
         ? { ...whereBase, id: { in: input.envioIds } }
         : whereBase,
-    select: { id: true, lat: true, lng: true },
+    select: { id: true, direccion: true, lat: true, lng: true },
     take: 500,
   });
 
-  if (envios.length === 0) {
+  if (enviosRaw.length === 0) {
     return { error: "No hay envíos pendientes para asignar" };
   }
+
+  // Territorios necesitan GPS: completar coords faltantes antes del match
+  const missingCoords = enviosRaw.filter(
+    (e) => e.lat == null || e.lng == null,
+  );
+  const envios =
+    missingCoords.length > 0
+      ? await ensureEnviosCoords(enviosRaw)
+      : enviosRaw;
 
   const [reglasDb, carga, choferes] = await Promise.all([
     prisma.asignacionRegla.findMany({

@@ -1,5 +1,8 @@
 # Templates WhatsApp — Meta Business
 
+> **Costo:** los envíos están pausados por defecto.  
+> Solo se manda si `WHATSAPP_ENABLED=true` en el entorno (local/Vercel).
+
 Creá estos templates en **Meta Developers → WhatsApp → Message templates** (categoría **Utility**).
 
 Idioma sugerido: **es_AR** (o `es` si AR no está disponible).

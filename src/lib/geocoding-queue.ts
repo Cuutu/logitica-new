@@ -84,6 +84,97 @@ async function nominatimSearch(
   };
 }
 
+type NominatimAddress = {
+  suburb?: string;
+  neighbourhood?: string;
+  city_district?: string;
+  quarter?: string;
+  city?: string;
+  town?: string;
+  village?: string;
+  state?: string;
+  state_district?: string;
+};
+
+export type ReverseGeocodePlace = {
+  lat: number;
+  lng: number;
+  barrio: string | null;
+  localidad: string | null;
+  formattedAddress: string;
+};
+
+function placeFromNominatimAddress(
+  address: NominatimAddress | undefined,
+  displayName: string,
+  lat: number,
+  lng: number,
+): ReverseGeocodePlace {
+  const barrio =
+    address?.suburb?.trim() ||
+    address?.neighbourhood?.trim() ||
+    address?.city_district?.trim() ||
+    address?.quarter?.trim() ||
+    null;
+
+  let localidad =
+    address?.city?.trim() ||
+    address?.town?.trim() ||
+    address?.village?.trim() ||
+    null;
+
+  if (
+    /ciudad autonoma|caba|capital federal/i.test(displayName) ||
+    /ciudad autonoma|caba/i.test(address?.state ?? "")
+  ) {
+    localidad = "CABA";
+  }
+
+  return {
+    lat,
+    lng,
+    barrio,
+    localidad,
+    formattedAddress: displayName,
+  };
+}
+
+/** Reverse geocode Nominatim — barrio real del punto GPS. */
+export async function nominatimReverseGeocode(
+  lat: number,
+  lng: number,
+): Promise<ReverseGeocodePlace | null> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const url = new URL("https://nominatim.openstreetmap.org/reverse");
+  url.searchParams.set("lat", String(lat));
+  url.searchParams.set("lon", String(lng));
+  url.searchParams.set("format", "json");
+  url.searchParams.set("addressdetails", "1");
+  url.searchParams.set("zoom", "18");
+
+  const res = await fetch(url.toString(), {
+    headers: { "User-Agent": USER_AGENT },
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as {
+    display_name?: string;
+    address?: NominatimAddress;
+    lat?: string;
+    lon?: string;
+  };
+  if (!data.display_name) return null;
+
+  return placeFromNominatimAddress(
+    data.address,
+    data.display_name,
+    lat,
+    lng,
+  );
+}
+
 async function geocodeWithVariants(
   direccion: string,
 ): Promise<{ lat: number; lng: number } | null> {
@@ -110,8 +201,10 @@ async function geocodeWithVariants(
 export function geocodeAddressQueued(
   direccion: string,
   retries = 2,
+  opts?: { snapToStreet?: boolean },
 ): Promise<{ lat: number; lng: number } | null> {
   if (!direccion.trim()) return Promise.resolve(null);
+  const snapToStreet = opts?.snapToStreet !== false;
 
   const task = chain.then(async () => {
     await waitForSlot();
@@ -121,7 +214,14 @@ export function geocodeAddressQueued(
       try {
         const result = await geocodeWithVariants(direccion);
         if (!result) continue;
-        return resolveDeliveryCoords(result.lat, result.lng);
+        if (!snapToStreet) return result;
+        // OSRM snap es best-effort: si falla, igual guardamos el geocode
+        try {
+          return await resolveDeliveryCoords(result.lat, result.lng);
+        } catch (e) {
+          console.warn("[geocode] OSRM snap falló, uso coords crudas", e);
+          return result;
+        }
       } catch {
         if (attempt === retries) return null;
       }

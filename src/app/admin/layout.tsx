@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { AdminPanelProvider } from "@/components/admin/admin-panel-context";
 import { AdminShell } from "@/components/admin/admin-shell";
 
+/** Geocode de lotes en asignación / import puede pasar de 60s. */
+export const maxDuration = 300;
+
 export default async function AdminLayout({
   children,
 }: {

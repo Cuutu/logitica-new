@@ -1,4 +1,4 @@
-/** Mock seguimiento cliente — cola de envíos antes del tuyo. */
+/** Mock seguimiento destinatario — estado del pedido sin cola del chofer. */
 export function TrackingPreview() {
   return (
     <div
@@ -17,19 +17,22 @@ export function TrackingPreview() {
               Pedido #4821
             </p>
           </div>
-          <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-white/65">
-            En reparto
+          <span className="shrink-0 rounded-full border border-[#05BA75]/35 bg-[#05BA75]/12 px-2.5 py-1 text-[10px] font-semibold text-[#05BA75]">
+            En camino
           </span>
         </div>
 
         <div className="flex flex-col gap-3.5 p-4 sm:p-5">
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
-            <p className="tukit-display text-[16px] font-semibold tracking-tight text-white sm:text-[17px]">
-              <span className="tabular-nums text-[#05BA75]">3</span> envíos
-              antes del tuyo
+          <div className="rounded-xl border border-[#05BA75]/25 bg-[#05BA75]/[0.08] px-3.5 py-3">
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#05BA75]/85">
+              En cola
+            </p>
+            <p className="tukit-display mt-1 text-[16px] font-semibold tracking-tight text-white sm:text-[17px]">
+              Faltan <span className="tabular-nums text-[#05BA75]">3</span>{" "}
+              pedidos para que llegue el tuyo
             </p>
             <p className="mt-1 text-[13px] leading-snug text-white/50">
-              Te avisaremos cuando seas la próxima parada.
+              Te avisamos por WhatsApp y email en cada avance.
             </p>
           </div>
 
@@ -37,7 +40,7 @@ export function TrackingPreview() {
             {[
               { label: "Pedido recibido", done: true, current: false },
               { label: "Asignado a ruta", done: true, current: false },
-              { label: "En reparto", done: false, current: true },
+              { label: "En camino", done: false, current: true },
               { label: "Entregado", done: false, current: false },
             ].map((step) => (
               <li key={step.label} className="flex items-center gap-2.5">

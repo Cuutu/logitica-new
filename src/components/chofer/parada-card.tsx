@@ -228,6 +228,7 @@ export function ParadaCard({
     setModo("fallar");
     setMotivo("");
     setNota("");
+    clearFoto();
     setCachedLoc(null);
     void getDeliveryPosition().then((loc) => {
       if (loc) setCachedLoc(loc);
@@ -329,10 +330,22 @@ export function ParadaCard({
       toast.error("Seleccioná un motivo");
       return;
     }
+    if (motivo === "Otro" && !nota.trim()) {
+      toast.error("Describí el motivo");
+      return;
+    }
 
     startTransition(async () => {
       const loc = await captureLocation();
-      const notaFinal = motivo === "Otro" ? nota.trim() || "Otro" : motivo;
+      const extra = nota.trim();
+      const notaFinal =
+        motivo === "Otro"
+          ? extra || "Otro"
+          : extra
+            ? `${motivo}. ${extra}`
+            : motivo;
+      const fotoFile = fileRef.current?.files?.[0];
+      const fotoBlob = fotoFile || undefined;
       const offline = await shouldUseOfflineQueue();
 
       if (offline) {
@@ -342,6 +355,8 @@ export function ParadaCard({
           nota: notaFinal,
           lat: loc?.lat,
           lng: loc?.lng,
+          fotoBlob,
+          fotoMime: fotoBlob?.type,
         });
         if ("error" in q && q.error) {
           toast.error(q.error);
@@ -353,10 +368,25 @@ export function ParadaCard({
 
       toast.loading("Registrando incidencia...", { id: "fail" });
       try {
+        let fotoUrl: string | undefined;
+        if (fotoBlob) {
+          toast.loading("Subiendo foto...", { id: "fail-upload" });
+          const fd = new FormData();
+          fd.append("file", fotoBlob);
+          const upload = await uploadFotoEntrega(fd);
+          toast.dismiss("fail-upload");
+          if ("error" in upload && upload.error) throw new Error(upload.error);
+          if (!("url" in upload) || !upload.url) {
+            throw new Error("Error al subir foto");
+          }
+          fotoUrl = upload.url;
+        }
+
         const result = await marcarEvento({
           envioId: parada.id,
           estado: "FALLIDO",
           nota: notaFinal,
+          foto: fotoUrl,
           lat: loc?.lat,
           lng: loc?.lng,
         });
@@ -366,16 +396,20 @@ export function ParadaCard({
 
         toast.success("Incidencia registrada");
         setModo("none");
+        clearFoto();
         setLocalTerminal("FALLIDO");
         router.refresh();
       } catch (err) {
         toast.dismiss("fail");
+        toast.dismiss("fail-upload");
         const q = await queueFalloOffline({
           envioId: parada.id,
           destinatario: parada.destinatario,
           nota: notaFinal,
           lat: loc?.lat,
           lng: loc?.lng,
+          fotoBlob,
+          fotoMime: fotoBlob?.type,
         });
         if ("error" in q && q.error) {
           toast.error(q.error);
@@ -586,6 +620,29 @@ export function ParadaCard({
             </div>
           )}
 
+          {(modo === "entregar" || modo === "fallar") && (
+            <input
+              ref={fileRef}
+              id={`foto-${parada.id}`}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              onChange={() => {
+                const f = fileRef.current?.files?.[0];
+                if (!f) {
+                  clearFoto();
+                  return;
+                }
+                if (fotoPreviewRef.current) URL.revokeObjectURL(fotoPreviewRef.current);
+                const url = URL.createObjectURL(f);
+                fotoPreviewRef.current = url;
+                setFotoPreview(url);
+                setFotoNombre(f.name);
+              }}
+            />
+          )}
+
           {modo === "entregar" && (
             <div className="space-y-4 rounded-xl border border-border/80 bg-muted/20 p-4">
               <div className="space-y-1">
@@ -614,26 +671,6 @@ export function ParadaCard({
 
               <div className="space-y-2">
                 <Label className="text-sm font-semibold">Foto del paquete</Label>
-                <input
-                  ref={fileRef}
-                  id={`foto-${parada.id}`}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="sr-only"
-                  onChange={() => {
-                    const f = fileRef.current?.files?.[0];
-                    if (!f) {
-                      clearFoto();
-                      return;
-                    }
-                    if (fotoPreviewRef.current) URL.revokeObjectURL(fotoPreviewRef.current);
-                    const url = URL.createObjectURL(f);
-                    fotoPreviewRef.current = url;
-                    setFotoPreview(url);
-                    setFotoNombre(f.name);
-                  }}
-                />
                 {fotoPreview ? (
                   <div className="overflow-hidden rounded-xl border bg-background">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -715,14 +752,67 @@ export function ParadaCard({
                   </SelectContent>
                 </Select>
               </div>
-              {motivo === "Otro" && (
+
+              <div className="space-y-2">
+                <Label htmlFor={`nota-fallo-${parada.id}`}>
+                  Notas{motivo === "Otro" ? " *" : " (opcional)"}
+                </Label>
                 <Textarea
-                  placeholder="Describí el motivo"
+                  id={`nota-fallo-${parada.id}`}
+                  placeholder={
+                    motivo === "Otro"
+                      ? "Describí el motivo"
+                      : "Detalle extra para la tienda u operación"
+                  }
                   value={nota}
                   onChange={(e) => setNota(e.target.value)}
-                  rows={2}
+                  rows={3}
                 />
-              )}
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold">Foto (opcional)</Label>
+                {fotoPreview ? (
+                  <div className="overflow-hidden rounded-xl border bg-background">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={fotoPreview}
+                      alt="Foto de la incidencia"
+                      className="aspect-[4/3] w-full object-cover"
+                    />
+                    <div className="flex items-center justify-between gap-2 border-t px-3 py-2">
+                      <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+                        <Camera className="size-3.5 shrink-0" />
+                        {fotoNombre}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={clearFoto}
+                      >
+                        Quitar
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="interactive flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-background px-4 py-5 text-center active:bg-muted/50"
+                  >
+                    <span className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                      <Camera className="size-5" />
+                    </span>
+                    <span className="text-sm font-semibold">Sacar o elegir foto</span>
+                    <span className="text-xs text-muted-foreground">
+                      Evidencia del intento fallido
+                    </span>
+                  </button>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="ghost" onClick={() => setModo("none")} disabled={pending}>
                   Cancelar
@@ -730,7 +820,7 @@ export function ParadaCard({
                 <Button
                   variant="destructive"
                   onClick={handleFallar}
-                  disabled={pending}
+                  disabled={pending || !motivo || (motivo === "Otro" && !nota.trim())}
                   className="min-h-12"
                 >
                   {pending ? "..." : "Confirmar"}

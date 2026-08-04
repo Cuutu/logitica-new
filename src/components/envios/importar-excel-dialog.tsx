@@ -39,6 +39,8 @@ import {
   spreadsheetFileToText,
   spreadsheetLooksUsable,
   spreadsheetMissingCliente,
+  spreadsheetNeedsClienteSelect,
+  spreadsheetUnmatchedClientes,
   SPREADSHEET_COLUMNS_HINT,
   type SpreadsheetEnvioRow,
 } from "@/lib/import-spreadsheet";
@@ -177,9 +179,14 @@ export function ImportarExcelDialog({
         return;
       }
 
-      const needsDefault = spreadsheetMissingCliente(rows);
-      if (needsDefault && !defaultClienteId) {
-        toast.error("Elegí un cliente para las filas sin columna Cliente");
+      const needsCliente =
+        spreadsheetNeedsClienteSelect(rows, clientes);
+      if (needsCliente && !defaultClienteId) {
+        toast.error(
+          spreadsheetMissingCliente(rows)
+            ? "Elegí un cliente para las filas sin columna Cliente"
+            : "Hay tiendas sin match — elegí un cliente para esas filas",
+        );
         return;
       }
 
@@ -227,6 +234,12 @@ export function ImportarExcelDialog({
   }
 
   const missingCliente = mode === "admin" && spreadsheetMissingCliente(rows);
+  const unmatchedClientes =
+    mode === "admin" && rows.length
+      ? spreadsheetUnmatchedClientes(rows, clientes)
+      : [];
+  const needsClienteSelect =
+    mode === "admin" && spreadsheetNeedsClienteSelect(rows, clientes);
   const selectItems = clientes.map((c) => ({
     value: c.id,
     label: c.nombre,
@@ -262,11 +275,15 @@ export function ImportarExcelDialog({
             className="block w-full max-w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-primary file:px-4 file:py-2.5 file:text-sm file:font-medium file:text-primary-foreground hover:file:bg-primary/90 disabled:opacity-60"
           />
 
-          {mode === "admin" && (missingCliente || !rows.length) ? (
+          {mode === "admin" && (needsClienteSelect || !rows.length) ? (
             <div className="space-y-1.5">
               <Label className="text-xs">
                 Cliente
-                {missingCliente ? " (requerido — la planilla no lo trae)" : " (opcional si el CSV ya lo incluye)"}
+                {missingCliente
+                  ? " (requerido — la planilla no lo trae)"
+                  : unmatchedClientes.length
+                    ? " (requerido — hay tiendas sin match)"
+                    : " (opcional si el CSV ya lo incluye)"}
               </Label>
               <Select
                 value={defaultClienteId || undefined}
@@ -284,6 +301,15 @@ export function ImportarExcelDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {unmatchedClientes.length ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  Sin match: {unmatchedClientes.slice(0, 5).join(", ")}
+                  {unmatchedClientes.length > 5
+                    ? ` (+${unmatchedClientes.length - 5})`
+                    : ""}
+                  . Esas filas usan el cliente elegido.
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -388,7 +414,7 @@ export function ImportarExcelDialog({
             disabled={
               busy ||
               rows.length === 0 ||
-              (mode === "admin" && missingCliente && !defaultClienteId)
+              (mode === "admin" && needsClienteSelect && !defaultClienteId)
             }
           >
             {pending ? "Importando..." : `Confirmar (${rows.length})`}

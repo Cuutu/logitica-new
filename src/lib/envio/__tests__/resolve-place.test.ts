@@ -50,6 +50,21 @@ describe("geocodeVariants", () => {
     expect(variants.some((v) => v.includes("Mitre 100, 1640"))).toBe(true);
     expect(variants.some((v) => v.includes("CP 1640"))).toBe(true);
   });
+
+  it("prioriza calle+CABA antes que barrio declarado", () => {
+    const variants = geocodeVariants(
+      "Thompson 615, Villa Urquiza, CABA",
+    );
+    const streetFirst = variants.findIndex((v) =>
+      /^Thompson 615,\s*CABA/i.test(v),
+    );
+    const withBarrio = variants.findIndex((v) =>
+      /Villa Urquiza/i.test(v),
+    );
+    expect(streetFirst).toBeGreaterThanOrEqual(0);
+    expect(withBarrio).toBeGreaterThanOrEqual(0);
+    expect(streetFirst).toBeLessThan(withBarrio);
+  });
 });
 
 describe("envioBarrioLabel", () => {

@@ -504,6 +504,18 @@ export async function saveClienteZonaTarifas(input: {
     }
   }
 
+  const setCount = input.tarifas.filter(
+    (t) => t.monto != null && !Number.isNaN(t.monto) && t.monto >= 0,
+  ).length;
+  await logAudit({
+    userId: session.user.id,
+    logisticaId,
+    accion: "TARIFAS_ZONA_CLIENTE",
+    entidad: "Cliente",
+    entidadId: input.clienteId,
+    detalle: `${cliente.nombre}: ${setCount} zona(s) con tarifa / ${input.tarifas.length} cambio(s)`,
+  });
+
   revalidateLiquidaciones();
   return { success: true };
 }
@@ -539,6 +551,14 @@ export async function uploadCordonesMapa(formData: FormData) {
     await prisma.logistica.update({
       where: { id: logisticaId },
       data: { cordonesMapaUrl: blob.url },
+    });
+    await logAudit({
+      userId: session.user.id,
+      logisticaId,
+      accion: "SUBIR_MAPA_CORDONES",
+      entidad: "Logistica",
+      entidadId: logisticaId,
+      detalle: blob.url,
     });
     revalidateLiquidaciones();
     return { url: blob.url };
@@ -641,9 +661,11 @@ export async function confirmCordonesImport(input: {
 
   await logAudit({
     userId: session.user.id,
+    logisticaId,
     accion: "IMPORTAR_CORDONES",
     entidad: "Zona",
     entidadId: logisticaId,
+    detalle: `${savedIds.length} zona(s)${input.deactivateOthers ? " · otras desactivadas" : ""}`,
   });
 
   revalidateLiquidaciones();

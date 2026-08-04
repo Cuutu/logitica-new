@@ -3,6 +3,7 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { normalizeClienteKey } from "@/lib/import-spreadsheet";
 import { geocodeAddress } from "@/lib/geocoding";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
@@ -171,7 +172,9 @@ export async function importEnviosCsv(
     where: clienteWhereLogistica(logisticaId),
   });
   const clienteMap = new Map(
-    clientes.map((c) => [c.nombre.toLowerCase().trim(), c.id]),
+    clientes
+      .map((c) => [normalizeClienteKey(c.nombre), c.id] as const)
+      .filter(([key]) => key.length > 0),
   );
 
   let defaultClienteId = opts?.defaultClienteId?.trim() || "";
@@ -195,9 +198,14 @@ export async function importEnviosCsv(
     const nombreCliente = row.cliente?.trim();
     let clienteId: string | undefined;
     if (nombreCliente) {
-      clienteId = clienteMap.get(nombreCliente.toLowerCase());
+      clienteId = clienteMap.get(normalizeClienteKey(nombreCliente));
+      if (!clienteId && defaultClienteId) {
+        clienteId = defaultClienteId;
+      }
       if (!clienteId) {
-        errors.push(`Fila ${line}: cliente "${nombreCliente}" no existe`);
+        errors.push(
+          `Fila ${line}: cliente "${nombreCliente}" no existe — elegí uno en el diálogo`,
+        );
         continue;
       }
     } else if (defaultClienteId) {
@@ -445,35 +453,12 @@ export async function reprogramarEnvioFallidoAChofer(input: {
   });
   if (!chofer) return { error: "Chofer no encontrado o inactivo" };
 
-  const fechaHoy = new Date();
-  fechaHoy.setHours(12, 0, 0, 0);
-
   const result = await prisma.$transaction(async (tx) => {
-    let ruta = await tx.ruta.findFirst({
-      where: {
-        choferId: chofer.id,
-        estado: "EN_CURSO",
-        fecha: todayRange(),
-        ...rutaWhereLogistica(logisticaId),
-      },
-      include: { envios: { select: { orden: true } } },
-      orderBy: { createdAt: "asc" },
+    const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, {
+      choferId: chofer.id,
+      logisticaId,
     });
-
-    if (!ruta) {
-      ruta = await tx.ruta.create({
-        data: {
-          choferId: chofer.id,
-          fecha: fechaHoy,
-        },
-        include: { envios: { select: { orden: true } } },
-      });
-    }
-
-    const maxOrden = ruta.envios.reduce(
-      (max, e) => Math.max(max, e.orden ?? 0),
-      0,
-    );
+    const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
     await tx.eventoEnvio.create({
       data: {
@@ -486,13 +471,23 @@ export async function reprogramarEnvioFallidoAChofer(input: {
     await tx.envio.update({
       where: { id: input.envioId },
       data: {
-        estado: "ASIGNADO",
-        rutaId: ruta.id,
+        estado,
+        rutaId,
         orden: maxOrden + 1,
       },
     });
 
-    return { rutaId: ruta.id };
+    if (estado === "EN_CAMINO") {
+      await tx.eventoEnvio.create({
+        data: {
+          envioId: input.envioId,
+          estado: "EN_CAMINO",
+          nota: "Salió a repartir · sumado a ruta en curso",
+        },
+      });
+    }
+
+    return { rutaId };
   });
 
   await logAudit({
@@ -528,24 +523,37 @@ async function ensureChoferRutaHoy(
   const fechaHoy = new Date();
   fechaHoy.setHours(12, 0, 0, 0);
 
-  let ruta = await tx.ruta.findFirst({
-    where: {
-      choferId: input.choferId,
-      estado: "EN_CURSO",
-      fecha: todayRange(),
-      ...rutaWhereLogistica(input.logisticaId),
-    },
-    include: { envios: { select: { orden: true } } },
-    orderBy: { createdAt: "asc" },
-  });
+  const rutaInclude = {
+    envios: { select: { orden: true, estado: true } },
+  } as const;
+
+  const baseWhere = {
+    choferId: input.choferId,
+    finishedAt: null,
+    fecha: todayRange(),
+    ...rutaWhereLogistica(input.logisticaId),
+  };
+
+  let ruta =
+    (await tx.ruta.findFirst({
+      where: { ...baseWhere, estado: "EN_CURSO" },
+      include: rutaInclude,
+      orderBy: { createdAt: "asc" },
+    })) ??
+    (await tx.ruta.findFirst({
+      where: { ...baseWhere, estado: "PLANIFICADA" },
+      include: rutaInclude,
+      orderBy: { createdAt: "asc" },
+    }));
 
   if (!ruta) {
     ruta = await tx.ruta.create({
       data: {
         choferId: input.choferId,
         fecha: fechaHoy,
+        estado: "PLANIFICADA",
       },
-      include: { envios: { select: { orden: true } } },
+      include: rutaInclude,
     });
   }
 
@@ -554,7 +562,16 @@ async function ensureChoferRutaHoy(
     0,
   );
 
-  return { rutaId: ruta.id, maxOrden };
+  const iniciada =
+    ruta.startedAt != null ||
+    ruta.envios.some(
+      (e) =>
+        e.estado === "EN_CAMINO" ||
+        e.estado === "ENTREGADO" ||
+        e.estado === "FALLIDO",
+    );
+
+  return { rutaId: ruta.id, maxOrden, iniciada };
 }
 
 async function assignEnvioToChoferRutaHoy(
@@ -565,16 +582,27 @@ async function assignEnvioToChoferRutaHoy(
     logisticaId: string;
   },
 ) {
-  const { rutaId, maxOrden } = await ensureChoferRutaHoy(tx, input);
+  const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, input);
+  const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
   await tx.envio.update({
     where: { id: input.envioId },
     data: {
-      estado: "ASIGNADO",
+      estado,
       rutaId,
       orden: maxOrden + 1,
     },
   });
+
+  if (estado === "EN_CAMINO") {
+    await tx.eventoEnvio.create({
+      data: {
+        envioId: input.envioId,
+        estado: "EN_CAMINO",
+        nota: "Salió a repartir · sumado a ruta en curso",
+      },
+    });
+  }
 
   return rutaId;
 }
@@ -587,19 +615,29 @@ async function assignEnviosToChoferRutaHoy(
     logisticaId: string;
   },
 ) {
-  const { rutaId, maxOrden } = await ensureChoferRutaHoy(tx, input);
+  const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, input);
+  const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
   await Promise.all(
-    input.envioIds.map((envioId, i) =>
-      tx.envio.update({
+    input.envioIds.map(async (envioId, i) => {
+      await tx.envio.update({
         where: { id: envioId },
         data: {
-          estado: "ASIGNADO",
+          estado,
           rutaId,
           orden: maxOrden + i + 1,
         },
-      }),
-    ),
+      });
+      if (estado === "EN_CAMINO") {
+        await tx.eventoEnvio.create({
+          data: {
+            envioId,
+            estado: "EN_CAMINO",
+            nota: "Salió a repartir · sumado a ruta en curso",
+          },
+        });
+      }
+    }),
   );
 
   return rutaId;

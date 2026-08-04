@@ -15,7 +15,11 @@ function createPrismaClient() {
 
 /** Tras `prisma generate`, el singleton en global puede quedar sin modelos nuevos. */
 function isStalePrismaClient(client: PrismaClient) {
-  return typeof (client as { zona?: unknown }).zona === "undefined";
+  return (
+    typeof (client as { zona?: unknown }).zona === "undefined" ||
+    typeof (client as { liquidacionPlatform?: unknown }).liquidacionPlatform ===
+      "undefined"
+  );
 }
 
 function getOrCreatePrismaClient() {

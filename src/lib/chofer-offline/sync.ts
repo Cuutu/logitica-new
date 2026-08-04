@@ -132,7 +132,14 @@ export async function queueFalloOffline(input: {
   nota: string;
   lat?: number;
   lng?: number;
+  fotoBlob?: Blob;
+  fotoMime?: string;
 }) {
+  let fotoBlobId: string | undefined;
+  if (input.fotoBlob) {
+    fotoBlobId = await storeBlob(input.fotoBlob);
+  }
+
   const result = await queueDelivery({
     envioId: input.envioId,
     destinatario: input.destinatario,
@@ -140,6 +147,8 @@ export async function queueFalloOffline(input: {
     nota: input.nota,
     lat: input.lat,
     lng: input.lng,
+    fotoBlobId,
+    fotoMime: input.fotoMime ?? (input.fotoBlob ? "image/jpeg" : undefined),
   });
 
   if ("success" in result && result.success) {
@@ -182,14 +191,15 @@ async function flushGpsPing(ping: PendingGpsPing) {
       rutaId: ping.rutaId,
     }),
   });
-  if (res.status === 403) {
-    const body = (await res.json().catch(() => null)) as { code?: string } | null;
-    if (body?.code === "GPS_DISABLED") {
-      await removeGpsPing(ping.id);
-      return;
-    }
+  // GPS es best-effort: 401/403/ruta vieja → tirar ping, no molestar al chofer
+  if (res.status === 401 || res.status === 403) {
+    await removeGpsPing(ping.id);
+    return;
   }
-  if (!res.ok) throw new Error("GPS sync failed");
+  if (!res.ok) {
+    await removeGpsPing(ping.id);
+    return;
+  }
   await removeGpsPing(ping.id);
 }
 
@@ -310,10 +320,13 @@ export async function flushOfflineQueue(): Promise<FlushResult> {
       try {
         await flushGpsPing(ping);
         result.gpsSynced++;
-      } catch (e) {
-        result.errors.push(
-          e instanceof Error ? e.message : "Error sync GPS",
-        );
+      } catch {
+        // GPS no bloquea ni muestra error al chofer
+        try {
+          await removeGpsPing(ping.id);
+        } catch {
+          /* ignore */
+        }
       }
     }
 

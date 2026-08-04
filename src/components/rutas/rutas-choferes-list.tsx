@@ -56,7 +56,7 @@ function estadoBadge(chofer: ChoferRutaHoy): {
 } | null {
   if (chofer.sinRuta) return null;
 
-  if (chofer.enCurso || chofer.rutas.some((r) => r.estado === "EN_CURSO")) {
+  if (chofer.enCurso) {
     return {
       label: "En curso",
       className:
@@ -75,7 +75,7 @@ function estadoBadge(chofer: ChoferRutaHoy): {
     };
   }
 
-  if (chofer.rutas.some((r) => r.estado === "PLANIFICADA")) {
+  if (chofer.rutas.some((r) => r.estado === "PLANIFICADA" || r.estado === "EN_CURSO")) {
     return {
       label: "Planificada",
       className:

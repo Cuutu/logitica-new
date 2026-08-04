@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { assignZonaToEnvio } from "@/lib/zonas/assign";
 import { resolveEnvioPlace } from "@/lib/envio/resolve-place";
@@ -64,7 +65,7 @@ async function backfillOneEnvio(id: string) {
   }
 }
 
-/** Geocodifica + resuelve barrio/localidad (await, para scripts). */
+/** Geocodifica + resuelve barrio/localidad (await, para scripts / preview). */
 export async function backfillEnvioCoordsAwait(envioIds: string[]) {
   for (const id of envioIds) {
     try {
@@ -76,10 +77,17 @@ export async function backfillEnvioCoordsAwait(envioIds: string[]) {
 }
 
 /**
- * Geocodifica + resuelve barrio/localidad en background.
- * No bloquea el import.
+ * Geocodifica en background con `after()` para que sobreviva
+ * el fin del request en serverless (Vercel).
+ * Si no hay request (script), corre await en fire-and-forget.
  */
 export function backfillEnvioCoords(envioIds: string[]) {
   if (!envioIds.length) return;
-  void backfillEnvioCoordsAwait(envioIds);
+  try {
+    after(() => {
+      void backfillEnvioCoordsAwait(envioIds);
+    });
+  } catch {
+    void backfillEnvioCoordsAwait(envioIds);
+  }
 }

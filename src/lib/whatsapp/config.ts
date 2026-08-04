@@ -1,6 +1,11 @@
+/**
+ * WhatsApp es opt-in por costo.
+ * Solo envía si WHATSAPP_ENABLED=true y hay token + phone number id.
+ */
 export function isWhatsAppConfigured() {
+  const enabled = process.env.WHATSAPP_ENABLED?.trim().toLowerCase() === "true";
   return Boolean(
-    process.env.WHATSAPP_ENABLED !== "false" &&
+    enabled &&
       process.env.WHATSAPP_ACCESS_TOKEN?.trim() &&
       process.env.WHATSAPP_PHONE_NUMBER_ID?.trim(),
   );

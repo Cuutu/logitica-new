@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/tenant";
 import { toggleLogisticaActiva, updateLogistica, updateLogisticaBranding } from "@/app/superadmin/actions";
 import { LogisticaAdminUsersPanel } from "@/components/superadmin/logistica-admin-users-panel";
+import { LogisticaDangerZone } from "@/components/superadmin/logistica-danger-zone";
+import { LogisticaPricingForm } from "@/components/superadmin/logistica-pricing-form";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -92,7 +94,7 @@ export default async function LogisticaDetailPage({
         </Card>
       </div>
 
-      <Card>
+      <Card id="editar">
         <CardHeader>
           <CardTitle>Editar</CardTitle>
         </CardHeader>
@@ -206,6 +208,11 @@ export default async function LogisticaDetailPage({
         </CardContent>
       </Card>
 
+      <LogisticaPricingForm
+        logisticaId={id}
+        precioPorEntrega={Number(logistica.precioPorEntrega)}
+      />
+
       <Card>
         <CardHeader>
           <CardTitle>Usuarios admin</CardTitle>
@@ -217,6 +224,11 @@ export default async function LogisticaDetailPage({
           />
         </CardContent>
       </Card>
+
+      <LogisticaDangerZone
+        logisticaId={id}
+        logisticaNombre={logistica.nombre}
+      />
     </div>
   );
 }

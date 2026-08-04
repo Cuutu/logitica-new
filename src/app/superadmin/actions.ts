@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { logAudit } from "@/lib/audit";
 import { requireSuperAdminAction } from "@/lib/tenant";
 
 function slugify(value: string) {
@@ -22,7 +23,7 @@ export async function createLogistica(input: {
   adminNombre: string;
   adminPassword: string;
 }) {
-  await requireSuperAdminAction();
+  const session = await requireSuperAdminAction();
 
   const nombre = input.nombre.trim();
   const slug = slugify(input.slug?.trim() || nombre);
@@ -55,13 +56,29 @@ export async function createLogistica(input: {
     },
   });
 
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: logistica.id,
+    accion: "CREAR_LOGISTICA",
+    entidad: "Logistica",
+    entidadId: logistica.id,
+    detalle: `${nombre} (${slug}) · admin ${email}`,
+  });
+
   revalidatePath("/superadmin");
   revalidatePath("/superadmin/logisticas");
+  revalidatePath("/superadmin/auditoria");
   return { success: true, id: logistica.id };
 }
 
 export async function toggleLogisticaActiva(id: string, activa: boolean) {
-  await requireSuperAdminAction();
+  const session = await requireSuperAdminAction();
+
+  const before = await prisma.logistica.findUnique({
+    where: { id },
+    select: { nombre: true, activa: true },
+  });
+  if (!before) return { error: "Logística no encontrada" };
 
   await prisma.$transaction([
     prisma.logistica.update({
@@ -74,8 +91,18 @@ export async function toggleLogisticaActiva(id: string, activa: boolean) {
     }),
   ]);
 
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: id,
+    accion: activa ? "ACTIVAR_LOGISTICA" : "DESACTIVAR_LOGISTICA",
+    entidad: "Logistica",
+    entidadId: id,
+    detalle: `${before.nombre}: ${before.activa ? "activa" : "inactiva"} → ${activa ? "activa" : "inactiva"}`,
+  });
+
   revalidatePath("/superadmin/logisticas");
   revalidatePath(`/superadmin/logisticas/${id}`);
+  revalidatePath("/superadmin/auditoria");
   return { success: true };
 }
 
@@ -84,7 +111,7 @@ export async function resetLogisticaAdminPassword(input: {
   userId: string;
   newPassword?: string;
 }) {
-  await requireSuperAdminAction();
+  const session = await requireSuperAdminAction();
 
   const user = await prisma.user.findFirst({
     where: {
@@ -106,7 +133,17 @@ export async function resetLogisticaAdminPassword(input: {
     data: { password: hash, activo: true },
   });
 
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: input.logisticaId,
+    accion: "RESET_PASSWORD_ADMIN",
+    entidad: "User",
+    entidadId: user.id,
+    detalle: user.email,
+  });
+
   revalidatePath(`/superadmin/logisticas/${input.logisticaId}`);
+  revalidatePath("/superadmin/auditoria");
   return { success: true as const, password, email: user.email };
 }
 
@@ -115,7 +152,7 @@ export async function toggleLogisticaAdminActivo(input: {
   userId: string;
   activo: boolean;
 }) {
-  await requireSuperAdminAction();
+  const session = await requireSuperAdminAction();
 
   const user = await prisma.user.findFirst({
     where: {
@@ -132,7 +169,17 @@ export async function toggleLogisticaAdminActivo(input: {
     data: { activo: input.activo },
   });
 
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: input.logisticaId,
+    accion: input.activo ? "ACTIVAR_ADMIN" : "DESACTIVAR_ADMIN",
+    entidad: "User",
+    entidadId: user.id,
+    detalle: `${user.email} → ${input.activo ? "activo" : "inactivo"}`,
+  });
+
   revalidatePath(`/superadmin/logisticas/${input.logisticaId}`);
+  revalidatePath("/superadmin/auditoria");
   return { success: true };
 }
 
@@ -140,7 +187,7 @@ export async function updateLogistica(
   id: string,
   input: { nombre: string; slug: string },
 ) {
-  await requireSuperAdminAction();
+  const session = await requireSuperAdminAction();
 
   const nombre = input.nombre.trim();
   const slug = slugify(input.slug);
@@ -152,21 +199,77 @@ export async function updateLogistica(
   });
   if (conflict) return { error: "Slug ya en uso" };
 
+  const before = await prisma.logistica.findUnique({
+    where: { id },
+    select: { nombre: true, slug: true },
+  });
+  if (!before) return { error: "Logística no encontrada" };
+
   await prisma.logistica.update({
     where: { id },
     data: { nombre, slug },
   });
 
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: id,
+    accion: "ACTUALIZAR_LOGISTICA",
+    entidad: "Logistica",
+    entidadId: id,
+    detalle: `${before.nombre} (${before.slug}) → ${nombre} (${slug})`,
+  });
+
   revalidatePath("/superadmin/logisticas");
   revalidatePath(`/superadmin/logisticas/${id}`);
+  revalidatePath("/superadmin/auditoria");
   return { success: true };
+}
+
+export async function updateLogisticaPrecio(
+  id: string,
+  precioPorEntrega: number,
+) {
+  const session = await requireSuperAdminAction();
+  const { normalizePrecioPorEntrega } = await import(
+    "@/lib/superadmin/platform-billing"
+  );
+  const precio = normalizePrecioPorEntrega(precioPorEntrega);
+  if (typeof precio === "object") return precio;
+
+  const before = await prisma.logistica.findUnique({
+    where: { id },
+    select: { nombre: true, precioPorEntrega: true },
+  });
+  if (!before) return { error: "Logística no encontrada" };
+
+  await prisma.logistica.update({
+    where: { id },
+    data: { precioPorEntrega: precio },
+  });
+
+  const prev = Number(before.precioPorEntrega);
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: id,
+    accion: "CAMBIAR_PRECIO_ENTREGA",
+    entidad: "Logistica",
+    entidadId: id,
+    detalle: `${before.nombre}: $${prev} → $${precio}/paquete entregado`,
+  });
+
+  revalidatePath("/superadmin");
+  revalidatePath("/superadmin/logisticas");
+  revalidatePath(`/superadmin/logisticas/${id}`);
+  revalidatePath("/superadmin/liquidaciones");
+  revalidatePath("/superadmin/auditoria");
+  return { success: true as const };
 }
 
 export async function updateLogisticaBranding(
   id: string,
   input: { logoUrl?: string; colorPrimary?: string },
 ) {
-  await requireSuperAdminAction();
+  const session = await requireSuperAdminAction();
 
   const logoUrl = input.logoUrl?.trim() || null;
   const colorPrimary = input.colorPrimary?.trim() || null;
@@ -188,6 +291,62 @@ export async function updateLogisticaBranding(
     data: { logoUrl, colorPrimary },
   });
 
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: id,
+    accion: "ACTUALIZAR_BRANDING",
+    entidad: "Logistica",
+    entidadId: id,
+    detalle: `logo=${logoUrl ?? "—"} · color=${colorPrimary ?? "—"}`,
+  });
+
   revalidatePath(`/superadmin/logisticas/${id}`);
+  revalidatePath("/superadmin/auditoria");
   return { success: true };
+}
+
+export async function getLogisticaDeletePreflightAction(logisticaId: string) {
+  await requireSuperAdminAction();
+  const { getLogisticaDependencyCounts } = await import(
+    "@/lib/superadmin/delete-logistica"
+  );
+  const { evaluateDeleteLogistica } = await import(
+    "@/lib/superadmin/delete-logistica-policy"
+  );
+
+  const logistica = await prisma.logistica.findUnique({
+    where: { id: logisticaId },
+    select: { id: true, nombre: true, slug: true, activa: true },
+  });
+  if (!logistica) return { error: "Logística no encontrada" as const };
+
+  const counts = await getLogisticaDependencyCounts(logisticaId);
+  const decision = evaluateDeleteLogistica(counts);
+  return { logistica, counts, decision };
+}
+
+export async function deleteLogisticaPermanenteAction(input: {
+  logisticaId: string;
+  typedName: string;
+  acceptedIrreversible: boolean;
+}) {
+  const session = await requireSuperAdminAction();
+  const { deleteLogisticaPermanente } = await import(
+    "@/lib/superadmin/delete-logistica"
+  );
+
+  const result = await deleteLogisticaPermanente({
+    logisticaId: input.logisticaId,
+    typedName: input.typedName,
+    acceptedIrreversible: input.acceptedIrreversible,
+    actorUserId: session.user.id,
+  });
+
+  if ("error" in result) return result;
+
+  revalidatePath("/superadmin");
+  revalidatePath("/superadmin/logisticas");
+  revalidatePath("/superadmin/liquidaciones");
+  revalidatePath("/superadmin/auditoria");
+  return { success: true as const };
 }

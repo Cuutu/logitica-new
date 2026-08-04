@@ -106,7 +106,8 @@ export async function getChoferDiaView(choferId: string): Promise<ChoferDiaView 
   const rutas = await prisma.ruta.findMany({
     where: {
       choferId,
-      estado: "EN_CURSO",
+      estado: { in: ["PLANIFICADA", "EN_CURSO"] },
+      finishedAt: null,
       fecha: todayRange(),
     },
     orderBy: { createdAt: "asc" },
@@ -123,7 +124,7 @@ export async function getChoferDiaView(choferId: string): Promise<ChoferDiaView 
   const rutaIniciada = envios.some(
     (e) =>
       e.estado === "EN_CAMINO" || TERMINADO.includes(e.estado),
-  );
+  ) || rutas.some((r) => r.startedAt != null);
 
   const puedeIniciar = envios.some((e) => e.estado === "ASIGNADO");
 
@@ -160,7 +161,8 @@ export async function getChoferRutaIdsHoy(choferId: string): Promise<string[]> {
   const rutas = await prisma.ruta.findMany({
     where: {
       choferId,
-      estado: "EN_CURSO",
+      estado: { in: ["PLANIFICADA", "EN_CURSO"] },
+      finishedAt: null,
       fecha: todayRange(),
     },
     select: { id: true },

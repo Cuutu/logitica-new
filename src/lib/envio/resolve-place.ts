@@ -7,7 +7,9 @@ import {
   isGoogleGeocodingConfigured,
   type GoogleGeocodeDetailed,
 } from "@/lib/geocoding-google";
+import { nominatimReverseGeocode } from "@/lib/geocoding-queue";
 import { resolvePlaceWithAi } from "@/lib/vision-extract";
+import { haversineKm } from "@/lib/route-optimize";
 
 export type ResolvedPlace = {
   barrio: string | null;
@@ -89,6 +91,17 @@ function mergePlace(
   };
 }
 
+/** Reverse geocode gana: el GPS miente menos que el barrio del Excel. */
+function preferGeoPlace(
+  current: { barrio: string | null; localidad: string | null },
+  geo: { barrio?: string | null; localidad?: string | null },
+) {
+  return {
+    barrio: geo.barrio?.trim() || current.barrio?.trim() || null,
+    localidad: geo.localidad?.trim() || current.localidad?.trim() || null,
+  };
+}
+
 function fromGoogleDetailed(geo: GoogleGeocodeDetailed) {
   const localidad =
     geo.localidad?.trim() ||
@@ -105,27 +118,37 @@ function fromGoogleDetailed(geo: GoogleGeocodeDetailed) {
   };
 }
 
-function lastResortLocalidad(direccion: string): string | null {
-  const parts = direccion
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  for (let i = parts.length - 1; i >= 1; i--) {
-    const part = parts[i];
-    if (isPostalCode(part)) continue;
-    if (/^argentina$/i.test(part)) continue;
-    const caba = cabaLabel(part);
-    if (caba) return caba;
-    if (!isGenericPlace(part)) return part;
+function rebuildDireccion(
+  original: string,
+  place: { barrio: string | null; localidad: string | null },
+): string {
+  const street = original.split(",")[0]?.trim() || original.trim();
+  const bits = [street];
+  if (place.barrio && !street.toLowerCase().includes(place.barrio.toLowerCase())) {
+    bits.push(place.barrio);
   }
-  return null;
+  if (
+    place.localidad &&
+    !bits.some((b) => b.toLowerCase() === place.localidad!.toLowerCase())
+  ) {
+    bits.push(place.localidad);
+  }
+  return bits.join(", ");
+}
+
+function samePlace(
+  a: string | null | undefined,
+  b: string | null | undefined,
+) {
+  if (!a || !b) return false;
+  return normalize(a) === normalize(b);
 }
 
 export function hasResolvablePlace(input: {
+  direccion: string;
   barrio?: string | null;
   localidad?: string | null;
-  direccion: string;
-}) {
+}): boolean {
   if (input.barrio?.trim() || input.localidad?.trim()) return true;
   const parsed = parsePlaceFromDireccion(input.direccion);
   return Boolean(parsed.barrio || parsed.localidad);
@@ -137,16 +160,38 @@ export function ensureMinimumPlace(
   direccion: string,
 ): { barrio: string | null; localidad: string | null } {
   if (place.barrio || place.localidad) return place;
-
   const parsed = parsePlaceFromDireccion(direccion);
   if (parsed.barrio || parsed.localidad) return parsed;
 
-  const fallback = lastResortLocalidad(direccion);
-  if (fallback) {
+  const parts = direccion
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const fallback = parts[1];
+  if (fallback && !isGenericPlace(fallback) && !isPostalCode(fallback)) {
     return { barrio: null, localidad: fallback };
   }
 
   return place;
+}
+
+async function reversePlace(lat: number, lng: number): Promise<{
+  barrio: string | null;
+  localidad: string | null;
+} | null> {
+  if (isGoogleGeocodingConfigured()) {
+    const google = await googleReverseGeocodeDetailed(lat, lng);
+    if (google) {
+      const fromGeo = fromGoogleDetailed(google);
+      if (fromGeo.barrio || fromGeo.localidad) {
+        return { barrio: fromGeo.barrio, localidad: fromGeo.localidad };
+      }
+    }
+  }
+
+  const nom = await nominatimReverseGeocode(lat, lng);
+  if (!nom) return null;
+  return { barrio: nom.barrio, localidad: nom.localidad };
 }
 
 export async function resolveEnvioPlace(input: {
@@ -175,36 +220,53 @@ export async function resolveEnvioPlace(input: {
 
     if (detailed) {
       const fromGeo = fromGoogleDetailed(detailed);
-      place = mergePlace(place, fromGeo);
+      // Coords del geocoder; barrio se confirma con reverse más abajo
       lat = lat ?? fromGeo.lat;
       lng = lng ?? fromGeo.lng;
+      place = mergePlace(place, {
+        barrio: fromGeo.barrio,
+        localidad: fromGeo.localidad,
+      });
 
       if (!hasResolvablePlace({ ...place, direccion })) {
         direccion = enrichDireccionWithGeo(direccion, detailed);
         place = mergePlace(place, parsePlaceFromDireccion(direccion));
-      } else if (!place.barrio && detailed.barrio) {
-        direccion = enrichDireccionWithGeo(direccion, detailed);
-      }
-    }
-
-    if (
-      lat != null &&
-      lng != null &&
-      !place.barrio &&
-      !place.localidad
-    ) {
-      const reverse = await googleReverseGeocodeDetailed(lat, lng);
-      if (reverse) {
-        place = mergePlace(place, fromGoogleDetailed(reverse));
       }
     }
   }
 
-  if (lat == null || lng == null) {
-    const coords = await geocodeAddress(direccion);
-    if (coords) {
-      lat = coords.lat;
-      lng = coords.lng;
+  // Siempre geocode calle-first: si el punto guardado quedó lejos (barrio mal
+  // en el Excel), lo reemplazamos. Si ya estaba bien, queda ≈ igual.
+  {
+    const fresh = await geocodeAddress(direccion);
+    if (fresh) {
+      const far =
+        lat == null ||
+        lng == null ||
+        haversineKm({ lat, lng }, fresh) > 1.5;
+      if (far) {
+        lat = fresh.lat;
+        lng = fresh.lng;
+      }
+    }
+  }
+
+  // GPS manda sobre barrio declarado en el Excel
+  if (lat != null && lng != null) {
+    try {
+      const reversed = await reversePlace(lat, lng);
+      if (reversed && (reversed.barrio || reversed.localidad)) {
+        const claimed = place.barrio;
+        place = preferGeoPlace(place, reversed);
+        if (
+          reversed.barrio &&
+          (!claimed || !samePlace(reversed.barrio, claimed))
+        ) {
+          direccion = rebuildDireccion(direccion, place);
+        }
+      }
+    } catch (e) {
+      console.error("[resolveEnvioPlace] reverse falló", e);
     }
   }
 

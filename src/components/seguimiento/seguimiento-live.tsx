@@ -203,14 +203,12 @@ export function SeguimientoLive({
                   En cola
                 </p>
                 <p className="mt-1 tukit-display text-lg font-semibold tracking-tight text-white">
+                  Faltan{" "}
                   <span className="tabular-nums text-[#05BA75]">
                     {data.cola.enviosAntes}
                   </span>{" "}
-                  envío{data.cola.enviosAntes === 1 ? "" : "s"} antes del tuyo
-                </p>
-                <p className="mt-0.5 text-xs text-white/50">
-                  De {data.cola.totalPendientes} pendiente
-                  {data.cola.totalPendientes === 1 ? "" : "s"} en la ruta
+                  pedido{data.cola.enviosAntes === 1 ? "" : "s"} para que llegue
+                  el tuyo
                 </p>
               </>
             )}

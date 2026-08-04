@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import type { DriverDevicePlatform } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { MobileDriverError } from "@/lib/mobile-driver/errors";
+import { findUserByLoginIdentifier } from "@/lib/portal-login.server";
 
 const MOBILE_SESSION_DAYS = 30;
 
@@ -45,18 +46,12 @@ export async function createMobileDriverSession(input: {
   platform: DriverDevicePlatform;
   appVersion?: string;
 }) {
-  const email = input.email.trim().toLowerCase();
-  if (!email || !input.password || !input.installationId.trim()) {
+  const identifier = input.email.trim();
+  if (!identifier || !input.password || !input.installationId.trim()) {
     throw new MobileDriverError("AUTH_INVALID");
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email },
-    include: {
-      logistica: true,
-      chofer: { include: { logistica: true } },
-    },
-  });
+  const user = await findUserByLoginIdentifier(identifier);
 
   const isEligible =
     user != null &&

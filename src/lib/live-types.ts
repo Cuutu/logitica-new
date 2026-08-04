@@ -77,8 +77,9 @@ export type SeguimientoLiveData = {
   /** null si entregado/fallido o sin coords */
   mapa: SeguimientoMapa | null;
   /**
-   * Paradas pendientes antes de la del destinatario.
-   * null si no hay ruta, o el envío ya terminó.
+   * Pedidos antes del destinatario en la ruta.
+   * Solo se usa `enviosAntes` en UI (sin total de pendientes del chofer).
+   * null si no hay ruta o el envío ya terminó.
    */
   cola: {
     enviosAntes: number;

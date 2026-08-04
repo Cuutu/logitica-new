@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { geocodeAddress } from "@/lib/geocoding";
+import { geocodeAddressFast } from "@/lib/geocoding";
 
 type EnvioSinCoords = {
   id: string;
@@ -10,7 +10,7 @@ type EnvioSinCoords = {
 
 /**
  * Solo completa envíos SIN coords.
- * No recalcula ni pega OSRM si ya tienen lat/lng (eso trababa cada page load).
+ * Usa geocode rápido (sin OSRM) para no perder puntos si el router cae.
  */
 export async function ensureEnviosCoords<T extends EnvioSinCoords>(
   envios: T[],
@@ -20,8 +20,9 @@ export async function ensureEnviosCoords<T extends EnvioSinCoords>(
   for (let i = 0; i < updated.length; i++) {
     const envio = updated[i]!;
     if (envio.lat != null && envio.lng != null) continue;
+    if (!envio.direccion?.trim()) continue;
 
-    const coords = await geocodeAddress(envio.direccion);
+    const coords = await geocodeAddressFast(envio.direccion);
     if (!coords) continue;
 
     await prisma.envio.update({

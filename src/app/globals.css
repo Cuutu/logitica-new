@@ -100,6 +100,132 @@
   --sidebar-ring: oklch(0.72 0.15 155);
 }
 
+/**
+ * Superadmin: identidad oscura tukit.app (#050505 + signal #05BA75).
+ * Reutiliza tokens .dark + overrides de landing.
+ */
+.tukit-superadmin {
+  color-scheme: dark;
+  --tukit-signal: #05ba75;
+  --tukit-bg: #050505;
+  --tukit-surface: #0c0f0e;
+  --tukit-surface-2: #121816;
+  --tukit-border: rgba(255, 255, 255, 0.1);
+  --tukit-muted: rgba(255, 255, 255, 0.55);
+  --background: #050505;
+  --foreground: oklch(0.96 0.01 155);
+  --card: #0c0f0e;
+  --card-foreground: oklch(0.96 0.01 155);
+  --popover: #121816;
+  --popover-foreground: oklch(0.96 0.01 155);
+  --primary: #05ba75;
+  --primary-foreground: #050505;
+  --secondary: #121816;
+  --secondary-foreground: oklch(0.92 0.01 155);
+  --muted: #121816;
+  --muted-foreground: oklch(0.68 0.02 155);
+  --accent: #15201a;
+  --accent-foreground: oklch(0.92 0.02 155);
+  --destructive: oklch(0.62 0.18 25);
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #05ba75;
+  --sidebar: #080b0a;
+  --sidebar-foreground: oklch(0.93 0.01 155);
+  --sidebar-primary: #05ba75;
+  --sidebar-primary-foreground: #050505;
+  --sidebar-accent: #121816;
+  --sidebar-accent-foreground: oklch(0.96 0.01 155);
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #05ba75;
+  --radius: 0.75rem;
+  font-family: var(--font-tukit-body), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  background: var(--tukit-bg);
+  color: var(--foreground);
+}
+
+.tukit-superadmin h1,
+.tukit-superadmin h2,
+.tukit-superadmin h3 {
+  font-family: var(--font-tukit-display), var(--font-heading), sans-serif;
+}
+
+.tukit-superadmin .sa-surface {
+  background: var(--tukit-surface);
+  border: 1px solid var(--tukit-border);
+  border-radius: var(--radius);
+}
+
+.tukit-superadmin .sa-row-hover:hover {
+  background: rgba(5, 186, 117, 0.06);
+  border-color: rgba(5, 186, 117, 0.22);
+}
+
+/**
+ * Menús/portales fuera del árbol (.tukit-superadmin) — forzar contraste.
+ * DropdownMenu usa Portal → body y no hereda --popover oscuro.
+ */
+.sa-menu {
+  background: #121816 !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55) !important;
+}
+
+.sa-menu [data-slot="dropdown-menu-item"] {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.sa-menu [data-slot="dropdown-menu-item"]:focus,
+.sa-menu [data-slot="dropdown-menu-item"][data-highlighted] {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.sa-menu [data-slot="dropdown-menu-item"][data-variant="destructive"] {
+  color: oklch(0.72 0.16 25);
+}
+
+.sa-menu [data-slot="dropdown-menu-item"][data-variant="destructive"]:focus,
+.sa-menu [data-slot="dropdown-menu-item"][data-variant="destructive"][data-highlighted] {
+  background: rgba(220, 60, 60, 0.14);
+  color: oklch(0.78 0.16 25);
+}
+
+.sa-menu [data-slot="dropdown-menu-separator"] {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/** Inputs/selects nativos en Superadmin (incl. lista desplegable del SO). */
+.sa-field {
+  color-scheme: dark;
+  background: #121816 !important;
+  color: #f4f4f5 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+.sa-field::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.sa-field option {
+  background: #121816;
+  color: #f4f4f5;
+}
+
+.tukit-superadmin .sa-touch {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tukit-superadmin * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -112,7 +112,7 @@ export const LANDING_FEATURES = [
     preview: "tracking" as LandingFeaturePreview,
     eyebrow: "05 · SEGUIMIENTO AL CLIENTE",
     title: "El cliente sabe cuándo llega su pedido",
-    body: "Desde el mismo link consulta cuántos envíos faltan antes del suyo y recibe avisos por WhatsApp y email. Sin registro y sin exponer la ruta completa.",
+    body: "Desde el mismo link ve cuántos pedidos faltan para el suyo y recibe avisos por WhatsApp y email. Sin registro y sin exponer la ruta completa.",
   },
   {
     id: "liquidacion",

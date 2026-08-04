@@ -15,7 +15,9 @@ export default async function AuditLogPage() {
   const logisticaId = session.user.logisticaId!;
 
   const logs = await prisma.auditLog.findMany({
-    where: { user: { logisticaId } },
+    where: {
+      OR: [{ logisticaId }, { user: { logisticaId } }],
+    },
     include: { user: { select: { nombre: true, email: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
