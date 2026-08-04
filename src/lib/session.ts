@@ -1,6 +1,9 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { isAdminPanelRole } from "@/lib/admin-access";
+import { getAppMode, clearAppMode } from "@/lib/app-mode";
+import { canManageLogistica } from "@/lib/capabilities";
+import { resolveAuthorizedChofer } from "@/lib/chofer-profile";
 
 export async function requireAdmin() {
   const session = await auth();
@@ -11,14 +14,63 @@ export async function requireAdmin() {
       "/api/auth/signout?callbackUrl=/login?relogin=1%26reason=logistica_inactiva",
     );
   }
+
+  const mode = await getAppMode();
+  if (mode === "CHOFER") {
+    // Perfil se valida en requireChofer; si no hay, vuelve a gestión.
+    redirect("/chofer");
+  }
+
   return session;
 }
 
 export async function requireChofer() {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (session.user.rol !== "CHOFER") redirect("/admin");
-  return session;
+
+  const resolved = await resolveAuthorizedChofer({ userId: session.user.id });
+
+  if ("error" in resolved) {
+    if (resolved.code === "CHOFER_INACTIVE") {
+      if (canManageLogistica(session.user)) {
+        await clearAppMode();
+        redirect("/admin/inicio?aviso=chofer_inactivo");
+      }
+      redirect("/login?relogin=1&reason=chofer_inactivo");
+    }
+    if (resolved.code === "NO_CHOFER_PROFILE") {
+      if (canManageLogistica(session.user)) {
+        await clearAppMode();
+        redirect("/admin/inicio?aviso=sin_perfil_chofer");
+      }
+      redirect("/login");
+    }
+    if (canManageLogistica(session.user)) {
+      await clearAppMode();
+      redirect("/admin/inicio");
+    }
+    redirect("/login");
+  }
+
+  // Admin/supervisor: exige modo CHOFER (cookie). Sin cookie → gestión.
+  // Manipular cookie sin perfil no alcanza: resolveAuthorizedChofer ya validó perfil.
+  if (canManageLogistica(session.user)) {
+    const mode = await getAppMode();
+    if (mode !== "CHOFER") {
+      redirect("/admin/inicio");
+    }
+  } else if (session.user.rol !== "CHOFER") {
+    redirect("/admin");
+  }
+
+  return {
+    ...session,
+    user: {
+      ...session.user,
+      choferId: resolved.choferId,
+      logisticaId: resolved.logisticaId,
+    },
+  };
 }
 
 export async function requireCliente() {

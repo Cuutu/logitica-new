@@ -5,16 +5,25 @@ import {
   signOutToLoginUrl,
 } from "@/lib/auth-routes";
 import { isMobileApiPath } from "@/lib/mobile-driver/path";
+import { APP_MODE_COOKIE, parseAppMode } from "@/lib/app-mode-shared";
 
 function redirectForRol(
   rol: string,
   logisticaId: string | null | undefined,
   logisticaActiva: boolean | null | undefined,
   exclude?: string,
+  appMode?: string | null,
+  choferId?: string | null,
 ) {
-  const home = homeForRol(rol, logisticaId, logisticaActiva);
+  const home = homeForRol(rol, logisticaId, logisticaActiva, {
+    appMode: parseAppMode(appMode),
+    choferId,
+  });
   if (home === exclude) {
-    return homeForRol(rol, logisticaId, logisticaActiva);
+    return homeForRol(rol, logisticaId, logisticaActiva, {
+      appMode: parseAppMode(appMode),
+      choferId,
+    });
   }
   return home;
 }
@@ -33,6 +42,8 @@ export const authConfig = {
       const logisticaId = auth?.user?.logisticaId;
       const logisticaActiva = auth?.user?.logisticaActiva;
       const userActivo = auth?.user?.userActivo;
+      const choferId = auth?.user?.choferId;
+      const appMode = request.cookies.get(APP_MODE_COOKIE)?.value;
       const isMobileApi = isMobileApiPath(pathname);
 
       const isPublic =
@@ -86,7 +97,10 @@ export const authConfig = {
         ) {
           return Response.redirect(
             new URL(
-              homeForRol(rol, logisticaId, logisticaActiva),
+              homeForRol(rol, logisticaId, logisticaActiva, {
+                appMode: parseAppMode(appMode),
+                choferId,
+              }),
               request.nextUrl,
             ),
           );
@@ -99,29 +113,62 @@ export const authConfig = {
       if (pathname.startsWith("/superadmin") && rol !== "SUPERADMIN") {
         return Response.redirect(
           new URL(
-            redirectForRol(rol!, logisticaId, logisticaActiva, "/superadmin"),
+            redirectForRol(
+              rol!,
+              logisticaId,
+              logisticaActiva,
+              "/superadmin",
+              appMode,
+              choferId,
+            ),
             request.nextUrl,
           ),
         );
       }
 
-      if (
-        pathname.startsWith("/admin") &&
-        rol !== "ADMIN" &&
-        rol !== "SUPERVISOR"
-      ) {
-        return Response.redirect(
-          new URL(
-            redirectForRol(rol!, logisticaId, logisticaActiva, "/admin"),
-            request.nextUrl,
-          ),
-        );
+      const isPanelRole = rol === "ADMIN" || rol === "SUPERVISOR";
+      const mode = parseAppMode(appMode);
+
+      if (pathname.startsWith("/admin")) {
+        if (!isPanelRole) {
+          return Response.redirect(
+            new URL(
+              redirectForRol(
+                rol!,
+                logisticaId,
+                logisticaActiva,
+                "/admin",
+                appMode,
+                choferId,
+              ),
+              request.nextUrl,
+            ),
+          );
+        }
+        // choferId puede faltar en JWT recién creado; requireChofer valida en DB.
+        if (mode === "CHOFER") {
+          return Response.redirect(new URL("/chofer", request.nextUrl));
+        }
       }
 
-      if (pathname.startsWith("/chofer") && rol !== "CHOFER") {
+      if (pathname.startsWith("/chofer")) {
+        if (rol === "CHOFER") {
+          return true;
+        }
+        // Modo cookie solo abre la puerta de ruta; permisos reales en requireChofer/DB.
+        if (isPanelRole && mode === "CHOFER") {
+          return true;
+        }
         return Response.redirect(
           new URL(
-            redirectForRol(rol!, logisticaId, logisticaActiva, "/chofer"),
+            redirectForRol(
+              rol!,
+              logisticaId,
+              logisticaActiva,
+              "/chofer",
+              appMode,
+              choferId,
+            ),
             request.nextUrl,
           ),
         );
@@ -130,7 +177,14 @@ export const authConfig = {
       if (pathname.startsWith("/cliente") && rol !== "CLIENTE") {
         return Response.redirect(
           new URL(
-            redirectForRol(rol!, logisticaId, logisticaActiva, "/cliente"),
+            redirectForRol(
+              rol!,
+              logisticaId,
+              logisticaActiva,
+              "/cliente",
+              appMode,
+              choferId,
+            ),
             request.nextUrl,
           ),
         );
@@ -173,7 +227,9 @@ export const authConfig = {
           logisticaNombre: token.logisticaNombre as string | undefined,
           logisticaActiva: token.logisticaActiva as boolean | undefined,
           logisticaLogoUrl: token.logisticaLogoUrl as string | undefined,
-          logisticaColorPrimary: token.logisticaColorPrimary as string | undefined,
+          logisticaColorPrimary: token.logisticaColorPrimary as
+            | string
+            | undefined,
           userActivo: token.userActivo as boolean | undefined,
         },
       };

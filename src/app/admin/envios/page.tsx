@@ -127,7 +127,7 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
       orderBy: { user: { nombre: "asc" } },
       select: {
         id: true,
-        user: { select: { nombre: true } },
+        user: { select: { nombre: true, rol: true } },
       },
     }),
   ]);
@@ -140,9 +140,10 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
     return b.createdAt.getTime() - a.createdAt.getTime();
   });
 
+  const { formatChoferOptionLabel } = await import("@/lib/chofer-label");
   const choferesOptions = choferes.map((c) => ({
     id: c.id,
-    nombre: c.user.nombre,
+    nombre: formatChoferOptionLabel(c.user.nombre, c.user.rol),
   }));
 
   return (

@@ -38,13 +38,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { choferBadgeFromUserRol } from "@/lib/capabilities";
+import type { Rol } from "@/generated/prisma/client";
 
 export type ChoferListItem = {
   id: string;
   telefono: string;
   activo: boolean;
   ubicacionHabilitada: boolean;
-  user: { nombre: string; email: string };
+  user: { nombre: string; email: string; rol?: Rol | string };
   rutasCount: number;
 };
 
@@ -205,6 +207,14 @@ function ChoferDesktopRow({ chofer: c }: { chofer: ChoferListItem }) {
         <div className="min-w-0 space-y-0.5">
           <p className="truncate text-[15px] font-semibold tracking-tight">
             {c.user.nombre}
+            {choferBadgeFromUserRol(c.user.rol as Rol | undefined) ? (
+              <Badge
+                variant="secondary"
+                className="ml-2 align-middle text-[10px] font-medium"
+              >
+                {choferBadgeFromUserRol(c.user.rol as Rol | undefined)}
+              </Badge>
+            ) : null}
           </p>
           {hasContacto ? (
             <div className="space-y-0.5 text-[13px] text-muted-foreground">
@@ -342,6 +352,11 @@ function ChoferCard({
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-snug tracking-tight">
           {c.user.nombre}
         </span>
+        {choferBadgeFromUserRol(c.user.rol as Rol | undefined) ? (
+          <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            {choferBadgeFromUserRol(c.user.rol as Rol | undefined)}
+          </span>
+        ) : null}
         {!c.activo ? (
           <span className="shrink-0 rounded-md bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             Inactivo

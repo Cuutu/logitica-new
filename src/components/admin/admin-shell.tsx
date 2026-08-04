@@ -16,6 +16,7 @@ type AdminShellProps = {
   branding?: LogisticaBranding | null;
   signOutForm: React.ReactNode;
   signOutHeader: React.ReactNode;
+  modeSwitch?: React.ReactNode;
 };
 
 export function AdminShell({
@@ -25,6 +26,7 @@ export function AdminShell({
   branding,
   signOutForm,
   signOutHeader,
+  modeSwitch,
 }: AdminShellProps) {
   const brandStyle = brandingStyle(branding?.colorPrimary);
   return (
@@ -61,6 +63,7 @@ export function AdminShell({
                     {rol === "SUPERVISOR" ? "Solo lectura" : "Operador"}
                   </p>
                 </div>
+                {modeSwitch}
                 {signOutForm}
               </div>
             </div>
@@ -72,6 +75,7 @@ export function AdminShell({
                 <AdminMobileNav
                   branding={branding}
                   signOutForm={signOutForm}
+                  modeSwitch={modeSwitch}
                 />
                 <BrandMark compact branding={branding} />
               </div>

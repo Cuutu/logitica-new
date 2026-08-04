@@ -32,7 +32,7 @@ const INICIO_KPI: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO", "ENTREGADO"];
 const INICIO_KPI_STOCK: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO"];
 
 type PageProps = {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; aviso?: string }>;
 };
 
 function formatDate(date: Date) {
@@ -74,7 +74,7 @@ async function getInicioCounts(logisticaId: string) {
 export default async function AdminInicioPage({ searchParams }: PageProps) {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
-  const { q: rawQ } = await searchParams;
+  const { q: rawQ, aviso } = await searchParams;
   const q = rawQ?.trim() ?? "";
 
   const [
@@ -132,7 +132,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
       orderBy: { user: { nombre: "asc" } },
       select: {
         id: true,
-        user: { select: { nombre: true } },
+        user: { select: { nombre: true, rol: true } },
       },
     }),
     getPortalCargasHoy(logisticaId),
@@ -159,9 +159,10 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
     choferNombre: e.ruta?.chofer.user.nombre ?? null,
   }));
 
+  const { formatChoferOptionLabel } = await import("@/lib/chofer-label");
   const choferesOptions = choferesActivos.map((c) => ({
     id: c.id,
-    nombre: c.user.nombre,
+    nombre: formatChoferOptionLabel(c.user.nombre, c.user.rol),
   }));
 
   const nombreUsuario = session.user.nombre.split(" ")[0] ?? session.user.nombre;
@@ -172,6 +173,18 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
         title={`Hola, ${nombreUsuario}`}
         description="Tu operación de hoy, en un solo lugar."
       />
+
+      {aviso === "chofer_inactivo" ? (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">
+          Tu perfil de chofer está desactivado.
+        </div>
+      ) : null}
+      {aviso === "sin_perfil_chofer" ? (
+        <div className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+          No tenés perfil de chofer activo. Usá “Cambiar a modo chofer” para
+          activarlo.
+        </div>
+      ) : null}
 
       {rutasAtrasadas.length > 0 && (
         <RutasAtrasadasAlert rutas={rutasAtrasadas} />

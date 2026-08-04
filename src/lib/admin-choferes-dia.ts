@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { choferWhereLogistica, rutaWhereLogistica } from "@/lib/tenant";
 import { todayRange } from "@/lib/rutas/chofer-dia";
 import { isRutaIniciada } from "@/lib/rutas/iniciar";
+import { formatChoferOptionLabel } from "@/lib/chofer-label";
 import type { EstadoEnvio, EstadoRuta } from "@/generated/prisma/client";
 
 export type ChoferDiaParada = {
@@ -46,7 +47,7 @@ export async function getChoferesDia(
         select: {
           id: true,
           telefono: true,
-          user: { select: { nombre: true } },
+          user: { select: { nombre: true, rol: true } },
         },
       },
       envios: {
@@ -97,7 +98,10 @@ export async function getChoferesDia(
 
       byChofer.set(ruta.choferId, {
         choferId: ruta.choferId,
-        nombre: ruta.chofer.user.nombre,
+        nombre: formatChoferOptionLabel(
+          ruta.chofer.user.nombre,
+          ruta.chofer.user.rol,
+        ),
         telefono: ruta.chofer.telefono,
         total,
         entregados,
@@ -156,7 +160,7 @@ export async function getChoferesRutasHoy(
   const [choferes, conRuta] = await Promise.all([
     prisma.chofer.findMany({
       where: { activo: true, ...choferWhereLogistica(logisticaId) },
-      include: { user: { select: { nombre: true } } },
+      include: { user: { select: { nombre: true, rol: true } } },
       orderBy: { user: { nombre: "asc" } },
     }),
     getChoferesDia(logisticaId),
@@ -179,7 +183,7 @@ export async function getChoferesRutasHoy(
 
       return {
         choferId: c.id,
-        nombre: c.user.nombre,
+        nombre: formatChoferOptionLabel(c.user.nombre, c.user.rol),
         telefono: c.telefono,
         total: 0,
         entregados: 0,

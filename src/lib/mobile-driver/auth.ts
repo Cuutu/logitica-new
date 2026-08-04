@@ -25,8 +25,12 @@ export interface MobileAuthContext {
 }
 
 export function isEligibleMobileDriver(input: MobileDriverEligibilityInput) {
+  const roleOk =
+    input.role === "CHOFER" ||
+    input.role === "ADMIN" ||
+    input.role === "SUPERVISOR";
   return (
-    input.role === "CHOFER" &&
+    roleOk &&
     input.userActive &&
     input.hasDriver &&
     input.driverActive === true &&

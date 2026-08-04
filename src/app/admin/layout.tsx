@@ -4,6 +4,7 @@ import { signOut } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { AdminPanelProvider } from "@/components/admin/admin-panel-context";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { CambiarModoChoferButton } from "@/components/admin/cambiar-modo-chofer";
 
 /** Geocode de lotes en asignación / import puede pasar de 60s. */
 export const maxDuration = 300;
@@ -49,6 +50,8 @@ export default async function AdminLayout({
     </form>
   );
 
+  const modeSwitch = <CambiarModoChoferButton />;
+
   return (
     <AdminPanelProvider canWrite={canWrite} rol={session.user.rol}>
       <AdminShell
@@ -65,6 +68,7 @@ export default async function AdminLayout({
         }
         signOutHeader={signOutHeader}
         signOutForm={signOutSidebar}
+        modeSwitch={modeSwitch}
       >
         {children}
       </AdminShell>

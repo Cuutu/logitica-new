@@ -1,11 +1,19 @@
+import type { AppMode } from "@/lib/app-mode-shared";
+
 export function homeForRol(
   rol: string,
   logisticaId?: string | null,
   logisticaActiva?: boolean | null,
+  opts?: {
+    appMode?: AppMode | null;
+    choferId?: string | null;
+  },
 ) {
   if (rol === "SUPERADMIN") return "/superadmin";
   if (rol === "ADMIN" || rol === "SUPERVISOR") {
     if (!logisticaId || logisticaActiva === false) return "/login?relogin=1";
+    // Tras activar perfil, JWT puede demorar en traer choferId; modo basta para home.
+    if (opts?.appMode === "CHOFER") return "/chofer";
     return "/admin/inicio";
   }
   if (rol === "CLIENTE") {

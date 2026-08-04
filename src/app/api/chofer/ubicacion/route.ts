@@ -8,12 +8,14 @@ import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
 
 export async function POST(request: Request) {
   const session = await auth();
-  if (
-    !session?.user ||
-    session.user.rol !== "CHOFER" ||
-    !session.user.choferId
-  ) {
+  if (!session?.user) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const { resolveAuthorizedChofer } = await import("@/lib/chofer-profile");
+  const resolved = await resolveAuthorizedChofer({ userId: session.user.id });
+  if ("error" in resolved) {
+    return NextResponse.json({ error: resolved.error }, { status: 401 });
   }
 
   let body: { lat?: number; lng?: number; accuracy?: number; rutaId?: string };
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "lat/lng requeridos" }, { status: 400 });
   }
 
-  const choferId = session.user.choferId;
+  const choferId = resolved.choferId;
 
   const chofer = await prisma.chofer.findUnique({
     where: { id: choferId },

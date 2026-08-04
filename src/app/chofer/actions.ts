@@ -13,10 +13,24 @@ import { iniciarRutaConEnviosEnCamino } from "@/lib/rutas/iniciar";
 
 async function requireChoferAction() {
   const session = await auth();
-  if (!session?.user || session.user.rol !== "CHOFER" || !session.user.choferId) {
+  if (!session?.user) {
     throw new Error("No autorizado");
   }
-  return session;
+
+  const { resolveAuthorizedChofer } = await import("@/lib/chofer-profile");
+  const resolved = await resolveAuthorizedChofer({ userId: session.user.id });
+  if ("error" in resolved) {
+    throw new Error(resolved.error);
+  }
+
+  return {
+    ...session,
+    user: {
+      ...session.user,
+      choferId: resolved.choferId,
+      logisticaId: resolved.logisticaId,
+    },
+  };
 }
 
 async function uploadBlob(file: File, prefix: string) {

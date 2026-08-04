@@ -28,7 +28,8 @@ import { updateRuta } from "@/app/admin/actions";
 import { OptimizarOrdenButton } from "@/components/rutas/optimizar-orden-button";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { EstadoEnvio } from "@/generated/prisma/client";
+import type { EstadoEnvio, Rol } from "@/generated/prisma/client";
+import { formatChoferOptionLabel } from "@/lib/chofer-label";
 
 type EnvioItem = {
   id: string;
@@ -40,7 +41,7 @@ type EnvioItem = {
 
 type Chofer = {
   id: string;
-  user: { nombre: string };
+  user: { nombre: string; rol?: string };
 };
 
 const ESTADOS_BLOQUEADOS: EstadoEnvio[] = [
@@ -199,7 +200,10 @@ export function EditarRutaDialog({
                   onValueChange={(v) => setChoferId(v ?? "")}
                   items={choferes.map((c) => ({
                     value: c.id,
-                    label: c.user.nombre,
+                    label: formatChoferOptionLabel(
+                      c.user.nombre,
+                      c.user.rol as Rol | undefined,
+                    ),
                   }))}
                 >
                   <SelectTrigger className="h-11 w-full">
@@ -208,7 +212,10 @@ export function EditarRutaDialog({
                   <SelectContent>
                     {choferes.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
-                        {c.user.nombre}
+                        {formatChoferOptionLabel(
+                          c.user.nombre,
+                          c.user.rol as Rol | undefined,
+                        )}
                       </SelectItem>
                     ))}
                   </SelectContent>

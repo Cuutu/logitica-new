@@ -54,7 +54,7 @@ export default async function RutaDetailPage({ params }: PageProps) {
     }),
     prisma.chofer.findMany({
       where: { activo: true, ...choferWhereLogistica(logisticaId) },
-      include: { user: { select: { nombre: true } } },
+      include: { user: { select: { nombre: true, rol: true } } },
     }),
     getRutasAtrasadas(logisticaId, 50),
   ]);

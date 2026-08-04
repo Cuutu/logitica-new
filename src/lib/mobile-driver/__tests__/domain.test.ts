@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+
 import { isEligibleMobileDriver, hashMobileToken } from "@/lib/mobile-driver/auth";
 import {
   decryptDni,
@@ -83,7 +85,7 @@ describe("mobile driver permissions", () => {
 
   it("requires an active driver user and tenant", () => {
     expect(isEligibleMobileDriver(eligible)).toBe(true);
-    expect(isEligibleMobileDriver({ ...eligible, role: "ADMIN" })).toBe(false);
+    expect(isEligibleMobileDriver({ ...eligible, role: "ADMIN" })).toBe(true);
     expect(isEligibleMobileDriver({ ...eligible, userActive: false })).toBe(false);
     expect(isEligibleMobileDriver({ ...eligible, driverActive: false })).toBe(false);
     expect(isEligibleMobileDriver({ ...eligible, logisticaActive: false })).toBe(false);

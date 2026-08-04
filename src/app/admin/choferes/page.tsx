@@ -13,7 +13,7 @@ export default async function AdminChoferesPage() {
   const choferes = await prisma.chofer.findMany({
     where: choferWhereLogistica(logisticaId),
     include: {
-      user: { select: { nombre: true, email: true } },
+      user: { select: { nombre: true, email: true, rol: true } },
       _count: { select: { rutas: true } },
     },
     orderBy: { user: { nombre: "asc" } },

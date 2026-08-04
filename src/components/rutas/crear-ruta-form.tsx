@@ -18,6 +18,8 @@ import { createRuta } from "@/app/admin/actions";
 import { OptimizarOrdenButton } from "@/components/rutas/optimizar-orden-button";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { dateKeyAr } from "@/lib/timezone-ar";
+import { formatChoferOptionLabel } from "@/lib/chofer-label";
+import type { Rol } from "@/generated/prisma/client";
 
 type EnvioPendiente = {
   id: string;
@@ -29,7 +31,7 @@ type EnvioPendiente = {
 type Chofer = {
   id: string;
   telefono: string;
-  user: { nombre: string };
+  user: { nombre: string; rol?: string };
 };
 
 export function CrearRutaForm({
@@ -99,7 +101,10 @@ export function CrearRutaForm({
             onValueChange={(v) => setChoferId(v ?? "")}
             items={choferes.map((c) => ({
               value: c.id,
-              label: c.user.nombre,
+              label: formatChoferOptionLabel(
+                c.user.nombre,
+                c.user.rol as Rol | undefined,
+              ),
             }))}
           >
             <SelectTrigger className="w-full">
@@ -108,7 +113,10 @@ export function CrearRutaForm({
             <SelectContent>
               {choferes.filter((c) => c.user).map((c) => (
                 <SelectItem key={c.id} value={c.id}>
-                  {c.user.nombre}
+                  {formatChoferOptionLabel(
+                    c.user.nombre,
+                    c.user.rol as Rol | undefined,
+                  )}
                 </SelectItem>
               ))}
             </SelectContent>

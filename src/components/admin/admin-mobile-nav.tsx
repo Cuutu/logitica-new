@@ -17,11 +17,13 @@ import type { LogisticaBranding } from "@/lib/logistica-branding";
 type AdminMobileNavProps = {
   branding?: LogisticaBranding | null;
   signOutForm: React.ReactNode;
+  modeSwitch?: React.ReactNode;
 };
 
 export function AdminMobileNav({
   branding,
   signOutForm,
+  modeSwitch,
 }: AdminMobileNavProps) {
   const [open, setOpen] = useState(false);
 
@@ -48,6 +50,7 @@ export function AdminMobileNav({
           <div className="relative mt-7 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
             <AdminNav onNavigate={() => setOpen(false)} />
             <Separator className="bg-sidebar-border/80" />
+            {modeSwitch}
             {signOutForm}
           </div>
         </div>
