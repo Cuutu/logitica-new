@@ -8,7 +8,10 @@ import {
   type ChoferLiquidacionListItem,
 } from "@/components/liquidaciones/choferes-pagar-view";
 import { getChoferesTrabajoSinLiquidar } from "@/lib/liquidaciones/chofer-saldo";
-import { parseGastosExtrasJson } from "@/lib/liquidaciones/calc";
+import {
+  parseGastosExtrasJson,
+  resolveSaldoDireccion,
+} from "@/lib/liquidaciones/saldo";
 import { choferWhereLogistica } from "@/lib/tenant";
 import { dateKeyAr } from "@/lib/timezone-ar";
 
@@ -30,6 +33,13 @@ export default async function LiquidacionesChoferesPage() {
         lineas: {
           include: { ruta: { select: { fecha: true } } },
         },
+        cobrosRetenidos: {
+          where: { accion: "COBRAR", estadoNuevo: "COBRADO" },
+          include: {
+            envio: { select: { destinatario: true } },
+          },
+          orderBy: { cobradoAt: "asc" },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 80,
@@ -46,27 +56,48 @@ export default async function LiquidacionesChoferesPage() {
       : 0,
   }));
 
-  const mapLiq = (l: (typeof liquidaciones)[number]): ChoferLiquidacionListItem => ({
-    id: l.id,
-    choferNombre: l.chofer.user.nombre,
-    estado: l.estado,
-    total: Number(l.total),
-    entregas: l.entregas,
-    fallidos: l.fallidos,
-    rutas: l.rutas,
-    colectas: l.colectas,
-    gastosExtras: parseGastosExtrasJson(l.gastosExtras),
-    periodoDesde: dateKeyAr(l.periodoDesde),
-    periodoHasta: dateKeyAr(l.periodoHasta),
-    pagadaAt: l.pagadaAt ? dateKeyAr(l.pagadaAt) : null,
-    createdAt: dateKeyAr(l.createdAt),
-    lineas: l.lineas.map((linea) => ({
-      fecha: dateKeyAr(linea.ruta.fecha),
-      entregas: linea.entregas,
-      fallidos: linea.fallidos,
-      monto: Number(linea.monto),
-    })),
-  });
+  const mapLiq = (
+    l: (typeof liquidaciones)[number],
+  ): ChoferLiquidacionListItem => {
+    const total = Number(l.total);
+    const totalEntregas =
+      l.totalEntregas != null ? Number(l.totalEntregas) : total;
+    const totalCobrosRetenidos = Number(l.totalCobrosRetenidos ?? 0);
+    const saldoFinal =
+      l.saldoFinal != null ? Number(l.saldoFinal) : total;
+    return {
+      id: l.id,
+      choferNombre: l.chofer.user.nombre,
+      estado: l.estado,
+      total: saldoFinal,
+      totalEntregas,
+      totalCobrosRetenidos,
+      saldoFinal,
+      saldoDireccion: resolveSaldoDireccion(saldoFinal),
+      entregas: l.entregas,
+      fallidos: l.fallidos,
+      rutas: l.rutas,
+      colectas: l.colectas,
+      gastosExtras: parseGastosExtrasJson(l.gastosExtras),
+      periodoDesde: dateKeyAr(l.periodoDesde),
+      periodoHasta: dateKeyAr(l.periodoHasta),
+      pagadaAt: l.pagadaAt ? dateKeyAr(l.pagadaAt) : null,
+      createdAt: dateKeyAr(l.createdAt),
+      lineas: l.lineas.map((linea) => ({
+        fecha: dateKeyAr(linea.ruta.fecha),
+        entregas: linea.entregas,
+        fallidos: linea.fallidos,
+        monto: Number(linea.monto),
+      })),
+      cobrosRetenidos: l.cobrosRetenidos.map((c) => ({
+        cobroId: c.id,
+        destinatario: c.envio.destinatario,
+        cobradoAt: dateKeyAr(c.cobradoAt),
+        medioPago: c.medioPago,
+        importe: Number(c.importe ?? 0),
+      })),
+    };
+  };
 
   const pendientes = liquidaciones
     .filter((l) => l.estado === "BORRADOR" || l.estado === "CERRADA")
@@ -87,8 +118,8 @@ export default async function LiquidacionesChoferesPage() {
           Liquidaciones
         </Link>
         <PageHeader
-          title="Choferes — pagar"
-          description="Lo que les debés a tus choferes por entregas y colectas."
+          title="Choferes — liquidar"
+          description="Entregas a favor del chofer menos cobros retenidos. El saldo indica quién paga a quién."
         />
       </div>
 
@@ -99,16 +130,6 @@ export default async function LiquidacionesChoferesPage() {
         historial={historial}
         tarifas={tarifas}
       />
-
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Solo cuentan entregas <strong>ENTREGADO</strong>. Las colectas las
-        carga la logística al generar la liquidación. Fallidos no suman $ pero
-        aparecen en el detalle. Ver{" "}
-        <Link href="/admin/rutas" className="underline">
-          Rutas
-        </Link>
-        .
-      </p>
     </div>
   );
 }

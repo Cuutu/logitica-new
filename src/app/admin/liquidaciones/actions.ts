@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPanel, requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
-import { createLiquidacion, previewLiquidacion } from "@/lib/liquidaciones/calc";
+import {
+  createLiquidacion,
+  deleteLiquidacionBorradorInTx,
+  previewLiquidacion,
+  resolveSaldoDireccion,
+  saldoDireccionLabel,
+} from "@/lib/liquidaciones/calc";
 import { createLiquidacionCliente, previewLiquidacionCliente } from "@/lib/liquidaciones/cliente-calc";
 import { getClienteLiquidacionResumen } from "@/lib/liquidaciones/cliente-saldo";
 import {
@@ -102,12 +108,13 @@ export async function generarLiquidacion(input: {
 
   if ("error" in result) return result;
 
+  const dir = result.saldoDireccion;
   await logAudit({
     userId: session.user.id,
     accion: "GENERAR_LIQUIDACION",
     entidad: "Liquidacion",
     entidadId: result.liquidacionId,
-    detalle: `$${result.total}`,
+    detalle: `saldo=$${result.saldoFinal} · ${dir}`,
   });
 
   revalidateLiquidaciones();
@@ -149,11 +156,19 @@ export async function previewLiquidacionAction(input: {
     success: true as const,
     preview: {
       ...preview,
+      saldoLabel: saldoDireccionLabel(
+        preview.saldoDireccion,
+        Math.abs(preview.saldoFinal),
+      ),
       periodoDesde: dateKeyAr(desde),
       periodoHasta: dateKeyAr(hasta),
       lineas: preview.lineas.map((l) => ({
         ...l,
         fecha: dateKeyAr(l.fecha),
+      })),
+      cobrosRetenidos: preview.cobrosRetenidos.map((c) => ({
+        ...c,
+        cobradoAt: dateKeyAr(c.cobradoAt),
       })),
     },
   };
@@ -200,6 +215,10 @@ export async function marcarLiquidacionPagada(liquidacionId: string) {
     return { error: "Cerrá la liquidación antes de marcar pagada" };
   }
 
+  const saldo =
+    liq.saldoFinal != null ? Number(liq.saldoFinal) : Number(liq.total);
+  const dir = resolveSaldoDireccion(saldo);
+
   await prisma.liquidacion.update({
     where: { id: liquidacionId },
     data: { estado: "PAGADA", pagadaAt: new Date() },
@@ -207,9 +226,15 @@ export async function marcarLiquidacionPagada(liquidacionId: string) {
 
   await logAudit({
     userId: session.user.id,
-    accion: "PAGAR_LIQUIDACION",
+    accion:
+      dir === "COMPENSADA"
+        ? "COMPENSAR_LIQUIDACION"
+        : dir === "DEVOLVER_LOGISTICA"
+          ? "COBRAR_DEVOLUCION_CHOFER"
+          : "PAGAR_LIQUIDACION",
     entidad: "Liquidacion",
     entidadId: liquidacionId,
+    detalle: saldoDireccionLabel(dir, Math.abs(saldo)),
   });
 
   revalidateLiquidaciones();
@@ -224,11 +249,26 @@ export async function eliminarLiquidacionBorrador(liquidacionId: string) {
     where: { id: liquidacionId, chofer: choferWhereLogistica(logisticaId) },
   });
   if (!liq) return { error: "No encontrada" };
-  if (liq.estado !== "BORRADOR") {
-    return { error: "Solo se eliminan borradores" };
+  if (liq.estado === "PAGADA") {
+    return { error: "No se puede anular una liquidación ya pagada" };
+  }
+  if (liq.estado !== "BORRADOR" && liq.estado !== "CERRADA") {
+    return { error: "Estado no anulable" };
   }
 
-  await prisma.liquidacion.delete({ where: { id: liquidacionId } });
+  await deleteLiquidacionBorradorInTx(liquidacionId, liq.choferId);
+
+  await logAudit({
+    userId: session.user.id,
+    accion:
+      liq.estado === "CERRADA"
+        ? "ANULAR_LIQUIDACION"
+        : "ELIMINAR_LIQUIDACION_BORRADOR",
+    entidad: "Liquidacion",
+    entidadId: liquidacionId,
+    detalle: "Liberó rutas y cobros retenidos",
+  });
+
   revalidateLiquidaciones();
   return { success: true };
 }

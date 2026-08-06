@@ -18,6 +18,7 @@ import type { ChoferTrabajoSinLiquidar } from "@/lib/liquidaciones/chofer-saldo"
 import type { EstadoLiquidacion } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
 import { ListOrdered, Wallet } from "lucide-react";
+import { saldoDireccionLabel } from "@/lib/liquidaciones/saldo";
 
 export type ChoferTarifaRow = {
   choferId: string;
@@ -31,6 +32,10 @@ export type ChoferLiquidacionListItem = {
   choferNombre: string;
   estado: EstadoLiquidacion;
   total: number;
+  totalEntregas: number;
+  totalCobrosRetenidos: number;
+  saldoFinal: number;
+  saldoDireccion: "PAGAR_CHOFER" | "DEVOLVER_LOGISTICA" | "COMPENSADA";
   entregas: number;
   fallidos: number;
   rutas: number;
@@ -45,6 +50,13 @@ export type ChoferLiquidacionListItem = {
     entregas: number;
     fallidos: number;
     monto: number;
+  }[];
+  cobrosRetenidos: {
+    cobroId: string;
+    destinatario: string;
+    cobradoAt: string;
+    medioPago: string | null;
+    importe: number;
   }[];
 };
 
@@ -106,14 +118,32 @@ export function ChoferesPagarView({
       .filter((t) => t.hasTarifa)
       .reduce((a, t) => a + t.totalEstimado, 0);
     const sinLiquidarEntregas = trabajo.reduce((a, t) => a + t.entregas, 0);
-    const porPagarMonto = pendientes.reduce((a, p) => a + p.total, 0);
+    const porPagarMonto = pendientes
+      .filter((p) => p.saldoFinal > 0)
+      .reduce((a, p) => a + p.saldoFinal, 0);
+    const porDevolverMonto = pendientes
+      .filter((p) => p.saldoFinal < 0)
+      .reduce((a, p) => a + Math.abs(p.saldoFinal), 0);
+    const abiertas = pendientes.length;
+    const liquidadoMes = historial
+      .filter((h) => {
+        if (!h.pagadaAt) return false;
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, "0");
+        return h.pagadaAt.startsWith(`${y}-${m}`);
+      })
+      .reduce((a, h) => a + Math.abs(h.saldoFinal), 0);
     return {
       sinLiquidarMonto,
       sinLiquidarEntregas,
       porPagarMonto,
-      porPagarCount: pendientes.length,
+      porDevolverMonto,
+      abiertas,
+      liquidadoMes,
+      porPagarCount: pendientes.filter((p) => p.saldoFinal > 0).length,
     };
-  }, [trabajo, pendientes]);
+  }, [trabajo, pendientes, historial]);
 
   const historialVisible = historialOpen
     ? historial
@@ -135,7 +165,7 @@ export function ChoferesPagarView({
         {choferesActivos === 1 ? "" : "s"}
       </p>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
         <div className="surface-card px-3.5 py-3.5 sm:p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Sin liquidar
@@ -146,23 +176,40 @@ export function ChoferesPagarView({
           <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
             {totals.sinLiquidarEntregas} entrega
             {totals.sinLiquidarEntregas === 1 ? "" : "s"} sin liquidar
-            <span className="text-muted-foreground/80">
-              {" "}
-              · colectas al generar
-            </span>
           </p>
         </div>
         <div className="surface-card px-3.5 py-3.5 sm:p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Por pagar
+            A pagar choferes
           </p>
           <p className="mt-1 text-xl font-bold tabular-nums leading-none text-emerald-600 dark:text-emerald-400 sm:text-2xl">
             {formatMoney(totals.porPagarMonto)}
           </p>
           <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
-            {totals.porPagarCount} liquidación
-            {totals.porPagarCount === 1 ? "" : "es"} pendiente
+            {totals.porPagarCount} pendiente
             {totals.porPagarCount === 1 ? "" : "s"}
+          </p>
+        </div>
+        <div className="surface-card px-3.5 py-3.5 sm:p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            A devolver
+          </p>
+          <p className="mt-1 text-xl font-bold tabular-nums leading-none text-amber-700 dark:text-amber-300 sm:text-2xl">
+            {formatMoney(totals.porDevolverMonto)}
+          </p>
+          <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
+            Choferes deben a logística
+          </p>
+        </div>
+        <div className="surface-card px-3.5 py-3.5 sm:p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Abiertas / mes
+          </p>
+          <p className="mt-1 text-xl font-bold tabular-nums leading-none sm:text-2xl">
+            {totals.abiertas}
+          </p>
+          <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
+            Liquidado mes {formatMoney(totals.liquidadoMes)}
           </p>
         </div>
       </div>
@@ -247,10 +294,10 @@ export function ChoferesPagarView({
       </section>
 
       <section className="space-y-2.5">
-        <h2 className="text-sm font-semibold">Pendientes de pago</h2>
+        <h2 className="text-sm font-semibold">Pendientes de liquidar</h2>
         {pendientes.length === 0 ? (
           <div className="surface-card px-4 py-8 text-center text-sm text-muted-foreground">
-            No hay liquidaciones pendientes de pago.
+            No hay liquidaciones abiertas.
           </div>
         ) : (
           <ul className="space-y-2.5">
@@ -263,17 +310,31 @@ export function ChoferesPagarView({
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {l.estado === "BORRADOR"
-                        ? "Borrador — cerrar para pagar"
-                        : "Liquidación pendiente de pago"}
+                        ? "Borrador — cerrar para liquidar"
+                        : saldoDireccionLabel(
+                            l.saldoDireccion,
+                            Math.abs(l.saldoFinal),
+                          )}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {fmtPeriodo(l.periodoDesde, l.periodoHasta)}
                       {" · "}
                       {textoEntregasColectas(l.entregas, l.colectas)}
+                      {l.totalCobrosRetenidos > 0
+                        ? ` · cobros −${formatMoney(l.totalCobrosRetenidos)}`
+                        : ""}
                     </p>
                   </div>
-                  <p className="shrink-0 text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {formatMoney(l.total)}
+                  <p
+                    className={cn(
+                      "shrink-0 text-base font-bold tabular-nums",
+                      l.saldoFinal > 0 &&
+                        "text-emerald-600 dark:text-emerald-400",
+                      l.saldoFinal < 0 &&
+                        "text-amber-700 dark:text-amber-300",
+                    )}
+                  >
+                    {formatMoney(Math.abs(l.saldoFinal))}
                   </p>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -288,6 +349,7 @@ export function ChoferesPagarView({
                     id={l.id}
                     estado={l.estado}
                     hideEstadoBadge
+                    saldoDireccion={l.saldoDireccion}
                   />
                 </div>
               </li>
@@ -334,14 +396,23 @@ export function ChoferesPagarView({
                       {fmtPeriodo(l.periodoDesde, l.periodoHasta)}
                       {" · "}
                       {textoEntregasColectas(l.entregas, l.colectas)}
+                      {l.totalCobrosRetenidos > 0
+                        ? ` · cobros −${formatMoney(l.totalCobrosRetenidos)}`
+                        : ""}
                       {l.pagadaAt
                         ? ` · Pagada ${fmtShort(l.pagadaAt)}`
                         : ""}
                     </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {saldoDireccionLabel(
+                        l.saldoDireccion,
+                        Math.abs(l.saldoFinal),
+                      )}
+                    </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
                     <p className="text-sm font-semibold tabular-nums">
-                      {formatMoney(l.total)}
+                      {formatMoney(Math.abs(l.saldoFinal))}
                     </p>
                     <button
                       type="button"
@@ -452,8 +523,11 @@ export function ChoferesPagarView({
           >
             <FormDialogBody className="space-y-3">
               <div className="rounded-xl border bg-muted/30 px-3 py-2.5 text-sm">
-                <p className="font-medium tabular-nums">
-                  {formatMoney(detalleLiq.total)}
+                <p className="font-medium">
+                  {saldoDireccionLabel(
+                    detalleLiq.saldoDireccion,
+                    Math.abs(detalleLiq.saldoFinal),
+                  )}
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {fmtPeriodo(detalleLiq.periodoDesde, detalleLiq.periodoHasta)}
@@ -462,45 +536,114 @@ export function ChoferesPagarView({
                     detalleLiq.entregas,
                     detalleLiq.colectas,
                   )}
-                  {detalleLiq.gastosExtras.length > 0
-                    ? ` · ${detalleLiq.gastosExtras.length} gasto${detalleLiq.gastosExtras.length === 1 ? "" : "s"}`
-                    : ""}
                 </p>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                  <dt className="text-muted-foreground">Entregas</dt>
+                  <dd className="text-right tabular-nums font-medium">
+                    {formatMoney(detalleLiq.totalEntregas)}
+                  </dd>
+                  <dt className="text-muted-foreground">Cobros retenidos</dt>
+                  <dd className="text-right tabular-nums font-medium text-amber-700 dark:text-amber-300">
+                    −{formatMoney(detalleLiq.totalCobrosRetenidos)}
+                  </dd>
+                  <dt className="text-muted-foreground">Ajustes</dt>
+                  <dd className="text-right tabular-nums font-medium">
+                    {formatMoney(
+                      detalleLiq.gastosExtras.reduce((a, g) => a + g.monto, 0),
+                    )}
+                  </dd>
+                  <dt className="font-medium">Saldo final</dt>
+                  <dd className="text-right tabular-nums font-semibold">
+                    {formatMoney(Math.abs(detalleLiq.saldoFinal))}
+                  </dd>
+                </dl>
               </div>
-              <ul className="max-h-[40dvh] divide-y overflow-y-auto rounded-xl border text-sm">
-                {detalleLiq.lineas.map((linea, i) => (
-                  <li
-                    key={`${detalleLiq.id}-${i}`}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5"
-                  >
-                    <span className="text-muted-foreground">
-                      {fmtShort(linea.fecha)}
-                      {" · "}
-                      {linea.entregas} entrega
-                      {linea.entregas === 1 ? "" : "s"}
-                      {linea.fallidos > 0
-                        ? ` · ${linea.fallidos} fall.`
-                        : ""}
-                    </span>
-                    <span className="tabular-nums font-medium">
-                      {formatMoney(linea.monto)}
-                    </span>
-                  </li>
-                ))}
-                {detalleLiq.gastosExtras.map((g, i) => (
-                  <li
-                    key={`${detalleLiq.id}-gasto-${i}`}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5"
-                  >
-                    <span className="min-w-0 truncate text-muted-foreground">
-                      Gasto · {g.titulo}
-                    </span>
-                    <span className="shrink-0 tabular-nums font-medium">
-                      {formatMoney(g.monto)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Entregas incluidas
+                </p>
+                <ul className="max-h-[20dvh] divide-y overflow-y-auto rounded-xl border text-sm">
+                  {detalleLiq.lineas.length === 0 ? (
+                    <li className="px-3 py-2.5 text-muted-foreground">
+                      Sin entregas en esta liquidación
+                    </li>
+                  ) : (
+                    detalleLiq.lineas.map((linea, i) => (
+                      <li
+                        key={`${detalleLiq.id}-${i}`}
+                        className="flex items-center justify-between gap-2 px-3 py-2.5"
+                      >
+                        <span className="text-muted-foreground">
+                          {fmtShort(linea.fecha)}
+                          {" · "}
+                          {linea.entregas} entrega
+                          {linea.entregas === 1 ? "" : "s"}
+                          {linea.fallidos > 0
+                            ? ` · ${linea.fallidos} fall.`
+                            : ""}
+                        </span>
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(linea.monto)}
+                        </span>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Dinero cobrado por el chofer
+                </p>
+                <ul className="max-h-[20dvh] divide-y overflow-y-auto rounded-xl border text-sm">
+                  {detalleLiq.cobrosRetenidos.length === 0 ? (
+                    <li className="px-3 py-2.5 text-muted-foreground">
+                      Sin cobros retenidos
+                    </li>
+                  ) : (
+                    detalleLiq.cobrosRetenidos.map((c) => (
+                      <li
+                        key={c.cobroId}
+                        className="flex items-center justify-between gap-2 px-3 py-2.5"
+                      >
+                        <span className="min-w-0 truncate text-muted-foreground">
+                          {fmtShort(c.cobradoAt)}
+                          {" · "}
+                          {c.destinatario}
+                          {c.medioPago ? ` · ${c.medioPago}` : ""}
+                        </span>
+                        <span className="shrink-0 tabular-nums font-medium text-amber-700 dark:text-amber-300">
+                          −{formatMoney(c.importe)}
+                        </span>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </div>
+
+              {detalleLiq.gastosExtras.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Ajustes
+                  </p>
+                  <ul className="divide-y overflow-hidden rounded-xl border text-sm">
+                    {detalleLiq.gastosExtras.map((g, i) => (
+                      <li
+                        key={`${detalleLiq.id}-gasto-${i}`}
+                        className="flex items-center justify-between gap-2 px-3 py-2.5"
+                      >
+                        <span className="min-w-0 truncate text-muted-foreground">
+                          {g.titulo}
+                        </span>
+                        <span className="shrink-0 tabular-nums font-medium">
+                          {formatMoney(g.monto)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </FormDialogBody>
             <FormDialogActions>
               <Button

@@ -18,7 +18,7 @@ function fmtShort(d: Date) {
 export default async function AdminClientesPage() {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
-  const clienteScope = clienteWhereLogistica(logisticaId);
+  const clienteScope = { logisticaId, systemKey: null };
 
   const [clientes, zonas, logistica, liquidaciones, tiendasPendientes] =
     await Promise.all([

@@ -156,6 +156,15 @@ export async function marcarEvento(input: {
   nota?: string;
   lat?: number;
   lng?: number;
+  cobro?: {
+    importe: number | string;
+    medioPago: string;
+    /** LOGISTICA | CHOFER — quién quedó con el dinero */
+    tenedorFondos: string;
+    observacion?: string;
+    idempotencyKey?: string;
+  };
+  entregarSinCobrarMotivo?: string;
 }) {
   const session = await requireChoferAction();
 
@@ -173,6 +182,47 @@ export async function marcarEvento(input: {
     const parsed = parseDni(input.dni ?? "");
     if (!parsed.ok) return { error: parsed.error };
     dniLast4 = parsed.last4;
+
+    if (
+      envio.tipoOrigen === "PARTICULAR" &&
+      envio.pagador === "DESTINATARIO" &&
+      (envio.estadoCobro ?? "PENDIENTE") === "PENDIENTE"
+    ) {
+      if (input.entregarSinCobrarMotivo?.trim()) {
+        const { registrarEntregarSinCobrar } = await import(
+          "@/lib/particulares/cobro"
+        );
+        const sin = await registrarEntregarSinCobrar({
+          envioId: envio.id,
+          logisticaId: session.user.logisticaId!,
+          actorUserId: session.user.id,
+          actorChoferId: session.user.choferId!,
+          motivo: input.entregarSinCobrarMotivo,
+        });
+        if ("error" in sin && sin.error) return sin;
+      } else if (input.cobro) {
+        const { registrarCobroEnvio } = await import(
+          "@/lib/particulares/cobro"
+        );
+        const cobro = await registrarCobroEnvio({
+          envioId: envio.id,
+          logisticaId: session.user.logisticaId!,
+          actorUserId: session.user.id,
+          actorChoferId: session.user.choferId!,
+          importe: input.cobro.importe,
+          medioPago: input.cobro.medioPago,
+          tenedorFondos: input.cobro.tenedorFondos,
+          observacion: input.cobro.observacion,
+          idempotencyKey: input.cobro.idempotencyKey,
+        });
+        if ("error" in cobro && cobro.error) return cobro;
+      } else {
+        return {
+          error:
+            "Este envío requiere cobro al destinatario. Registrá el cobro o usá “Entregar sin cobrar”.",
+        };
+      }
+    }
   }
 
   if (isMarcarEventoIdempotent(envio.estado, input.estado)) {

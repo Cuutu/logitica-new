@@ -5,6 +5,7 @@ import { isAdminPanelRole } from "@/lib/admin-access";
 import {
   choferWhereLogistica,
   clienteWhereLogistica,
+  clienteWhereComercial,
   envioWhereLogistica,
   rutaWhereLogistica,
 } from "@/lib/tenant-where";
@@ -17,6 +18,7 @@ export type LogisticaScope = {
 export {
   envioWhereLogistica,
   clienteWhereLogistica,
+  clienteWhereComercial,
   choferWhereLogistica,
   rutaWhereLogistica,
 };

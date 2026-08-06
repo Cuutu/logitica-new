@@ -75,6 +75,7 @@ async function getEstadoCounts(logisticaId: string) {
     ENTREGADO: 0,
     FALLIDO: 0,
     REPROGRAMADO: 0,
+    CANCELADO: 0,
   } satisfies Record<EstadoEnvio, number>;
 
   for (const g of groups) {
@@ -100,7 +101,7 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
     prisma.envio.findMany({
       where: buildWhere(filters, logisticaId),
       include: {
-        cliente: { select: { nombre: true } },
+        cliente: { select: { nombre: true, systemKey: true } },
         zona: { select: { nombre: true } },
         ruta: {
           select: {
@@ -112,7 +113,7 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
       orderBy: { createdAt: "desc" },
     }),
     prisma.cliente.findMany({
-      where: clienteWhereLogistica(logisticaId),
+      where: { logisticaId, systemKey: null },
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true },
     }),

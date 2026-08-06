@@ -18,7 +18,11 @@ const SHORT: Record<string, string> = {
 };
 
 export function TrackingStepper({ estadoActual }: { estadoActual: EstadoEnvio }) {
-  if (estadoActual === "FALLIDO" || estadoActual === "REPROGRAMADO") {
+  if (
+    estadoActual === "FALLIDO" ||
+    estadoActual === "REPROGRAMADO" ||
+    estadoActual === "CANCELADO"
+  ) {
     const copy = SEGUIMIENTO_STATUS_COPY[estadoActual];
     return (
       <div
@@ -26,7 +30,9 @@ export function TrackingStepper({ estadoActual }: { estadoActual: EstadoEnvio })
           "rounded-2xl border px-3.5 py-3 backdrop-blur-xl",
           estadoActual === "FALLIDO"
             ? "border-red-400/25 bg-red-500/10"
-            : "border-amber-400/25 bg-amber-500/10",
+            : estadoActual === "CANCELADO"
+              ? "border-zinc-400/25 bg-zinc-500/10"
+              : "border-amber-400/25 bg-amber-500/10",
         )}
       >
         <p

@@ -97,6 +97,7 @@ export async function buildLiveSnapshot(
     ENTREGADO: 0,
     FALLIDO: 0,
     REPROGRAMADO: 0,
+    CANCELADO: 0,
   } satisfies Record<EstadoEnvio, number>;
 
   for (const g of groups) {

@@ -22,16 +22,26 @@ export function LiquidacionActions({
   id,
   estado,
   hideEstadoBadge = false,
-  payLabel = "Registrar pago",
+  payLabel,
+  saldoDireccion,
 }: {
   id: string;
   estado: EstadoLiquidacion;
   hideEstadoBadge?: boolean;
   payLabel?: string;
+  saldoDireccion?: "PAGAR_CHOFER" | "DEVOLVER_LOGISTICA" | "COMPENSADA";
 }) {
   const router = useRouter();
   const { canWrite } = useAdminPanel();
   const [pending, startTransition] = useTransition();
+
+  const resolvedPayLabel =
+    payLabel ??
+    (saldoDireccion === "DEVOLVER_LOGISTICA"
+      ? "Registrar devolución"
+      : saldoDireccion === "COMPENSADA"
+        ? "Marcar compensada"
+        : "Liquidar");
 
   function run(fn: () => Promise<{ error?: string; success?: boolean }>) {
     startTransition(async () => {
@@ -75,14 +85,25 @@ export function LiquidacionActions({
         </>
       )}
       {canWrite && estado === "CERRADA" && (
-        <Button
-          size="sm"
-          className="h-11 px-3.5 font-semibold"
-          disabled={pending}
-          onClick={() => run(() => marcarLiquidacionPagada(id))}
-        >
-          {payLabel}
-        </Button>
+        <>
+          <Button
+            size="sm"
+            className="h-11 px-3.5 font-semibold"
+            disabled={pending}
+            onClick={() => run(() => marcarLiquidacionPagada(id))}
+          >
+            {resolvedPayLabel}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-11"
+            disabled={pending}
+            onClick={() => run(() => eliminarLiquidacionBorrador(id))}
+          >
+            Anular
+          </Button>
+        </>
       )}
     </div>
   );

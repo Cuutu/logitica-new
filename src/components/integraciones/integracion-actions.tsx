@@ -2,15 +2,17 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   syncIntegracion,
   toggleIntegracion,
   reregisterWebhooks,
   diagnoseTiendanube,
 } from "@/app/admin/integraciones/actions";
-import { RefreshCw, Webhook, Power, Stethoscope } from "lucide-react";
+import { RefreshCw, Webhook, Power, Stethoscope, Activity } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export function IntegracionActions({
   integracionId,
@@ -25,7 +27,12 @@ export function IntegracionActions({
   const [pending, startTransition] = useTransition();
 
   function run(
-    fn: () => Promise<{ error?: string; success?: boolean; created?: number; skipped?: number }>,
+    fn: () => Promise<{
+      error?: string;
+      success?: boolean;
+      created?: number;
+      skipped?: number;
+    }>,
     okMsg: string,
   ) {
     startTransition(async () => {
@@ -35,7 +42,9 @@ export function IntegracionActions({
         return;
       }
       if (result.created != null) {
-        toast.success(`${okMsg}: ${result.created} nuevos, ${result.skipped ?? 0} omitidos`);
+        toast.success(
+          `${okMsg}: ${result.created} nuevos, ${result.skipped ?? 0} omitidos`,
+        );
       } else {
         toast.success(okMsg);
       }
@@ -68,6 +77,18 @@ export function IntegracionActions({
 
   return (
     <div className="flex flex-wrap gap-2">
+      {plataforma === "TIENDANUBE" && (
+        <Link
+          href={`/admin/integraciones/tiendanube/${integracionId}`}
+          className={cn(
+            buttonVariants({ variant: "outline", size: "sm" }),
+            "min-h-9",
+          )}
+        >
+          <Activity className="mr-1 size-3.5" />
+          Actividad
+        </Link>
+      )}
       {plataforma === "TIENDANUBE" && (
         <Button
           type="button"

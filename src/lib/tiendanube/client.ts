@@ -3,6 +3,19 @@ import {
   tiendanubeApiBase,
 } from "@/lib/tiendanube/config";
 
+export class TiendanubeTemporaryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TiendanubeTemporaryError";
+  }
+}
+
+export function isTiendanubeTemporaryError(err: unknown): boolean {
+  if (err instanceof TiendanubeTemporaryError) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b(429|500|502|503|504)\b/.test(msg);
+}
+
 export type TiendanubeShippingAddress = {
   name?: string | null;
   address?: string | null;
@@ -33,6 +46,8 @@ export type TiendanubeOrder = {
   shipping?: string | null;
   shipping_option?: string | null;
   shipping_carrier_name?: string | null;
+  /** Código estructurado si la API lo expone */
+  shipping_carrier_code?: string | null;
   shipping_address?: TiendanubeShippingAddress | null;
   products?: { name?: string; quantity?: number }[];
 };
@@ -54,6 +69,11 @@ export type TiendanubeTokenResponse = {
 export type TiendanubeFulfillmentOrder = {
   id: string;
   status?: string;
+  shipping?: {
+    address?: TiendanubeShippingAddress | null;
+  } | null;
+  /** Algunas respuestas usan destination */
+  destination?: TiendanubeShippingAddress | null;
 };
 
 export type TiendanubeSyncResult =
@@ -82,7 +102,11 @@ async function tnFetch<T>(
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`Tiendanube ${path}: HTTP ${res.status} ${body.slice(0, 200)}`);
+    const msg = `Tiendanube ${path}: HTTP ${res.status} ${body.slice(0, 200)}`;
+    if ([429, 500, 502, 503, 504].includes(res.status)) {
+      throw new TiendanubeTemporaryError(msg);
+    }
+    throw new Error(msg);
   }
 
   if (res.status === 204) return undefined as T;
@@ -194,11 +218,18 @@ export async function fetchTiendanubeFulfillmentOrders(
   accessToken: string,
   orderId: string | number,
 ): Promise<TiendanubeFulfillmentOrder[]> {
-  return tnFetch<TiendanubeFulfillmentOrder[]>(
-    storeId,
-    accessToken,
-    `/orders/${orderId}/fulfillment-orders`,
-  ).catch(() => []);
+  try {
+    return await tnFetch<TiendanubeFulfillmentOrder[]>(
+      storeId,
+      accessToken,
+      `/orders/${orderId}/fulfillment-orders`,
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // 404/501 = tienda sin FO → fallback legacy
+    if (/\b404\b|\b501\b|\b400\b/.test(msg)) return [];
+    throw err;
+  }
 }
 
 async function patchTiendanubeFulfillmentOrder(
@@ -266,18 +297,33 @@ export async function markTiendanubeOrderDelivered(input: {
   trackingUrl: string;
   trackingCode: string;
   address?: string;
+  /** Si se indica, solo sync ese FO */
+  fulfillmentId?: string | null;
+  /** dispatched | in_transit | delivered */
+  trackingStatus?: "dispatched" | "in_transit" | "delivered";
+  happenedAt?: Date;
 }): Promise<TiendanubeSyncResult> {
-  const now = new Date().toISOString();
+  const now = (input.happenedAt ?? new Date()).toISOString();
+  const trackingStatus = input.trackingStatus ?? "delivered";
   const fulfillmentOrders = await fetchTiendanubeFulfillmentOrders(
     input.storeId,
     input.accessToken,
     input.orderId,
   );
 
-  if (fulfillmentOrders.length > 0) {
+  const targets = input.fulfillmentId
+    ? fulfillmentOrders.filter((fo) => fo.id === input.fulfillmentId)
+    : fulfillmentOrders;
+
+  if (targets.length > 0) {
     let updated = false;
-    for (const fo of fulfillmentOrders) {
-      if ((fo.status ?? "").toUpperCase() === "DELIVERED") continue;
+    for (const fo of targets) {
+      if (
+        trackingStatus === "delivered" &&
+        (fo.status ?? "").toUpperCase() === "DELIVERED"
+      ) {
+        continue;
+      }
 
       await ensureFulfillmentDispatched(
         input.storeId,
@@ -306,16 +352,43 @@ export async function markTiendanubeOrderDelivered(input: {
         input.orderId,
         fo.id,
         {
-          status: "delivered",
-          description: "Entregado vía tukit",
+          status: trackingStatus,
+          description:
+            trackingStatus === "delivered"
+              ? "Entregado vía tukit"
+              : trackingStatus === "in_transit"
+                ? "En camino vía tukit"
+                : "Despachado vía tukit",
           address: input.address ?? "Argentina",
           happened_at: now,
         },
       );
+
+      if (trackingStatus === "delivered") {
+        await patchTiendanubeFulfillmentOrder(
+          input.storeId,
+          input.accessToken,
+          input.orderId,
+          fo.id,
+          { status: "DELIVERED" },
+        ).catch(() => undefined);
+      }
+
       updated = true;
     }
 
     if (updated) return { ok: true, method: "fulfillment" };
+    if (input.fulfillmentId) {
+      return { ok: true, method: "fulfillment" }; // already delivered
+    }
+  }
+
+  if (trackingStatus !== "delivered") {
+    return {
+      ok: false,
+      skipped: true,
+      reason: "Sin FO para estado intermedio; solo delivered usa legacy",
+    };
   }
 
   try {

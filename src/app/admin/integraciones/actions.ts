@@ -8,7 +8,7 @@ import {
   clienteWhereLogistica,
   envioWhereLogistica,
 } from "@/lib/tenant";
-import { encryptSecret, signPayload, decryptSecret } from "@/lib/integraciones/crypto";
+import { signPayload, decryptSecret } from "@/lib/integraciones/crypto";
 import { logIntegracion } from "@/lib/integraciones/log";
 import {
   isTiendanubeConfigured,
@@ -288,24 +288,41 @@ export async function syncIntegracion(integracionId: string) {
   if (!integracion?.activa) return { error: "Integración no encontrada" };
 
   try {
-    const results =
-      integracion.plataforma === "MERCADOLIBRE"
-        ? await syncMercadolibreRecentOrders(integracionId)
-        : await syncTiendanubeRecentOrders(integracionId);
-    const created = results.filter((r) => r.status === "created").length;
-    const skipped = results.filter((r) => r.status === "skipped").length;
+    if (integracion.plataforma === "MERCADOLIBRE") {
+      const results = await syncMercadolibreRecentOrders(integracionId);
+      const created = results.filter((r) => r.status === "created").length;
+      const skipped = results.filter((r) => r.status === "skipped").length;
+      await logAudit({
+        userId: session.user.id,
+        accion: "SYNC_INTEGRACION",
+        entidad: "Integracion",
+        entidadId: integracionId,
+        detalle: `${created} nuevos, ${skipped} omitidos`,
+      });
+      revalidatePath("/admin/integraciones");
+      revalidatePath("/admin/envios");
+      return { success: true, created, skipped, total: results.length };
+    }
 
+    const summary = await syncTiendanubeRecentOrders(integracionId);
     await logAudit({
       userId: session.user.id,
       accion: "SYNC_INTEGRACION",
       entidad: "Integracion",
       entidadId: integracionId,
-      detalle: `${created} nuevos, ${skipped} omitidos`,
+      detalle: `TN reconcile: ${summary.imported} imp, ${summary.updated} upd, ${summary.ignored} ign`,
     });
 
     revalidatePath("/admin/integraciones");
     revalidatePath("/admin/envios");
-    return { success: true, created, skipped, total: results.length };
+    revalidatePath(`/admin/integraciones/tiendanube/${integracionId}`);
+    return {
+      success: true,
+      created: summary.imported,
+      skipped: summary.ignored + summary.updated,
+      total: summary.reviewed,
+      summary,
+    };
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : "Sync falló",
@@ -381,4 +398,36 @@ export async function reregisterWebhooks(integracionId: string) {
       error: err instanceof Error ? err.message : "Error webhooks",
     };
   }
+}
+
+export async function reprocessTiendanubeWebhook(eventId: string) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const row = await prisma.integracionWebhookEvent.findFirst({
+    where: {
+      id: eventId,
+      logisticaId,
+      plataforma: "TIENDANUBE",
+    },
+    select: { id: true, integracionId: true },
+  });
+  if (!row) return { error: "Evento no encontrado" };
+
+  const { reprocessTiendanubeWebhookEvent } = await import(
+    "@/lib/tiendanube/inbox"
+  );
+  await reprocessTiendanubeWebhookEvent(row.id);
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "REPROCESS_TN_WEBHOOK",
+    entidad: "IntegracionWebhookEvent",
+    entidadId: eventId,
+  });
+
+  revalidatePath(`/admin/integraciones/tiendanube/${row.integracionId}`);
+  revalidatePath("/admin/integraciones");
+  revalidatePath("/admin/envios");
+  return { success: true };
 }

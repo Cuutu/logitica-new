@@ -44,6 +44,8 @@ model Logistica {
   sensitiveDataAccessLogs SensitiveDataAccessLog[]
   liquidacionesPlatform   LiquidacionPlatform[]
   auditLogs               AuditLog[]
+  rendicionesChofer       RendicionChofer[]
+  envioCobros             EnvioCobro[]
   createdAt               DateTime                 @default(now())
 }
 
@@ -54,6 +56,11 @@ enum EstadoEnvio {
   ENTREGADO
   FALLIDO
   REPROGRAMADO
+  /**
+   * Cancelado de forma definitiva (ej. pedido anulado en Tiendanube).
+   * Distinto de REPROGRAMADO (sigue pudiendo reasignarse).
+   */
+  CANCELADO
 }
 
 enum EstadoRuta {
@@ -135,9 +142,81 @@ enum EnvioOrigen {
   PORTAL
 }
 
+/** Origen comercial del envío (no confundir con EnvioOrigen de canal). */
+enum TipoOrigenEnvio {
+  CLIENTE
+  PARTICULAR
+}
+
+enum PagadorEnvio {
+  REMITENTE
+  DESTINATARIO
+}
+
+enum MedioPagoEnvio {
+  EFECTIVO
+  TRANSFERENCIA
+  MERCADO_PAGO
+  TARJETA
+  OTRO
+}
+
+enum EstadoCobroEnvio {
+  PENDIENTE
+  COBRADO
+  ANULADO
+  REINTEGRADO
+}
+
+/** Quién quedó con el dinero del cobro particular. */
+enum TenedorFondosCobro {
+  LOGISTICA
+  CHOFER
+}
+
+/**
+ * @deprecated No usar. Los cobros retenidos van en Liquidacion (chofer).
+ * Tablas conservadas porque la migración ya se aplicó en prod.
+ */
+enum EstadoRendicionChofer {
+  BORRADOR
+  PENDIENTE
+  CONFIRMADA
+  OBSERVADA
+  ANULADA
+}
+
 enum IntegracionLogNivel {
   INFO
   ERROR
+}
+
+enum IntegracionWebhookEstado {
+  PENDING
+  PROCESSING
+  PROCESSED
+  IGNORED
+  RETRYING
+  FAILED
+}
+
+/**
+ * Resultado de negocio de un evento/reconciliación Tiendanube (u otra plataforma).
+ */
+enum IntegracionProcesoResultado {
+  IMPORTED
+  UPDATED
+  IGNORED_PICKUP
+  IGNORED_EXTERNAL_CARRIER
+  IGNORED_NOT_PAID
+  REQUIRES_ADDRESS_CORRECTION
+  CANCELLED
+  CANCEL_ALERT
+  CANCEL_INCONSISTENCY
+  RETRYABLE_ERROR
+  PERMANENT_ERROR
+  DUPLICATE_NOOP
+  IGNORED_OTHER
 }
 
 model User {
@@ -163,6 +242,7 @@ model User {
   deliveryEvidences            DeliveryEvidence[]       @relation("DeliveryEvidenceCreatedBy")
   sensitiveDataAccessLogs      SensitiveDataAccessLog[] @relation("SensitiveDataAccessActor")
   resolvedOperationalConflicts OperationalConflict[]    @relation("OperationalConflictResolvedBy")
+  envioCobros                  EnvioCobro[]
   createdAt                    DateTime                 @default(now())
 
   @@index([clienteId])
@@ -179,6 +259,10 @@ model Cliente {
   /** Logo / foto de perfil (Vercel Blob URL) */
   logoUrl        String?
   tarifaPorEnvio Decimal?             @db.Decimal(10, 2)
+  /**
+   * Cliente interno. null = comercial. PARTICULARES = bucket envíos particulares.
+   */
+  systemKey      String?
   envios         Envio[]
   integraciones  Integracion[]
   portalUsers    User[]
@@ -187,6 +271,7 @@ model Cliente {
   tarifasZona    ClienteZonaTarifa[]
   createdAt      DateTime             @default(now())
 
+  @@unique([logisticaId, systemKey])
   @@index([logisticaId])
 }
 
@@ -244,6 +329,8 @@ model Chofer {
   mobileCommands    MobileCommand[]
   asignacionReglas  AsignacionRegla[]
   asignacionMiembros AsignacionReglaChofer[]
+  rendiciones        RendicionChofer[]
+  cobrosRegistrados  EnvioCobro[]
 
   @@index([logisticaId])
 }
@@ -295,7 +382,50 @@ model Envio {
   zonaManual         Boolean                   @default(false)
   estado             EstadoEnvio               @default(PENDIENTE)
   origen             EnvioOrigen               @default(MANUAL)
+  /**
+   * Comercial: CLIENTE (tienda) o PARTICULAR (persona).
+   */
+  tipoOrigen         TipoOrigenEnvio           @default(CLIENTE)
+  documentoDestinatario String?
+  /** Snapshot precio cobrado al particular (ARS). */
+  precioServicio     Decimal?                  @db.Decimal(10, 2)
+  pagador            PagadorEnvio?
+  medioPagoPrevisto  MedioPagoEnvio?
+  estadoCobro        EstadoCobroEnvio?
+  remitenteNombre    String?
+  remitenteTelefono  String?
+  requiereRendicion  Boolean                   @default(false)
+  cobradoAt          DateTime?
+  cobradoImporte     Decimal?                  @db.Decimal(10, 2)
+  medioPagoReal      MedioPagoEnvio?
+  cobroObservacion   String?
+  cobroComprobanteUrl String?
+  entregadoSinCobrarMotivo String?
+  /**
+   * ID externo de pedido (order id). Con externalFulfillmentId forma la clave idempotente.
+   */
   externalId         String?
+  /**
+   * Fulfillment Order id. Vacío "" = clave a nivel orden (fallback legacy documentado).
+   */
+  externalFulfillmentId String @default("")
+  /** Número visible del pedido en la plataforma (ej. Tiendanube #42). */
+  externalOrderNumber   String?
+  /**
+   * Alerta operativa visible (ej. cancelación TN con envío en ruta).
+   */
+  alertaOperativa    String?
+  alertaOperativaAt  DateTime?
+  canceladoMotivo    String?
+  canceladoOrigen    String?
+  canceladoAt        DateTime?
+  /** Sync outbound hacia plataforma origen (Tiendanube). */
+  tnOutboundEstado     String?
+  tnOutboundAt         DateTime?
+  tnOutboundAttempts   Int       @default(0)
+  tnOutboundLastError  String?
+  tnOutboundNextRetryAt DateTime?
+  tnOutboundLastResult String?
   integracionId      String?
   integracion        Integracion?              @relation(fields: [integracionId], references: [id], onDelete: SetNull)
   rutaId             String?
@@ -305,16 +435,26 @@ model Envio {
   rutaParadas               RutaParada[]
   liquidacionLineas         LiquidacionClienteLinea[]
   liquidacionPlatformItems  LiquidacionPlatformItem[]
+  cobros                    EnvioCobro[]
+  rendicionItems            RendicionChoferItem[]
   createdAt                 DateTime                  @default(now())
   updatedAt                 DateTime                  @updatedAt
 
-  @@unique([integracionId, externalId])
+  /**
+   * Idempotencia: integración + order + fulfillment.
+   * externalFulfillmentId="" = envío a nivel orden (sin FO / legacy).
+   */
+  @@unique([integracionId, externalId, externalFulfillmentId])
   @@index([estado])
   @@index([rutaId])
   @@index([clienteId])
   @@index([origen])
+  @@index([tipoOrigen])
+  @@index([estadoCobro])
   @@index([ventanaHasta, ventanaAlertSentAt])
   @@index([zonaId])
+  @@index([alertaOperativaAt])
+  @@index([tnOutboundNextRetryAt])
 }
 
 model EventoEnvio {
@@ -583,13 +723,63 @@ model Integracion {
   tokenExpiresAt DateTime?
   activa         Boolean               @default(true)
   ultimoSync     DateTime?
+  lastWebhookAt  DateTime?
+  lastOutboundAt DateTime?
+  suspendedAt    DateTime?
+  uninstalledAt  DateTime?
+  /**
+   * Lock suave para reconciliación concurrente (mismo integracionId).
+   */
+  reconcileLockedAt DateTime?
+  reconcileLockId   String?
   envios         Envio[]
   logs           IntegracionLog[]
+  webhookEvents  IntegracionWebhookEvent[]
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 
   @@unique([plataforma, storeId])
   @@index([clienteId])
+}
+
+/**
+ * Inbox persistente de webhooks. Procesar async con after()/cron.
+ */
+model IntegracionWebhookEvent {
+  id                 String                     @id @default(cuid())
+  integracionId      String
+  integracion        Integracion                @relation(fields: [integracionId], references: [id], onDelete: Cascade)
+  logisticaId        String
+  plataforma         IntegracionPlataforma
+  event              String
+  storeId            String
+  externalOrderId    String?
+  fulfillmentId      String?
+  /**
+   * Snapshot sanitizado (sin tokens / PII completa).
+   */
+  payload            Json
+  receivedAt         DateTime                   @default(now())
+  estado             IntegracionWebhookEstado   @default(PENDING)
+  attempts           Int                        @default(0)
+  lastError          String?
+  nextAttemptAt      DateTime?
+  processedAt        DateTime?
+  resultado          IntegracionProcesoResultado?
+  resultadoDetalle   String?
+  /**
+   * Dedup de recepción (mismo store+event+id en ventana corta).
+   * No impide reprocess manual.
+   */
+  dedupeKey          String?
+  processingLockedAt DateTime?
+  processingLockId   String?
+
+  @@index([estado, nextAttemptAt])
+  @@index([integracionId, receivedAt])
+  @@index([logisticaId, receivedAt])
+  @@index([dedupeKey])
+  @@index([externalOrderId])
 }
 
 model IntegracionLog {
@@ -618,26 +808,44 @@ model TarifaChofer {
 }
 
 model Liquidacion {
-  id           String             @id @default(cuid())
-  choferId     String
-  chofer       Chofer             @relation(fields: [choferId], references: [id], onDelete: Cascade)
-  periodoDesde DateTime
-  periodoHasta DateTime
-  estado       EstadoLiquidacion  @default(BORRADOR)
-  total        Decimal            @db.Decimal(10, 2)
-  entregas     Int
-  fallidos     Int
-  rutas        Int
+  id                    String             @id @default(cuid())
+  choferId              String
+  chofer                Chofer             @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  periodoDesde          DateTime
+  periodoHasta          DateTime
+  estado                EstadoLiquidacion  @default(BORRADOR)
+  /**
+   * Saldo final (= saldoFinal). Histórico = solo entregas+colectas+gastos.
+   */
+  total                 Decimal            @db.Decimal(10, 2)
+  /**
+   * Snapshot: entregas×tarifa + colectas×tarifa (a favor del chofer).
+   * null en liquidaciones anteriores a cobros retenidos.
+   */
+  totalEntregas         Decimal?           @db.Decimal(10, 2)
+  /**
+   * Snapshot: suma de cobros particulares con tenedor CHOFER.
+   */
+  totalCobrosRetenidos  Decimal            @default(0) @db.Decimal(10, 2)
+  /**
+   * Snapshot saldo = totalEntregas - totalCobrosRetenidos + ajustes.
+   * null → usar `total` (histórico).
+   */
+  saldoFinal            Decimal?           @db.Decimal(10, 2)
+  entregas              Int
+  fallidos              Int
+  rutas                 Int
   /** Colectas cargadas manualmente por la logística al generar. */
-  colectas     Int                @default(0)
-  /** Gastos extras opcionales: [{ titulo, monto }] */
-  gastosExtras Json               @default("[]")
-  notas        String?
-  cerradaAt    DateTime?
-  pagadaAt     DateTime?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  lineas       LiquidacionLinea[]
+  colectas              Int                @default(0)
+  /** Ajustes: [{ titulo, monto }] — monto puede ser negativo. */
+  gastosExtras          Json               @default("[]")
+  notas                 String?
+  cerradaAt             DateTime?
+  pagadaAt              DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  lineas                LiquidacionLinea[]
+  cobrosRetenidos       EnvioCobro[]
 
   @@index([choferId, periodoDesde])
   @@index([estado])
@@ -856,4 +1064,107 @@ model UbicacionChofer {
 
   @@index([choferId, createdAt])
   @@index([rutaId, createdAt])
+}
+
+/**
+ * Evento de cobro / anulación / reintegro de un envío particular.
+ * El estado actual vive en Envio.*; este historial no se borra.
+ */
+model EnvioCobro {
+  id                String              @id @default(cuid())
+  envioId           String
+  envio             Envio               @relation(fields: [envioId], references: [id], onDelete: Cascade)
+  logisticaId       String
+  logistica         Logistica           @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  /**
+   * COBRAR | ANULAR | REINTEGRAR | ENTREGAR_SIN_COBRAR
+   */
+  accion            String
+  estadoAnterior    EstadoCobroEnvio?
+  estadoNuevo       EstadoCobroEnvio
+  importe           Decimal?            @db.Decimal(10, 2)
+  medioPago         MedioPagoEnvio?
+  observacion       String?
+  motivo            String?
+  comprobanteUrl    String?
+  /**
+   * @deprecated Preferir tenedorFondos. true ≈ CHOFER.
+   */
+  requiereRendicion Boolean             @default(false)
+  /**
+   * Quién quedó con los fondos. Solo CHOFER resta en liquidación.
+   */
+  tenedorFondos     TenedorFondosCobro?
+  /**
+   * Liquidación chofer que descontó este cobro. null = libre / no aplica.
+   */
+  liquidacionId     String?
+  liquidacion       Liquidacion?        @relation(fields: [liquidacionId], references: [id], onDelete: SetNull)
+  /**
+   * @deprecated Clave legacy de módulo RendicionChofer (no usar).
+   */
+  rendicionKey      String?             @unique
+  userId            String?
+  user              User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  choferId          String?
+  chofer            Chofer?             @relation(fields: [choferId], references: [id], onDelete: SetNull)
+  cobradoAt         DateTime            @default(now())
+  createdAt         DateTime            @default(now())
+  /**
+   * @deprecated Relación legacy RendicionChoferItem.
+   */
+  rendicionItem     RendicionChoferItem?
+
+  @@index([envioId, createdAt])
+  @@index([logisticaId, createdAt])
+  @@index([choferId, requiereRendicion])
+  @@index([choferId, tenedorFondos, liquidacionId])
+  @@index([liquidacionId])
+}
+
+/**
+ * @deprecated No usar. Cobros retenidos se liquidan vía Liquidacion + EnvioCobro.liquidacionId.
+ * Conservado porque la migración ya se aplicó.
+ */
+model RendicionChofer {
+  id              String                @id @default(cuid())
+  logisticaId     String
+  logistica       Logistica             @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  choferId        String
+  chofer          Chofer                @relation(fields: [choferId], references: [id], onDelete: Cascade)
+  periodoDesde    DateTime
+  periodoHasta    DateTime
+  importeEsperado Decimal               @db.Decimal(10, 2)
+  importeRendido  Decimal               @db.Decimal(10, 2)
+  diferencia      Decimal               @db.Decimal(10, 2)
+  estado          EstadoRendicionChofer @default(BORRADOR)
+  observaciones   String?
+  confirmadaAt    DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  items           RendicionChoferItem[]
+
+  @@index([logisticaId, createdAt])
+  @@index([choferId, createdAt])
+  @@index([estado])
+}
+
+/**
+ * @deprecated Ver RendicionChofer.
+ */
+model RendicionChoferItem {
+  id          String          @id @default(cuid())
+  rendicionId String
+  rendicion   RendicionChofer @relation(fields: [rendicionId], references: [id], onDelete: Cascade)
+  envioId     String
+  envio       Envio           @relation(fields: [envioId], references: [id], onDelete: Restrict)
+  cobroId     String          @unique
+  cobro       EnvioCobro      @relation(fields: [cobroId], references: [id], onDelete: Restrict)
+  importe     Decimal         @db.Decimal(10, 2)
+  cobradoAt   DateTime
+  medioPago   MedioPagoEnvio?
+  createdAt   DateTime        @default(now())
+
+  @@index([rendicionId])
+  @@index([envioId])
 }

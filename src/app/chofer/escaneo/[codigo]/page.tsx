@@ -181,7 +181,13 @@ export default async function ChoferEscaneoPage({ params }: PageProps) {
         )}
 
         <ParadaCard
-          parada={envio}
+          parada={{
+            ...envio,
+            precioServicio:
+              envio.precioServicio != null
+                ? Number(envio.precioServicio)
+                : null,
+          }}
           rutaIniciada={paradaIniciada}
           isActive={true}
           collapsed={false}

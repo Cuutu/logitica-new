@@ -80,7 +80,11 @@ export async function previewLiquidacionCliente(input: {
   logisticaId: string;
 }): Promise<LiquidacionClientePreview | { error: string }> {
   const cliente = await prisma.cliente.findFirst({
-    where: { id: input.clienteId, ...clienteWhereLogistica(input.logisticaId) },
+    where: {
+      id: input.clienteId,
+      ...clienteWhereLogistica(input.logisticaId),
+      systemKey: null,
+    },
     select: {
       id: true,
       nombre: true,

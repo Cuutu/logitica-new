@@ -33,7 +33,8 @@ export type EnvioRow = {
   localidad: string | null;
   estado: EstadoEnvio;
   createdAt: Date;
-  cliente: { nombre: string };
+  tipoOrigen?: "CLIENTE" | "PARTICULAR";
+  cliente: { nombre: string; systemKey?: string | null };
   zona: { nombre: string } | null;
   ruta: {
     choferId: string;
@@ -514,7 +515,18 @@ export function EnviosTable({
                     <TableCell>
                       <EnvioDestino barrio={barrio} calle={calle} />
                     </TableCell>
-                    <TableCell>{envio.cliente.nombre}</TableCell>
+                    <TableCell>
+                      {envio.tipoOrigen === "PARTICULAR" ||
+                      envio.cliente.systemKey === "PARTICULARES" ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                            Particular
+                          </span>
+                        </span>
+                      ) : (
+                        envio.cliente.nombre
+                      )}
+                    </TableCell>
                     <TableCell>
                       <EstadoAction
                         envio={envio}

@@ -6,7 +6,17 @@ export function getMercadolibreConfig() {
   return { appId, appSecret, siteId };
 }
 
+/**
+ * ML Flex: beta privada / parked.
+ * Off por defecto. Solo enciende con MERCADOLIBRE_FLEX_ENABLED=true
+ * + credenciales. Inbound only — no sync outbound completo.
+ */
+export function isMercadolibreFlexEnabled() {
+  return process.env.MERCADOLIBRE_FLEX_ENABLED === "true";
+}
+
 export function isMercadolibreConfigured() {
+  if (!isMercadolibreFlexEnabled()) return false;
   const { appId, appSecret } = getMercadolibreConfig();
   return Boolean(appId && appSecret);
 }

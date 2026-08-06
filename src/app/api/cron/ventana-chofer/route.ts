@@ -1,22 +1,13 @@
 import { NextResponse } from "next/server";
 import { processVentanaAlerts } from "@/lib/push/ventana-alerts";
-
-function authorize(request: Request) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) {
-    // Dev local sin secret: permitir solo en development
-    return process.env.NODE_ENV === "development";
-  }
-  const auth = request.headers.get("authorization");
-  if (auth === `Bearer ${secret}`) return true;
-  const url = new URL(request.url);
-  return url.searchParams.get("secret") === secret;
-}
+import {
+  authorizeCronBearer,
+  cronUnauthorizedResponse,
+} from "@/lib/cron-auth";
 
 export async function GET(request: Request) {
-  if (!authorize(request)) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  }
+  const auth = authorizeCronBearer(request);
+  if (!auth.ok) return cronUnauthorizedResponse(auth);
 
   try {
     const result = await processVentanaAlerts();

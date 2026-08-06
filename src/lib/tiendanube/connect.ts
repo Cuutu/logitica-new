@@ -38,6 +38,8 @@ export async function finishTiendanubeConnection(input: {
       storeName,
       accessToken: encryptSecret(input.accessToken),
       activa: true,
+      uninstalledAt: null,
+      suspendedAt: null,
     },
   });
 

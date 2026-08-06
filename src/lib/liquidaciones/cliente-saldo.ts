@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
-import { clienteWhereLogistica, envioWhereLogistica } from "@/lib/tenant";
+import {
+  clienteWhereLogistica,
+  clienteWhereComercial,
+} from "@/lib/tenant";
+import { envioWhereLogistica } from "@/lib/tenant";
 import { getEnvioIdsYaLiquidados } from "@/lib/liquidaciones/cliente-calc";
 import {
   DEFAULT_TARIFA_CLIENTE,
@@ -71,7 +75,7 @@ function buildPorZona(envios: EnvioSinLiquidarRow[]) {
 export async function getClientesLiquidacionResumen(
   logisticaId: string,
 ): Promise<ClienteLiquidacionResumen[]> {
-  const clienteScope = clienteWhereLogistica(logisticaId);
+  const clienteScope = clienteWhereComercial(logisticaId);
   const envioScope = envioWhereLogistica(logisticaId);
 
   const [clientes, liquidaciones, yaLiquidados] = await Promise.all([

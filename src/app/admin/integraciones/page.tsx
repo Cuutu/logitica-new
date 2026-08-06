@@ -113,8 +113,11 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
           <div>
             <h2 className="font-semibold">Mercado Libre Flex — OAuth</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Vendedor ML con Flex autoriza tukit. Pedidos Flex entran como
-              envíos pendientes.
+              Beta privada / parked. Requiere{" "}
+              <code className="rounded bg-muted px-1">
+                MERCADOLIBRE_FLEX_ENABLED=true
+              </code>{" "}
+              + credenciales. Solo import inbound (sin sync outbound completo).
             </p>
           </div>
           <AdminWriteOnly>

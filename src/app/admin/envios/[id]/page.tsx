@@ -17,6 +17,8 @@ import { SyncTiendanubeEntregaButton } from "@/components/integraciones/sync-tie
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
 import { formatNumeroEnvio } from "@/lib/etiquetas/format";
 import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
+import { EnvioParticularComercial } from "@/components/envios/envio-particular-comercial";
+import { CLIENTE_SYSTEM_KEY_PARTICULARES } from "@/lib/particulares/domain";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -47,8 +49,23 @@ export default async function EnvioDetailPage({ params }: PageProps) {
         zona: { select: { id: true, nombre: true } },
         estado: true,
         origen: true,
+        tipoOrigen: true,
+        precioServicio: true,
+        pagador: true,
+        medioPagoPrevisto: true,
+        estadoCobro: true,
+        remitenteNombre: true,
+        remitenteTelefono: true,
+        cobradoImporte: true,
+        medioPagoReal: true,
+        requiereRendicion: true,
+        entregadoSinCobrarMotivo: true,
         externalId: true,
-        cliente: { select: { id: true, nombre: true } },
+        externalFulfillmentId: true,
+        externalOrderNumber: true,
+        alertaOperativa: true,
+        alertaOperativaAt: true,
+        cliente: { select: { id: true, nombre: true, systemKey: true } },
         eventos: {
           orderBy: { createdAt: "desc" },
           take: 20,
@@ -72,6 +89,9 @@ export default async function EnvioDetailPage({ params }: PageProps) {
 
   const numero = formatNumeroEnvio(envio.codigo);
   const trackingUrl = buildTrackingUrl(envio.codigo);
+  const isParticular =
+    envio.tipoOrigen === "PARTICULAR" ||
+    envio.cliente.systemKey === CLIENTE_SYSTEM_KEY_PARTICULARES;
 
   return (
     <div className="space-y-5">
@@ -91,6 +111,11 @@ export default async function EnvioDetailPage({ params }: PageProps) {
                 {envio.destinatario}
               </h1>
               <EstadoBadge estado={envio.estado} />
+              {isParticular ? (
+                <span className="rounded-md bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                  Particular
+                </span>
+              ) : null}
             </div>
             <p className="font-mono text-sm font-semibold text-primary">
               Nº {numero}
@@ -99,6 +124,9 @@ export default async function EnvioDetailPage({ params }: PageProps) {
               <p className="text-xs text-muted-foreground">
                 Origen: {ENVIO_ORIGEN_LABELS[envio.origen]}
                 {envio.externalId ? ` · #${envio.externalId}` : ""}
+                {envio.externalFulfillmentId
+                  ? ` · FO ${envio.externalFulfillmentId}`
+                  : ""}
               </p>
             ) : null}
           </div>
@@ -116,7 +144,34 @@ export default async function EnvioDetailPage({ params }: PageProps) {
             <CancelarEnvioButton envioId={envio.id} estado={envio.estado} />
           </div>
         </div>
+
+        {envio.alertaOperativa ? (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="font-semibold">Alerta operativa</p>
+            <p className="mt-0.5">{envio.alertaOperativa}</p>
+          </div>
+        ) : null}
       </div>
+
+      {isParticular ? (
+        <EnvioParticularComercial
+          envio={{
+            id: envio.id,
+            tipoOrigen: envio.tipoOrigen,
+            precioServicio:
+              envio.precioServicio != null ? Number(envio.precioServicio) : null,
+            pagador: envio.pagador,
+            medioPagoPrevisto: envio.medioPagoPrevisto,
+            estadoCobro: envio.estadoCobro,
+            remitenteNombre: envio.remitenteNombre,
+            remitenteTelefono: envio.remitenteTelefono,
+            cobradoImporte:
+              envio.cobradoImporte != null ? Number(envio.cobradoImporte) : null,
+            medioPagoReal: envio.medioPagoReal,
+            entregadoSinCobrarMotivo: envio.entregadoSinCobrarMotivo,
+          }}
+        />
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="surface-card space-y-4 p-5">
@@ -126,7 +181,9 @@ export default async function EnvioDetailPage({ params }: PageProps) {
           <dl className="space-y-3 text-sm">
             <div>
               <dt className="text-muted-foreground">Cliente</dt>
-              <dd className="font-medium">{envio.cliente.nombre}</dd>
+              <dd className="font-medium">
+                {isParticular ? "Particular" : envio.cliente.nombre}
+              </dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Dirección</dt>

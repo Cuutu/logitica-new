@@ -177,7 +177,7 @@ export function AsignacionReglasPanel({
         color,
         activo: true,
       });
-      if (result.error) {
+      if ("error" in result && result.error) {
         toast.error(result.error);
         return;
       }

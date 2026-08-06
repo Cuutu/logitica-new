@@ -13,6 +13,7 @@ import {
   envioWhereLogistica,
   rutaWhereLogistica,
 } from "@/lib/tenant";
+import { clienteWhereComercial } from "@/lib/tenant-where";
 import {
   extractPedidosFromImage,
   normalizeSpreadsheetWithAi,
@@ -75,10 +76,13 @@ function parseOptionalDate(value?: string | null) {
 }
 
 type CreateEnvioInput = {
-  clienteId: string;
+  /** Omitir / ignorar si tipoOrigen = PARTICULAR (servidor asigna cliente interno). */
+  clienteId?: string;
+  tipoOrigen?: "CLIENTE" | "PARTICULAR";
   destinatario: string;
   telefono?: string;
   email?: string;
+  documentoDestinatario?: string;
   direccion: string;
   notasEntrega?: string;
   ventanaDesde?: string;
@@ -86,30 +90,98 @@ type CreateEnvioInput = {
   lat?: number | null;
   lng?: number | null;
   zonaId?: string | null;
+  precioServicio?: number | string;
+  pagador?: "REMITENTE" | "DESTINATARIO";
+  medioPagoPrevisto?: string;
+  remitenteNombre?: string;
+  remitenteTelefono?: string;
 };
 
 export async function createEnvio(input: CreateEnvioInput) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
+  const tipoOrigen = input.tipoOrigen === "PARTICULAR" ? "PARTICULAR" : "CLIENTE";
 
-  if (!input.clienteId || !input.destinatario.trim() || !input.direccion.trim()) {
-    return { error: "Cliente, destinatario y dirección son obligatorios" };
+  let clienteId: string;
+  let particularData: {
+    documentoDestinatario: string | null;
+    precioServicio: number;
+    pagador: "REMITENTE" | "DESTINATARIO";
+    medioPagoPrevisto: string | null;
+    remitenteNombre: string | null;
+    remitenteTelefono: string | null;
+    telefono: string;
+    email: string | null;
+    destinatario: string;
+    direccion: string;
+  } | null = null;
+
+  if (tipoOrigen === "PARTICULAR") {
+    const { validateParticularFields } = await import(
+      "@/lib/particulares/domain"
+    );
+    const fields = validateParticularFields({
+      destinatario: input.destinatario,
+      telefono: input.telefono,
+      direccion: input.direccion,
+      email: input.email,
+      documentoDestinatario: input.documentoDestinatario,
+      precioServicio: input.precioServicio,
+      pagador: input.pagador,
+      medioPagoPrevisto: input.medioPagoPrevisto,
+      remitenteNombre: input.remitenteNombre,
+      remitenteTelefono: input.remitenteTelefono,
+    });
+    if ("error" in fields) return fields;
+
+    const { getOrCreateClienteParticulares } = await import(
+      "@/lib/particulares/cliente"
+    );
+    const clienteInterno = await getOrCreateClienteParticulares(logisticaId);
+    clienteId = clienteInterno.id;
+    particularData = {
+      documentoDestinatario: fields.documentoDestinatario,
+      precioServicio: fields.precioServicio,
+      pagador: fields.pagador,
+      medioPagoPrevisto: fields.medioPagoPrevisto,
+      remitenteNombre: fields.remitenteNombre,
+      remitenteTelefono: fields.remitenteTelefono,
+      telefono: fields.telefono,
+      email: fields.email,
+      destinatario: fields.destinatario,
+      direccion: fields.direccion,
+    };
+  } else {
+    if (!input.clienteId || !input.destinatario.trim() || !input.direccion.trim()) {
+      return { error: "Cliente, destinatario y dirección son obligatorios" };
+    }
+    const cliente = await prisma.cliente.findFirst({
+      where: {
+        id: input.clienteId,
+        logisticaId,
+        systemKey: null,
+      },
+    });
+    if (!cliente) return { error: "Cliente no encontrado" };
+    clienteId = cliente.id;
   }
 
-  const cliente = await prisma.cliente.findFirst({
-    where: { id: input.clienteId, ...clienteWhereLogistica(logisticaId) },
-  });
-  if (!cliente) return { error: "Cliente no encontrado" };
+  const destinatario =
+    particularData?.destinatario ?? input.destinatario.trim();
+  const direccion = particularData?.direccion ?? input.direccion.trim();
+  const telefono =
+    particularData?.telefono ?? (input.telefono?.trim() || null);
+  const email = particularData?.email ?? (input.email?.trim() || null);
 
   const coords =
     input.lat != null && input.lng != null
       ? { lat: input.lat, lng: input.lng }
-      : await geocodeAddress(input.direccion);
+      : await geocodeAddress(direccion);
 
   const { resolveZonaIdForNewEnvio } = await import("@/lib/zonas/assign");
   const zona = await resolveZonaIdForNewEnvio({
     logisticaId,
-    direccion: input.direccion.trim(),
+    direccion,
     lat: coords?.lat,
     lng: coords?.lng,
     zonaIdManual: input.zonaId,
@@ -117,11 +189,12 @@ export async function createEnvio(input: CreateEnvioInput) {
 
   const envio = await prisma.envio.create({
     data: {
-      clienteId: input.clienteId,
-      destinatario: input.destinatario.trim(),
-      telefono: input.telefono?.trim() || null,
-      email: input.email?.trim() || null,
-      direccion: input.direccion.trim(),
+      clienteId,
+      tipoOrigen,
+      destinatario,
+      telefono,
+      email,
+      direccion,
       lat: coords?.lat ?? null,
       lng: coords?.lng ?? null,
       notasEntrega: input.notasEntrega?.trim() || null,
@@ -129,6 +202,23 @@ export async function createEnvio(input: CreateEnvioInput) {
       ventanaHasta: parseOptionalDate(input.ventanaHasta),
       zonaId: zona.zonaId,
       zonaManual: zona.zonaManual,
+      ...(particularData
+        ? {
+            documentoDestinatario: particularData.documentoDestinatario,
+            precioServicio: particularData.precioServicio,
+            pagador: particularData.pagador,
+            medioPagoPrevisto: particularData.medioPagoPrevisto as
+              | "EFECTIVO"
+              | "TRANSFERENCIA"
+              | "MERCADO_PAGO"
+              | "TARJETA"
+              | "OTRO"
+              | null,
+            estadoCobro: "PENDIENTE" as const,
+            remitenteNombre: particularData.remitenteNombre,
+            remitenteTelefono: particularData.remitenteTelefono,
+          }
+        : {}),
     },
   });
 
@@ -137,13 +227,18 @@ export async function createEnvio(input: CreateEnvioInput) {
     accion: "CREAR",
     entidad: "Envio",
     entidadId: envio.id,
-    detalle: envio.destinatario,
+    detalle:
+      tipoOrigen === "PARTICULAR"
+        ? `Particular · ${envio.destinatario}`
+        : envio.destinatario,
   });
 
   revalidatePath("/admin/envios");
   revalidatePath("/admin");
   backfillEnvioCoords([envio.id]);
-  void import("@/lib/notifications/envio").then((m) => m.notifyEnvioCreadoAsync(envio.id));
+  void import("@/lib/notifications/envio").then((m) =>
+    m.notifyEnvioCreadoAsync(envio.id),
+  );
   return { success: true };
 }
 
@@ -169,7 +264,7 @@ export async function importEnviosCsv(
   }
 
   const clientes = await prisma.cliente.findMany({
-    where: clienteWhereLogistica(logisticaId),
+    where: { logisticaId, systemKey: null },
   });
   const clienteMap = new Map(
     clientes
@@ -197,6 +292,58 @@ export async function importEnviosCsv(
 
     const nombreCliente = row.cliente?.trim();
     let clienteId: string | undefined;
+
+    const esParticularKey =
+      !!nombreCliente &&
+      (normalizeClienteKey(nombreCliente) === "particular" ||
+        normalizeClienteKey(nombreCliente) === "particulares");
+
+    if (esParticularKey) {
+      const { getOrCreateClienteParticulares } = await import(
+        "@/lib/particulares/cliente"
+      );
+      const { validateParticularFields } = await import(
+        "@/lib/particulares/domain"
+      );
+      const fields = validateParticularFields({
+        destinatario: row.destinatario,
+        telefono: row.telefono,
+        direccion: row.direccion,
+        email: row.email,
+        precioServicio: (row as { precio?: string }).precio ?? "0",
+        pagador: "DESTINATARIO",
+      });
+      if ("error" in fields) {
+        // Precio puede faltar en CSV legacy → exigir precio columna
+        errors.push(
+          `Fila ${line}: particular incompleto (${fields.error}). Columnas: precio, quien_paga…`,
+        );
+        continue;
+      }
+      const interno = await getOrCreateClienteParticulares(logisticaId);
+      const envioP = await prisma.envio.create({
+        data: {
+          clienteId: interno.id,
+          tipoOrigen: "PARTICULAR",
+          destinatario: fields.destinatario,
+          telefono: fields.telefono,
+          email: fields.email,
+          direccion: fields.direccion,
+          precioServicio: fields.precioServicio,
+          pagador: fields.pagador,
+          estadoCobro: "PENDIENTE",
+          lat: null,
+          lng: null,
+          ventanaDesde: parseOptionalDate(row.ventana_desde),
+          ventanaHasta: parseOptionalDate(row.ventana_hasta),
+          origen: "CSV",
+        },
+        select: { id: true },
+      });
+      createdIds.push(envioP.id);
+      continue;
+    }
+
     if (nombreCliente) {
       clienteId = clienteMap.get(normalizeClienteKey(nombreCliente));
       if (!clienteId && defaultClienteId) {
@@ -204,7 +351,7 @@ export async function importEnviosCsv(
       }
       if (!clienteId) {
         errors.push(
-          `Fila ${line}: cliente "${nombreCliente}" no existe — elegí uno en el diálogo`,
+          `Fila ${line}: cliente "${nombreCliente}" no existe — no se convierte a particular automáticamente`,
         );
         continue;
       }
@@ -212,7 +359,7 @@ export async function importEnviosCsv(
       clienteId = defaultClienteId;
     } else {
       errors.push(
-        `Fila ${line}: falta cliente (elegí uno en el diálogo o agregá la columna)`,
+        `Fila ${line}: falta cliente (o usá PARTICULARen la columna Cliente)`,
       );
       continue;
     }
@@ -221,6 +368,7 @@ export async function importEnviosCsv(
     const envio = await prisma.envio.create({
       data: {
         clienteId,
+        tipoOrigen: "CLIENTE",
         destinatario: row.destinatario.trim(),
         telefono: row.telefono?.trim() || null,
         email: row.email?.trim() || null,
@@ -267,7 +415,7 @@ export async function getClientesForSelect() {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
   return prisma.cliente.findMany({
-    where: clienteWhereLogistica(logisticaId),
+    where: { logisticaId, systemKey: null },
     orderBy: { nombre: "asc" },
     select: { id: true, nombre: true },
   });

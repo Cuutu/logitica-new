@@ -37,9 +37,23 @@ type PreviewView = {
   montoEntregas: number;
   montoColectas: number;
   montoGastos: number;
+  totalEntregas: number;
+  totalCobrosRetenidos: number;
+  saldoFinal: number;
+  saldoDireccion: "PAGAR_CHOFER" | "DEVOLVER_LOGISTICA" | "COMPENSADA";
+  saldoLabel: string;
   gastosExtras: { titulo: string; monto: number }[];
   periodoDesde: string;
   periodoHasta: string;
+  cobrosRetenidos: {
+    cobroId: string;
+    envioId: string;
+    destinatario: string;
+    cobradoAt: string;
+    pagador: string | null;
+    medioPago: string | null;
+    importe: number;
+  }[];
 };
 
 function weekRange() {
@@ -112,7 +126,7 @@ export function GenerarLiquidacionSheet({
           titulo: g.titulo.trim(),
           monto: Number(g.monto),
         }))
-        .filter((g) => g.titulo && Number.isFinite(g.monto) && g.monto > 0),
+        .filter((g) => g.titulo && Number.isFinite(g.monto) && g.monto !== 0),
     [gastos],
   );
 
@@ -150,7 +164,7 @@ export function GenerarLiquidacionSheet({
         return;
       }
       if ("preview" in result && result.preview) {
-        setPreview(result.preview);
+        setPreview(result.preview as PreviewView);
         setPreviewError(null);
       }
     });
@@ -161,7 +175,10 @@ export function GenerarLiquidacionSheet({
   }, [open, choferId, desde, hasta, colectasNum, gastosPayload]);
 
   function confirmar() {
-    if (!preview || preview.rutas === 0 || preview.total <= 0 || pending) return;
+    const hasMov =
+      preview &&
+      (preview.rutas > 0 || preview.cobrosRetenidos.length > 0);
+    if (!hasMov || pending) return;
     startTransition(async () => {
       const result = await generarLiquidacion({
         choferId,
@@ -182,7 +199,9 @@ export function GenerarLiquidacionSheet({
   }
 
   const canConfirm =
-    !!preview && preview.rutas > 0 && preview.total > 0 && !pending;
+    !!preview &&
+    (preview.rutas > 0 || preview.cobrosRetenidos.length > 0) &&
+    !pending;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -229,7 +248,7 @@ export function GenerarLiquidacionSheet({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <Label>Gastos extras</Label>
+              <Label>Ajustes</Label>
               <Button
                 type="button"
                 variant="outline"
@@ -239,13 +258,13 @@ export function GenerarLiquidacionSheet({
                 onClick={() => setGastos((prev) => [...prev, newGasto()])}
               >
                 <Plus className="size-3.5" aria-hidden />
-                Gasto extra
+                Ajuste
               </Button>
             </div>
 
             {gastos.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                Opcional. Ej: peaje, combustible, estacionamiento.
+                Opcional. Monto positivo suma al chofer; negativo resta.
               </p>
             ) : (
               <ul className="space-y-2">
@@ -266,14 +285,13 @@ export function GenerarLiquidacionSheet({
                             ),
                           )
                         }
-                        placeholder="Título"
+                        placeholder="Motivo"
                         className="h-11"
                         disabled={pending}
-                        aria-label="Título del gasto"
+                        aria-label="Motivo del ajuste"
                       />
                       <Input
                         type="number"
-                        min={0}
                         step={100}
                         inputMode="decimal"
                         value={g.monto}
@@ -289,7 +307,7 @@ export function GenerarLiquidacionSheet({
                         placeholder="$"
                         className="h-11"
                         disabled={pending}
-                        aria-label="Monto del gasto"
+                        aria-label="Monto del ajuste"
                       />
                     </div>
                     <Button
@@ -298,7 +316,7 @@ export function GenerarLiquidacionSheet({
                       size="icon"
                       className="mt-0.5 size-11 shrink-0 text-muted-foreground hover:text-destructive"
                       disabled={pending}
-                      aria-label="Quitar gasto"
+                      aria-label="Quitar ajuste"
                       onClick={() =>
                         setGastos((prev) => prev.filter((x) => x.id !== g.id))
                       }
@@ -317,71 +335,133 @@ export function GenerarLiquidacionSheet({
             <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-sm text-amber-800 dark:text-amber-100">
               {previewError}
             </p>
-          ) : preview && preview.rutas === 0 ? (
+          ) : preview &&
+            preview.rutas === 0 &&
+            preview.cobrosRetenidos.length === 0 ? (
             <p className="rounded-xl bg-muted/40 px-3 py-4 text-center text-sm text-muted-foreground">
               No hay operaciones elegibles en este período.
             </p>
           ) : preview ? (
-            <div className="rounded-xl border bg-muted/30 px-3 py-3 text-sm">
-              <p className="font-medium">Chofer: {preview.choferNombre}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Período: {fmtPeriodo(preview.periodoDesde, preview.periodoHasta)}
-              </p>
-              <ul className="mt-3 space-y-1.5">
-                {preview.entregas > 0 ? (
-                  <li className="flex items-center justify-between gap-3 tabular-nums">
-                    <span>
-                      {preview.entregas} entrega
-                      {preview.entregas === 1 ? "" : "s"} ×{" "}
-                      {formatMoney(preview.montoPorEntrega)}
-                    </span>
-                    <span className="font-medium">
-                      {formatMoney(preview.montoEntregas)}
-                    </span>
-                  </li>
-                ) : (
-                  <li className="text-xs text-muted-foreground">
-                    Sin entregas en el período
-                  </li>
-                )}
-                {preview.colectas > 0 ? (
-                  <li className="flex items-center justify-between gap-3 tabular-nums">
-                    <span>
-                      {preview.colectas} colecta
-                      {preview.colectas === 1 ? "" : "s"} ×{" "}
-                      {formatMoney(preview.montoPorColecta)}
-                    </span>
-                    <span className="font-medium">
-                      {formatMoney(preview.montoColectas)}
-                    </span>
-                  </li>
-                ) : (
-                  <li className="text-xs text-muted-foreground">
-                    Sin colectas cargadas
-                  </li>
-                )}
-                {preview.gastosExtras.map((g) => (
-                  <li
-                    key={`${g.titulo}-${g.monto}`}
-                    className="flex items-center justify-between gap-3 tabular-nums"
-                  >
-                    <span className="min-w-0 truncate">{g.titulo}</span>
-                    <span className="shrink-0 font-medium">
-                      {formatMoney(g.monto)}
-                    </span>
-                  </li>
-                ))}
-                {preview.fallidos > 0 ? (
-                  <li className="text-xs text-muted-foreground">
-                    {preview.fallidos} fallido
-                    {preview.fallidos === 1 ? "" : "s"} (sin monto)
-                  </li>
+            <div className="space-y-3 rounded-xl border bg-muted/30 px-3 py-3 text-sm">
+              <div>
+                <p className="font-medium">Chofer: {preview.choferNombre}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Período:{" "}
+                  {fmtPeriodo(preview.periodoDesde, preview.periodoHasta)}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Entregas
+                </p>
+                <ul className="mt-1.5 space-y-1.5">
+                  {preview.entregas > 0 ? (
+                    <li className="flex items-center justify-between gap-3 tabular-nums">
+                      <span>
+                        {preview.entregas} entrega
+                        {preview.entregas === 1 ? "" : "s"} ×{" "}
+                        {formatMoney(preview.montoPorEntrega)}
+                      </span>
+                      <span className="font-medium">
+                        {formatMoney(preview.montoEntregas)}
+                      </span>
+                    </li>
+                  ) : (
+                    <li className="text-xs text-muted-foreground">
+                      Sin entregas en el período
+                    </li>
+                  )}
+                  {preview.colectas > 0 ? (
+                    <li className="flex items-center justify-between gap-3 tabular-nums">
+                      <span>
+                        {preview.colectas} colecta
+                        {preview.colectas === 1 ? "" : "s"} ×{" "}
+                        {formatMoney(preview.montoPorColecta)}
+                      </span>
+                      <span className="font-medium">
+                        {formatMoney(preview.montoColectas)}
+                      </span>
+                    </li>
+                  ) : null}
+                </ul>
+              </div>
+
+              {preview.cobrosRetenidos.length > 0 ? (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Dinero cobrado por el chofer
+                  </p>
+                  <ul className="mt-1.5 max-h-36 space-y-1.5 overflow-y-auto">
+                    {preview.cobrosRetenidos.map((c) => (
+                      <li
+                        key={c.cobroId}
+                        className="flex items-start justify-between gap-3 text-xs tabular-nums"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">
+                            {c.destinatario}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {c.cobradoAt}
+                            {c.medioPago ? ` · ${c.medioPago}` : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-medium text-amber-700 dark:text-amber-300">
+                          −{formatMoney(c.importe)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {preview.gastosExtras.length > 0 ? (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Ajustes
+                  </p>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {preview.gastosExtras.map((g) => (
+                      <li
+                        key={`${g.titulo}-${g.monto}`}
+                        className="flex items-center justify-between gap-3 tabular-nums"
+                      >
+                        <span className="min-w-0 truncate">{g.titulo}</span>
+                        <span className="shrink-0 font-medium">
+                          {formatMoney(g.monto)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <div className="space-y-1 border-t pt-2">
+                <p className="flex justify-between gap-3 tabular-nums text-xs text-muted-foreground">
+                  <span>Total entregas</span>
+                  <span>{formatMoney(preview.totalEntregas)}</span>
+                </p>
+                <p className="flex justify-between gap-3 tabular-nums text-xs text-muted-foreground">
+                  <span>Cobros retenidos</span>
+                  <span>
+                    −{formatMoney(preview.totalCobrosRetenidos)}
+                  </span>
+                </p>
+                {preview.montoGastos !== 0 ? (
+                  <p className="flex justify-between gap-3 tabular-nums text-xs text-muted-foreground">
+                    <span>Ajustes</span>
+                    <span>{formatMoney(preview.montoGastos)}</span>
+                  </p>
                 ) : null}
-              </ul>
-              <p className="mt-3 flex items-center justify-between gap-3 border-t pt-2 text-base font-bold tabular-nums">
-                <span>Total</span>
-                <span>{formatMoney(preview.total)}</span>
-              </p>
+                <p className="flex items-center justify-between gap-3 pt-1 text-base font-bold tabular-nums">
+                  <span>Saldo final</span>
+                  <span>{formatMoney(Math.abs(preview.saldoFinal))}</span>
+                </p>
+                <p className="text-xs leading-snug text-muted-foreground">
+                  {preview.saldoLabel}
+                </p>
+              </div>
             </div>
           ) : null}
 
@@ -407,8 +487,8 @@ export function GenerarLiquidacionSheet({
           >
             {pending
               ? "Generando…"
-              : preview && preview.total > 0
-                ? `Generar liquidación por ${formatMoney(preview.total)}`
+              : preview
+                ? `Generar · saldo ${formatMoney(Math.abs(preview.saldoFinal))}`
                 : "Generar liquidación"}
           </Button>
           <Button

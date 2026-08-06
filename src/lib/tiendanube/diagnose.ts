@@ -87,9 +87,13 @@ export async function diagnoseTiendanubeIntegracion(
 
     for (const order of orders) {
       const mapped = mapTiendanubeOrderToEnvio(order);
-      if ("skipReason" in mapped) {
+      if ("skipCode" in mapped || "skipReason" in mapped) {
         if (skippedSamples.length < 5) {
-          skippedSamples.push(`#${order.number ?? order.id}: ${mapped.skipReason}`);
+          const reason =
+            "skipReason" in mapped
+              ? mapped.skipReason
+              : "skip";
+          skippedSamples.push(`#${order.number ?? order.id}: ${reason}`);
         }
       } else {
         importableOrders += 1;

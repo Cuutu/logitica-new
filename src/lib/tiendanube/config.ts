@@ -40,8 +40,24 @@ export function tiendanubeWebhookUrl(integracionId: string) {
   return `${appBaseUrl()}/api/webhooks/tiendanube/${integracionId}`;
 }
 
-/** Eventos que importamos como envío */
-export const TIENDANUBE_WEBHOOK_EVENTS = [
+/** Eventos order que importamos / cancelamos */
+export const TIENDANUBE_ORDER_WEBHOOK_EVENTS = [
   "order/paid",
   "order/cancelled",
 ] as const;
+
+/** Ciclo de vida app */
+export const TIENDANUBE_APP_WEBHOOK_EVENTS = [
+  "app/uninstalled",
+  "app/suspended",
+  "app/resumed",
+] as const;
+
+/** Eventos que registramos en la tienda */
+export const TIENDANUBE_WEBHOOK_EVENTS = [
+  ...TIENDANUBE_ORDER_WEBHOOK_EVENTS,
+  ...TIENDANUBE_APP_WEBHOOK_EVENTS,
+] as const;
+
+export type TiendanubeWebhookEvent =
+  (typeof TIENDANUBE_WEBHOOK_EVENTS)[number];

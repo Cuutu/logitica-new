@@ -75,7 +75,8 @@ describe("auth-routes tenant session", () => {
 
   it("homeForRol manda admin inactivo al login", () => {
     expect(homeForRol("ADMIN", "L1", false)).toBe("/login?relogin=1");
-    expect(homeForRol("ADMIN", "L1", true)).toBe("/admin");
+    // Home admin activo = /admin/inicio (no /admin)
+    expect(homeForRol("ADMIN", "L1", true)).toBe("/admin/inicio");
     expect(homeForRol("SUPERADMIN")).toBe("/superadmin");
   });
 });

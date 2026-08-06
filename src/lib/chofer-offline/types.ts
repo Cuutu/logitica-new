@@ -35,39 +35,35 @@ export type PendingRouteStart = {
   queuedAt: string;
 };
 
+export type CachedParadaDia = {
+  id: string;
+  destinatario: string;
+  direccion: string;
+  telefono: string | null;
+  estado: EstadoEnvio;
+  orden: number | null;
+  notasEntrega: string | null;
+  ventanaDesde: string | null;
+  ventanaHasta: string | null;
+  rutaId: string;
+  ordenDisplay: number;
+  tipoOrigen?: "CLIENTE" | "PARTICULAR";
+  pagador?: "REMITENTE" | "DESTINATARIO" | null;
+  precioServicio?: number | null;
+  medioPagoPrevisto?: string | null;
+  estadoCobro?: string | null;
+  entregadoSinCobrarMotivo?: string | null;
+};
+
 export type CachedChoferDia = {
   rutas: { id: string; createdAt: string }[];
-  envios: Array<{
-    id: string;
-    destinatario: string;
-    direccion: string;
-    telefono: string | null;
-    estado: EstadoEnvio;
-    orden: number | null;
-    notasEntrega: string | null;
-    ventanaDesde: string | null;
-    ventanaHasta: string | null;
-    rutaId: string;
-    ordenDisplay: number;
-  }>;
+  envios: CachedParadaDia[];
   primaryRutaId: string;
   rutaCount: number;
   rutaIniciada: boolean;
   puedeIniciar: boolean;
   completadas: number;
-  paradaActiva?: {
-    id: string;
-    destinatario: string;
-    direccion: string;
-    telefono: string | null;
-    estado: EstadoEnvio;
-    orden: number | null;
-    notasEntrega: string | null;
-    ventanaDesde: string | null;
-    ventanaHasta: string | null;
-    rutaId: string;
-    ordenDisplay: number;
-  };
+  paradaActiva?: CachedParadaDia;
   progress: number;
   cachedAt: string;
 };

@@ -48,13 +48,33 @@ export function serializeChoferDia(dia: ChoferDiaView): CachedChoferDia {
   };
 }
 
-export function deserializeChoferDia(cached: CachedChoferDia): ChoferDiaView {
-  const { cachedAt: _c, ...rest } = cached;
-  const envios = cached.envios.map((e) => ({
-    ...e,
+function hydrateParada(
+  e: CachedChoferDia["envios"][number],
+): ChoferDiaView["envios"][number] {
+  return {
+    id: e.id,
+    destinatario: e.destinatario,
+    direccion: e.direccion,
+    telefono: e.telefono,
+    estado: e.estado,
+    orden: e.orden,
+    notasEntrega: e.notasEntrega,
     ventanaDesde: e.ventanaDesde ? new Date(e.ventanaDesde) : null,
     ventanaHasta: e.ventanaHasta ? new Date(e.ventanaHasta) : null,
-  }));
+    rutaId: e.rutaId,
+    ordenDisplay: e.ordenDisplay,
+    tipoOrigen: e.tipoOrigen ?? "CLIENTE",
+    pagador: e.pagador ?? null,
+    precioServicio: e.precioServicio ?? null,
+    medioPagoPrevisto: e.medioPagoPrevisto ?? null,
+    estadoCobro: e.estadoCobro ?? null,
+    entregadoSinCobrarMotivo: e.entregadoSinCobrarMotivo ?? null,
+  };
+}
+
+export function deserializeChoferDia(cached: CachedChoferDia): ChoferDiaView {
+  const { cachedAt: _c, ...rest } = cached;
+  const envios = cached.envios.map(hydrateParada);
   return {
     ...rest,
     envios,
@@ -63,15 +83,8 @@ export function deserializeChoferDia(cached: CachedChoferDia): ChoferDiaView {
       createdAt: new Date(r.createdAt),
     })),
     paradaActiva: cached.paradaActiva
-      ? envios.find((e) => e.id === cached.paradaActiva!.id) ?? {
-          ...cached.paradaActiva,
-          ventanaDesde: cached.paradaActiva.ventanaDesde
-            ? new Date(cached.paradaActiva.ventanaDesde)
-            : null,
-          ventanaHasta: cached.paradaActiva.ventanaHasta
-            ? new Date(cached.paradaActiva.ventanaHasta)
-            : null,
-        }
+      ? envios.find((e) => e.id === cached.paradaActiva!.id) ??
+        hydrateParada(cached.paradaActiva)
       : undefined,
   };
 }

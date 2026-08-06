@@ -19,6 +19,12 @@ export type ParadaDia = {
   ventanaHasta: Date | null;
   rutaId: string;
   ordenDisplay: number;
+  tipoOrigen: "CLIENTE" | "PARTICULAR";
+  pagador: "REMITENTE" | "DESTINATARIO" | null;
+  precioServicio: number | null;
+  medioPagoPrevisto: string | null;
+  estadoCobro: string | null;
+  entregadoSinCobrarMotivo: string | null;
 };
 
 export type ChoferDiaView = {
@@ -73,6 +79,12 @@ function mergeParadas(
       notasEntrega: string | null;
       ventanaDesde: Date | null;
       ventanaHasta: Date | null;
+      tipoOrigen: "CLIENTE" | "PARTICULAR";
+      pagador: "REMITENTE" | "DESTINATARIO" | null;
+      precioServicio: { toNumber?: () => number } | number | null;
+      medioPagoPrevisto: string | null;
+      estadoCobro: string | null;
+      entregadoSinCobrarMotivo: string | null;
     }>;
   }>,
 ): ParadaDia[] {
@@ -99,6 +111,17 @@ function mergeParadas(
     ventanaHasta: e.ventanaHasta,
     rutaId: e.rutaId,
     ordenDisplay: i + 1,
+    tipoOrigen: e.tipoOrigen,
+    pagador: e.pagador,
+    precioServicio:
+      e.precioServicio == null
+        ? null
+        : typeof e.precioServicio === "number"
+          ? e.precioServicio
+          : Number(e.precioServicio),
+    medioPagoPrevisto: e.medioPagoPrevisto,
+    estadoCobro: e.estadoCobro,
+    entregadoSinCobrarMotivo: e.entregadoSinCobrarMotivo,
   }));
 }
 

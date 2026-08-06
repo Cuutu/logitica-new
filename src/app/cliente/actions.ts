@@ -114,6 +114,7 @@ export async function getClienteDashboardStats(clienteId: string) {
     ENTREGADO: 0,
     FALLIDO: 0,
     REPROGRAMADO: 0,
+    CANCELADO: 0,
     total: 0,
   };
 
@@ -229,18 +230,26 @@ export async function syncClienteIntegracion(integracionId: string) {
   if (!integracion) return { error: "Integración no encontrada" };
 
   try {
-    const results =
-      integracion.plataforma === "MERCADOLIBRE"
-        ? await syncMercadolibreRecentOrders(integracionId)
-        : await syncTiendanubeRecentOrders(integracionId);
+    if (integracion.plataforma === "MERCADOLIBRE") {
+      const results = await syncMercadolibreRecentOrders(integracionId);
+      const created = results.filter((r) => r.status === "created").length;
+      const skipped = results.filter((r) => r.status === "skipped").length;
+      revalidatePath("/cliente");
+      revalidatePath("/cliente/envios");
+      revalidatePath("/cliente/integraciones");
+      return { success: true, created, skipped, total: results.length };
+    }
 
-    const created = results.filter((r) => r.status === "created").length;
-    const skipped = results.filter((r) => r.status === "skipped").length;
-
+    const summary = await syncTiendanubeRecentOrders(integracionId);
     revalidatePath("/cliente");
     revalidatePath("/cliente/envios");
     revalidatePath("/cliente/integraciones");
-    return { success: true, created, skipped, total: results.length };
+    return {
+      success: true,
+      created: summary.imported,
+      skipped: summary.ignored + summary.updated,
+      total: summary.reviewed,
+    };
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : "Sync falló",

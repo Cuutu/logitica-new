@@ -12,6 +12,13 @@ export function clienteWhereLogistica(
   return { logisticaId };
 }
 
+/** Clientes comerciales (excluye internos SISTEMA / PARTICULARES). */
+export function clienteWhereComercial(
+  logisticaId: string,
+): Prisma.ClienteWhereInput {
+  return { logisticaId, systemKey: null };
+}
+
 export function choferWhereLogistica(
   logisticaId: string,
 ): Prisma.ChoferWhereInput {

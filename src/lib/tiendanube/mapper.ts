@@ -1,5 +1,16 @@
-import type { TiendanubeOrder, TiendanubeShippingAddress } from "@/lib/tiendanube/client";
-import { tiendanubeShippingSkipReason } from "@/lib/tiendanube/shipping-filter";
+import type {
+  TiendanubeFulfillmentOrder,
+  TiendanubeOrder,
+  TiendanubeShippingAddress,
+} from "@/lib/tiendanube/client";
+import {
+  shippingSkipToResultCode,
+  tiendanubeShippingSkip,
+} from "@/lib/tiendanube/shipping-filter";
+import {
+  normalizeFulfillmentKey,
+  type TnProcessResultCode,
+} from "@/lib/tiendanube/results";
 
 const SKIP_LOCALITY = /no informado|não informado/i;
 
@@ -36,45 +47,88 @@ export function formatTiendanubeAddress(
 
 export type MappedTiendanubeEnvio = {
   externalId: string;
+  externalFulfillmentId: string;
+  externalOrderNumber: string | null;
   destinatario: string;
   telefono: string | null;
   direccion: string;
   notasEntrega: string | null;
 };
 
-export type MapTiendanubeResult =
-  | MappedTiendanubeEnvio
-  | { skipReason: string };
+export type MapTiendanubeSkip = {
+  skipCode: TnProcessResultCode;
+  skipReason: string;
+};
 
+export type MapTiendanubeResult = MappedTiendanubeEnvio | MapTiendanubeSkip;
+
+function resolveAddress(
+  order: TiendanubeOrder,
+  fo?: TiendanubeFulfillmentOrder | null,
+): string | null {
+  const fromFo = formatTiendanubeAddress(fo?.shipping?.address ?? fo?.destination);
+  if (fromFo) return fromFo;
+  return formatTiendanubeAddress(order.shipping_address);
+}
+
+/**
+ * Mapea orden (+ FO opcional) a campos de Envio o skip estructurado.
+ * No crea envío incompleto si falta dirección.
+ */
 export function mapTiendanubeOrderToEnvio(
   order: TiendanubeOrder,
+  fulfillment?: TiendanubeFulfillmentOrder | null,
 ): MapTiendanubeResult {
   const externalId = String(order.id);
 
   if (order.status === "cancelled" || order.cancelled_at) {
-    return { skipReason: "Pedido cancelado" };
+    return {
+      skipCode: "CANCELLED",
+      skipReason: "Pedido cancelado",
+    };
   }
 
   if (order.payment_status && order.payment_status !== "paid") {
-    return { skipReason: `Pago: ${order.payment_status}` };
+    return {
+      skipCode: "IGNORED_NOT_PAID",
+      skipReason: `Pago: ${order.payment_status}`,
+    };
   }
 
-  const shippingSkip = tiendanubeShippingSkipReason(order);
+  const shippingSkip = tiendanubeShippingSkip(order);
   if (shippingSkip) {
-    return { skipReason: shippingSkip };
+    return {
+      skipCode: shippingSkipToResultCode(shippingSkip),
+      skipReason: shippingSkip.reason,
+    };
   }
 
-  const direccion = formatTiendanubeAddress(order.shipping_address);
+  if (fulfillment) {
+    const foStatus = (fulfillment.status ?? "").toUpperCase();
+    if (foStatus === "CANCELLED") {
+      return {
+        skipCode: "CANCELLED",
+        skipReason: `Fulfillment cancelado: ${fulfillment.id}`,
+      };
+    }
+  }
+
+  const direccion = resolveAddress(order, fulfillment);
   if (!direccion) {
-    return { skipReason: "Sin dirección de envío" };
+    return {
+      skipCode: "REQUIRES_ADDRESS_CORRECTION",
+      skipReason: "Sin dirección de envío usable",
+    };
   }
 
   const destinatario =
+    clean(fulfillment?.shipping?.address?.name ?? undefined) ||
     clean(order.shipping_address?.name ?? undefined) ||
     clean(order.contact_name ?? undefined) ||
     "Cliente Tiendanube";
 
   const telefono =
+    clean(fulfillment?.shipping?.address?.phone ?? undefined) ||
     clean(order.shipping_address?.phone ?? undefined) ||
     clean(order.contact_phone ?? undefined) ||
     null;
@@ -85,8 +139,13 @@ export function mapTiendanubeOrderToEnvio(
       .map((p) => `${p.quantity ?? 1}× ${p.name ?? "Producto"}`)
       .join(" · ") ?? "";
 
+  const foLabel = fulfillment?.id
+    ? `FO ${fulfillment.id}`
+    : null;
+
   const notasParts = [
     `Tiendanube #${order.number ?? order.id}`,
+    foLabel,
     order.shipping_option ? `Envío: ${order.shipping_option}` : null,
     productos,
     order.note ? `Nota cliente: ${order.note}` : null,
@@ -95,6 +154,9 @@ export function mapTiendanubeOrderToEnvio(
 
   return {
     externalId,
+    externalFulfillmentId: normalizeFulfillmentKey(fulfillment?.id),
+    externalOrderNumber:
+      order.number != null ? String(order.number) : null,
     destinatario,
     telefono,
     direccion,
@@ -110,4 +172,11 @@ export function tiendanubeStoreLabel(store: {
   if (store.name?.es) return store.name.es;
   if (store.name?.pt) return store.name.pt;
   return store.original_domain ?? "Tienda";
+}
+
+/** Compat: tests viejos miran skipReason */
+export function isMapSkip(
+  r: MapTiendanubeResult,
+): r is MapTiendanubeSkip {
+  return "skipCode" in r;
 }

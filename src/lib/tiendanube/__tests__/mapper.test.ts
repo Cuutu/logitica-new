@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { mapTiendanubeOrderToEnvio } from "@/lib/tiendanube/mapper";
-import { tiendanubeShippingSkipReason } from "@/lib/tiendanube/shipping-filter";
+import {
+  signTiendanubeWebhookBody,
+  verifyTiendanubeWebhookHmac,
+} from "@/lib/tiendanube/hmac";
+import {
+  canHardCancelEnvio,
+  needsCancelAlert,
+  isTerminalEstado,
+} from "@/lib/tiendanube/cancel-rules";
+import { mapTiendanubeOrderToEnvio, isMapSkip } from "@/lib/tiendanube/mapper";
+import { tiendanubeShippingSkip } from "@/lib/tiendanube/shipping-filter";
+import { normalizeFulfillmentKey } from "@/lib/tiendanube/results";
 import type { TiendanubeOrder } from "@/lib/tiendanube/client";
+
+const SECRET = "test-app-secret-tn";
 
 const baseOrder: TiendanubeOrder = {
   id: 1001,
@@ -22,40 +34,107 @@ const baseOrder: TiendanubeOrder = {
   products: [{ name: "Remera", quantity: 2 }],
 };
 
-describe("tiendanubeShippingSkipReason", () => {
-  it("omite retiro en tienda", () => {
+describe("verifyTiendanubeWebhookHmac", () => {
+  it("acepta firma válida", () => {
+    const body = JSON.stringify({ store_id: 1, event: "order/paid", id: 9 });
+    const sig = signTiendanubeWebhookBody(body, SECRET);
+    expect(verifyTiendanubeWebhookHmac(body, sig, SECRET)).toBe(true);
+  });
+
+  it("rechaza firma inválida", () => {
+    const body = JSON.stringify({ store_id: 1, event: "order/paid", id: 9 });
+    expect(verifyTiendanubeWebhookHmac(body, "deadbeef", SECRET)).toBe(false);
+  });
+
+  it("rechaza header ausente", () => {
+    expect(verifyTiendanubeWebhookHmac("{}", null, SECRET)).toBe(false);
+    expect(verifyTiendanubeWebhookHmac("{}", undefined, SECRET)).toBe(false);
+  });
+
+  it("rechaza sin secret", () => {
+    const body = "{}";
+    const sig = signTiendanubeWebhookBody(body, SECRET);
+    expect(verifyTiendanubeWebhookHmac(body, sig, "")).toBe(false);
+  });
+});
+
+describe("cancel-rules", () => {
+  it("hard cancel solo pendiente sin ruta", () => {
     expect(
-      tiendanubeShippingSkipReason({
-        ...baseOrder,
-        shipping_pickup_type: "pickup",
-      }),
-    ).toBe("Retiro en tienda");
+      canHardCancelEnvio({ estado: "PENDIENTE", rutaId: null }),
+    ).toBe(true);
+    expect(
+      canHardCancelEnvio({ estado: "PENDIENTE", rutaId: "r1" }),
+    ).toBe(false);
+    expect(
+      canHardCancelEnvio({ estado: "ASIGNADO", rutaId: null }),
+    ).toBe(false);
+  });
+
+  it("alerta si asignado / en ruta", () => {
+    expect(needsCancelAlert({ estado: "ASIGNADO", rutaId: null })).toBe(true);
+    expect(needsCancelAlert({ estado: "EN_CAMINO", rutaId: "r1" })).toBe(true);
+    expect(needsCancelAlert({ estado: "PENDIENTE", rutaId: null })).toBe(false);
+    expect(needsCancelAlert({ estado: "ENTREGADO", rutaId: null })).toBe(false);
+  });
+
+  it("terminal no retrocede", () => {
+    expect(isTerminalEstado("ENTREGADO")).toBe(true);
+    expect(isTerminalEstado("CANCELADO")).toBe(true);
+    expect(isTerminalEstado("PENDIENTE")).toBe(false);
+  });
+});
+
+describe("fulfillment key", () => {
+  it("usa vacío estable sin FO", () => {
+    expect(normalizeFulfillmentKey(null)).toBe("");
+    expect(normalizeFulfillmentKey(undefined)).toBe("");
+    expect(normalizeFulfillmentKey("fo-1")).toBe("fo-1");
+  });
+});
+
+describe("tiendanubeShippingSkip", () => {
+  it("omite retiro en tienda", () => {
+    const r = tiendanubeShippingSkip({
+      ...baseOrder,
+      shipping_pickup_type: "pickup",
+    });
+    expect(r?.code).toBe("IGNORED_PICKUP");
   });
 
   it("omite correo argentino", () => {
-    expect(
-      tiendanubeShippingSkipReason({
-        ...baseOrder,
-        shipping_carrier_name: "Correo Argentino",
-        shipping_option: "Paquete a domicilio",
-      }),
-    ).toMatch(/Carrier externo/);
+    const r = tiendanubeShippingSkip({
+      ...baseOrder,
+      shipping_carrier_name: "Correo Argentino",
+      shipping_option: "Paquete a domicilio",
+    });
+    expect(r?.code).toBe("IGNORED_EXTERNAL_CARRIER");
   });
 
   it("deja pasar envío propio", () => {
-    expect(tiendanubeShippingSkipReason(baseOrder)).toBeNull();
+    expect(tiendanubeShippingSkip(baseOrder)).toBeNull();
   });
 });
 
 describe("mapTiendanubeOrderToEnvio", () => {
   it("mapea pedido pagado con dirección", () => {
     const r = mapTiendanubeOrderToEnvio(baseOrder);
-    expect("skipReason" in r).toBe(false);
-    if ("skipReason" in r) return;
+    expect(isMapSkip(r)).toBe(false);
+    if (isMapSkip(r)) return;
     expect(r.destinatario).toBe("María López");
     expect(r.direccion).toContain("Av. Corrientes");
-    expect(r.telefono).toBe("11 5555-1234");
-    expect(r.notasEntrega).toContain("Tiendanube #42");
+    expect(r.externalFulfillmentId).toBe("");
+    expect(r.externalOrderNumber).toBe("42");
+  });
+
+  it("mapea FO distinto por fulfillment", () => {
+    const r = mapTiendanubeOrderToEnvio(baseOrder, {
+      id: "fo-aaa",
+      status: "UNPACKED",
+    });
+    expect(isMapSkip(r)).toBe(false);
+    if (isMapSkip(r)) return;
+    expect(r.externalFulfillmentId).toBe("fo-aaa");
   });
 
   it("omite pedido sin pago", () => {
@@ -63,10 +142,12 @@ describe("mapTiendanubeOrderToEnvio", () => {
       ...baseOrder,
       payment_status: "pending",
     });
-    expect(r).toEqual({ skipReason: "Pago: pending" });
+    expect(isMapSkip(r)).toBe(true);
+    if (!isMapSkip(r)) return;
+    expect(r.skipCode).toBe("IGNORED_NOT_PAID");
   });
 
-  it("omite sin dirección usable", () => {
+  it("requiere corrección sin dirección", () => {
     const r = mapTiendanubeOrderToEnvio({
       ...baseOrder,
       shipping_address: {
@@ -75,6 +156,18 @@ describe("mapTiendanubeOrderToEnvio", () => {
         country: "AR",
       },
     });
-    expect(r).toEqual({ skipReason: "Sin dirección de envío" });
+    expect(isMapSkip(r)).toBe(true);
+    if (!isMapSkip(r)) return;
+    expect(r.skipCode).toBe("REQUIRES_ADDRESS_CORRECTION");
+  });
+
+  it("dos FO producen claves distintas", () => {
+    const a = mapTiendanubeOrderToEnvio(baseOrder, { id: "fo-1" });
+    const b = mapTiendanubeOrderToEnvio(baseOrder, { id: "fo-2" });
+    expect(isMapSkip(a)).toBe(false);
+    expect(isMapSkip(b)).toBe(false);
+    if (isMapSkip(a) || isMapSkip(b)) return;
+    expect(a.externalFulfillmentId).not.toBe(b.externalFulfillmentId);
+    expect(a.externalId).toBe(b.externalId);
   });
 });

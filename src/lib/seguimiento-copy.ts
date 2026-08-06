@@ -29,6 +29,10 @@ export const SEGUIMIENTO_STATUS_COPY: Record<
     label: "Reprogramado",
     detail: "La entrega se movió a otro momento.",
   },
+  CANCELADO: {
+    label: "Cancelado",
+    detail: "Este envío fue cancelado.",
+  },
 };
 
 export const SEGUIMIENTO_TIMELINE: {

@@ -7,6 +7,7 @@ export const ESTADO_ENVIO_LABELS: Record<EstadoEnvio, string> = {
   ENTREGADO: "Entregado",
   FALLIDO: "Fallido",
   REPROGRAMADO: "Reprogramado",
+  CANCELADO: "Cancelado",
 };
 
 export const ESTADO_ENVIO_STYLE: Record<
@@ -49,6 +50,12 @@ export const ESTADO_ENVIO_STYLE: Record<
     dot: "bg-violet-500",
     map: "#8b5cf6",
   },
+  CANCELADO: {
+    bg: "bg-zinc-100 dark:bg-zinc-500/20",
+    text: "text-zinc-600 dark:text-zinc-300",
+    dot: "bg-zinc-400",
+    map: "#71717a",
+  },
 };
 
 export const ESTADO_ENVIO_MAP_COLOR: Record<EstadoEnvio, string> = Object.fromEntries(
@@ -69,6 +76,7 @@ export const ESTADO_ENVIO_ORDER: EstadoEnvio[] = [
 export const ESTADOS_ETIQUETA_IMPRESOS: EstadoEnvio[] = [
   "ENTREGADO",
   "FALLIDO",
+  "CANCELADO",
 ];
 
 export const DEFAULT_MAP_CENTER = {

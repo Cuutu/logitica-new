@@ -1,5 +1,15 @@
 {
   "buildCommand": "prisma generate && next build",
   "framework": "nextjs",
-  "regions": ["gru1"]
+  "regions": ["gru1"],
+  "crons": [
+    {
+      "path": "/api/cron/ventana-chofer",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/tiendanube",
+      "schedule": "* * * * *"
+    }
+  ]
 }

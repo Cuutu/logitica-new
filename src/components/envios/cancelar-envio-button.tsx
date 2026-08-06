@@ -28,7 +28,8 @@ export function CancelarEnvioButton({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  if (estado === "ENTREGADO" || estado === "REPROGRAMADO") return null;
+  if (estado === "ENTREGADO" || estado === "REPROGRAMADO" || estado === "CANCELADO")
+    return null;
 
   function handleCancel() {
     startTransition(async () => {

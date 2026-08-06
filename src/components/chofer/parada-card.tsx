@@ -54,6 +54,11 @@ type Parada = {
   notasEntrega: string | null;
   ventanaDesde?: Date | string | null;
   ventanaHasta?: Date | string | null;
+  tipoOrigen?: "CLIENTE" | "PARTICULAR";
+  pagador?: "REMITENTE" | "DESTINATARIO" | null;
+  precioServicio?: number | null;
+  medioPagoPrevisto?: string | null;
+  estadoCobro?: string | null;
 };
 
 function asDate(v: Date | string | null | undefined): Date | null {
@@ -129,6 +134,13 @@ export function ParadaCard({
   const [motivo, setMotivo] = useState("");
   const [nota, setNota] = useState("");
   const [dni, setDni] = useState("");
+  const [cobroImporte, setCobroImporte] = useState("");
+  const [cobroMedio, setCobroMedio] = useState("EFECTIVO");
+  const [tenedorFondos, setTenedorFondos] = useState<"CHOFER" | "LOGISTICA">(
+    "CHOFER",
+  );
+  const [sinCobrarMotivo, setSinCobrarMotivo] = useState("");
+  const [entregarSinCobrar, setEntregarSinCobrar] = useState(false);
   const [fotoNombre, setFotoNombre] = useState<string | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [cachedLoc, setCachedLoc] = useState<{ lat: number; lng: number } | null>(
@@ -214,9 +226,22 @@ export function ParadaCard({
     if (fileRef.current) fileRef.current.value = "";
   }
 
+  const requiereCobro =
+    parada.tipoOrigen === "PARTICULAR" &&
+    parada.pagador === "DESTINATARIO" &&
+    (parada.estadoCobro ?? "PENDIENTE") === "PENDIENTE";
+
   function openEntregar() {
     setModo("entregar");
     setDni("");
+    setCobroImporte(
+      parada.precioServicio != null ? String(parada.precioServicio) : "",
+    );
+    const medio = parada.medioPagoPrevisto || "EFECTIVO";
+    setCobroMedio(medio);
+    setTenedorFondos(medio === "EFECTIVO" ? "CHOFER" : "LOGISTICA");
+    setSinCobrarMotivo("");
+    setEntregarSinCobrar(false);
     clearFoto();
     setCachedLoc(null);
     void getDeliveryPosition().then((loc) => {
@@ -291,6 +316,18 @@ export function ParadaCard({
           nota: undefined,
           lat: loc?.lat,
           lng: loc?.lng,
+          ...(requiereCobro
+            ? entregarSinCobrar
+              ? { entregarSinCobrarMotivo: sinCobrarMotivo.trim() }
+              : {
+                  cobro: {
+                    importe: cobroImporte,
+                    medioPago: cobroMedio,
+                    tenedorFondos,
+                    idempotencyKey: `${parada.id}-cobro-${Date.now()}`,
+                  },
+                }
+            : {}),
         });
         toast.dismiss("save");
 
@@ -668,6 +705,141 @@ export function ParadaCard({
                 />
                 <p className="text-xs text-muted-foreground">Solo números, 7 u 8 dígitos.</p>
               </div>
+
+              {requiereCobro ? (
+                <div className="space-y-3 rounded-xl border border-[#05ba75]/40 bg-[#05ba75]/10 p-3">
+                  <p className="text-base font-bold text-[#05ba75]">
+                    Cobrar $
+                    {parada.precioServicio != null
+                      ? Math.round(parada.precioServicio).toLocaleString("es-AR")
+                      : "—"}{" "}
+                    al entregar
+                  </p>
+                  {parada.medioPagoPrevisto ? (
+                    <p className="text-xs text-muted-foreground">
+                      Medio previsto: {parada.medioPagoPrevisto.replace("_", " ")}
+                    </p>
+                  ) : null}
+                  {!entregarSinCobrar ? (
+                    <>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-semibold">
+                          Importe cobrado *
+                        </Label>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          className="min-h-12"
+                          value={cobroImporte}
+                          onChange={(e) => setCobroImporte(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-semibold">Medio real *</Label>
+                        <Select
+                          value={cobroMedio}
+                          onValueChange={(v) => {
+                            const next = v ?? "EFECTIVO";
+                            setCobroMedio(next);
+                            setTenedorFondos(
+                              next === "EFECTIVO" ? "CHOFER" : "LOGISTICA",
+                            );
+                          }}
+                          items={[
+                            { value: "EFECTIVO", label: "Efectivo" },
+                            { value: "TRANSFERENCIA", label: "Transferencia" },
+                            { value: "MERCADO_PAGO", label: "Mercado Pago" },
+                            { value: "TARJETA", label: "Tarjeta" },
+                            { value: "OTRO", label: "Otro" },
+                          ]}
+                        >
+                          <SelectTrigger className="min-h-12 w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="EFECTIVO">Efectivo</SelectItem>
+                            <SelectItem value="TRANSFERENCIA">
+                              Transferencia
+                            </SelectItem>
+                            <SelectItem value="MERCADO_PAGO">
+                              Mercado Pago
+                            </SelectItem>
+                            <SelectItem value="TARJETA">Tarjeta</SelectItem>
+                            <SelectItem value="OTRO">Otro</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-semibold">
+                          ¿Quién quedó con el dinero? *
+                        </Label>
+                        <Select
+                          value={tenedorFondos}
+                          onValueChange={(v) =>
+                            setTenedorFondos(
+                              v === "LOGISTICA" ? "LOGISTICA" : "CHOFER",
+                            )
+                          }
+                          items={[
+                            {
+                              value: "CHOFER",
+                              label: "Yo (chofer) — se descuenta al liquidar",
+                            },
+                            {
+                              value: "LOGISTICA",
+                              label: "La logística (cuenta / caja)",
+                            },
+                          ]}
+                        >
+                          <SelectTrigger className="min-h-12 w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="CHOFER">
+                              Yo (chofer) — se descuenta al liquidar
+                            </SelectItem>
+                            <SelectItem value="LOGISTICA">
+                              La logística (cuenta / caja)
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          Efectivo o transferencia a tu cuenta → chofer.
+                          Transferencia a la logística → logística.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="min-h-11 w-full text-amber-600"
+                        onClick={() => setEntregarSinCobrar(true)}
+                      >
+                        Entregar sin cobrar…
+                      </Button>
+                    </>
+                  ) : (
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold">
+                        Motivo (obligatorio) *
+                      </Label>
+                      <Textarea
+                        value={sinCobrarMotivo}
+                        onChange={(e) => setSinCobrarMotivo(e.target.value)}
+                        className="min-h-20"
+                        placeholder="Por qué no se cobró"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="min-h-11"
+                        onClick={() => setEntregarSinCobrar(false)}
+                      >
+                        Volver a cobrar
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ) : null}
 
               <div className="space-y-2">
                 <Label className="text-sm font-semibold">Foto del paquete</Label>
