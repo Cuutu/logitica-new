@@ -1,6 +1,13 @@
 import "dotenv/config";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  configureIntegrationDatabase,
+  requireIntegrationGate,
+} from "@/test-utils/pg-integration";
 
+configureIntegrationDatabase();
+requireIntegrationGate("TN_PG_INTEGRATION");
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/geocoding", () => ({
   geocodeAddress: vi.fn(async () => ({ lat: -34.6, lng: -58.4 })),
   geocodeAddressFast: vi.fn(async () => ({ lat: -34.6, lng: -58.4 })),
@@ -16,6 +23,7 @@ vi.mock("@/lib/notifications/envio", () => ({
 
 import { prisma } from "@/lib/prisma";
 import { encryptSecret } from "@/lib/integraciones/crypto";
+import { enviarPedidosALogistica } from "@/lib/integraciones/pedido-staging";
 import { ingestTiendanubeOrder } from "@/lib/tiendanube/ingest";
 import type { TiendanubeOrder } from "@/lib/tiendanube/client";
 import { TN_WEBHOOK_MAX_ATTEMPTS } from "@/lib/tiendanube/constants";
@@ -30,17 +38,9 @@ import {
 
 /**
  * Integración Postgres real (unique constraint / concurrencia).
- * Geocode/notify mockeados — la carrera es a nivel DB.
- *
- * Gate: requiere `TN_PG_INTEGRATION=1` + DATABASE_URL.
- * Por defecto NO escribe en Neon (evita residuos en DB productiva/compartida).
+ * Requiere INTEGRATION_DATABASE_URL (local) o CI + Postgres localhost.
  */
-const run =
-  process.env.TN_PG_INTEGRATION === "1" &&
-  Boolean(process.env.DATABASE_URL?.trim());
-
 const PREFIX = `tn-preflight-${Date.now()}`;
-
 function paidOrder(id: number, overrides?: Partial<TiendanubeOrder>): TiendanubeOrder {
   return {
     id,
@@ -63,8 +63,7 @@ function paidOrder(id: number, overrides?: Partial<TiendanubeOrder>): Tiendanube
   };
 }
 
-describe.runIf(run)("tiendanube postgres integration", () => {
-  let logisticaId = "";
+describe("tiendanube postgres integration", () => {  let logisticaId = "";
   let clienteId = "";
   let integracionId = "";
 
@@ -103,8 +102,9 @@ describe.runIf(run)("tiendanube postgres integration", () => {
     if (!logisticaId) return;
     try {
       await prisma.integracionWebhookEvent.deleteMany({
-        where: { logisticaId },
+        where: { integracionId },
       });
+      await prisma.pedidoIntegracion.deleteMany({ where: { clienteId } });
       await prisma.envio.deleteMany({ where: { clienteId } });
       await prisma.integracion.deleteMany({ where: { clienteId } });
       await prisma.cliente.deleteMany({ where: { id: clienteId } });
@@ -126,7 +126,7 @@ describe.runIf(run)("tiendanube postgres integration", () => {
     }
   }, 60_000);
 
-  it("mismo order/paid dos veces → un solo Envio + DUPLICATE_NOOP", async () => {
+  it("mismo order/paid dos veces → un solo pedido bandeja + UPDATED/NOOP", async () => {
     const order = paidOrder(900001);
     const first = await ingestTiendanubeOrder(integracionId, order, {
       fulfillmentOrders: [],
@@ -140,14 +140,22 @@ describe.runIf(run)("tiendanube postgres integration", () => {
       true,
     );
 
-    const count = await prisma.envio.count({
+    const pedidos = await prisma.pedidoIntegracion.count({
       where: {
         integracionId,
         externalId: "900001",
         externalFulfillmentId: "",
       },
     });
-    expect(count).toBe(1);
+    expect(pedidos).toBe(1);
+    const envios = await prisma.envio.count({
+      where: {
+        integracionId,
+        externalId: "900001",
+        externalFulfillmentId: "",
+      },
+    });
+    expect(envios).toBe(0);
   }, 30_000);
 
   it("legacy externalFulfillmentId='' unique en Postgres", async () => {
@@ -190,7 +198,7 @@ describe.runIf(run)("tiendanube postgres integration", () => {
     expect(count).toBe(1);
   }, 30_000);
 
-  it("dos workers concurrentes mismo order+FO → un Envio", async () => {
+  it("dos workers concurrentes mismo order+FO → un pedido bandeja", async () => {
     const order = paidOrder(900003);
     const fo = { id: "fo-concurrent-1", status: "UNPACKED" };
 
@@ -206,7 +214,7 @@ describe.runIf(run)("tiendanube postgres integration", () => {
         .length,
     ).toBeGreaterThanOrEqual(2);
 
-    const count = await prisma.envio.count({
+    const count = await prisma.pedidoIntegracion.count({
       where: {
         integracionId,
         externalId: "900003",
@@ -216,7 +224,7 @@ describe.runIf(run)("tiendanube postgres integration", () => {
     expect(count).toBe(1);
   }, 30_000);
 
-  it("reconcile+ingest concurrentes sin duplicar", async () => {
+  it("reconcile+ingest concurrentes sin duplicar pedido", async () => {
     const order = paidOrder(900004);
     const [a, b] = await Promise.all([
       ingestTiendanubeOrder(integracionId, order, { fulfillmentOrders: [] }),
@@ -224,7 +232,7 @@ describe.runIf(run)("tiendanube postgres integration", () => {
     ]);
 
     expect([...a, ...b].some((o) => o.code === "IMPORTED")).toBe(true);
-    const count = await prisma.envio.count({
+    const count = await prisma.pedidoIntegracion.count({
       where: { integracionId, externalId: "900004", externalFulfillmentId: "" },
     });
     expect(count).toBe(1);
@@ -248,7 +256,7 @@ describe.runIf(run)("tiendanube postgres integration", () => {
     expect(count).toBe(0);
   }, 30_000);
 
-  it("cancel pendiente → CANCELADO", async () => {
+  it("cancel pendiente en bandeja → CANCELADO (sin Envio)", async () => {
     const order = paidOrder(900006);
     await ingestTiendanubeOrder(integracionId, order, { fulfillmentOrders: [] });
     const cancelled = {
@@ -260,15 +268,24 @@ describe.runIf(run)("tiendanube postgres integration", () => {
       fulfillmentOrders: [],
     });
     expect(outcomes.some((o) => o.code === "CANCELLED")).toBe(true);
+    const pedido = await prisma.pedidoIntegracion.findFirst({
+      where: { integracionId, externalId: "900006" },
+    });
+    expect(pedido?.estado).toBe("CANCELADO");
     const envio = await prisma.envio.findFirst({
       where: { integracionId, externalId: "900006" },
     });
-    expect(envio?.estado).toBe("CANCELADO");
+    expect(envio).toBeNull();
   }, 30_000);
 
   it("cancel en ruta → CANCEL_ALERT sin mutar a CANCELADO", async () => {
     const order = paidOrder(900007);
     await ingestTiendanubeOrder(integracionId, order, { fulfillmentOrders: [] });
+    const pedido = await prisma.pedidoIntegracion.findFirstOrThrow({
+      where: { integracionId, externalId: "900007" },
+    });
+    const sent = await enviarPedidosALogistica(clienteId, [pedido.id]);
+    expect(sent.created).toBe(1);
     const envio = await prisma.envio.findFirstOrThrow({
       where: { integracionId, externalId: "900007" },
     });
@@ -384,15 +401,16 @@ describe.runIf(run)("tiendanube postgres integration", () => {
       fulfillmentOrders: [],
     });
 
-    const c1 = await prisma.envio.count({
+    const c1 = await prisma.pedidoIntegracion.count({
       where: { integracionId, externalId: "900010" },
     });
-    const c2 = await prisma.envio.count({
+    const c2 = await prisma.pedidoIntegracion.count({
       where: { integracionId: int2.id, externalId: "900010" },
     });
     expect(c1).toBe(1);
     expect(c2).toBe(1);
 
+    await prisma.pedidoIntegracion.deleteMany({ where: { clienteId: cli2.id } });
     await prisma.envio.deleteMany({ where: { clienteId: cli2.id } });
     await prisma.integracion.delete({ where: { id: int2.id } });
     await prisma.cliente.delete({ where: { id: cli2.id } });

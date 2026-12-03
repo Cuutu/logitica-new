@@ -180,6 +180,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
+        const loginAt = new Date();
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: loginAt },
+        });
+
+        if (user.rol === "ADMIN" && ctx.logisticaId) {
+          const { scheduleOnboardingReconcile } = await import(
+            "@/lib/onboarding/reconcile"
+          );
+          scheduleOnboardingReconcile(ctx.logisticaId);
+        }
+
         return {
           id: user.id,
           email: user.email,

@@ -53,6 +53,9 @@ export async function createLogistica(input: {
           rol: "ADMIN",
         },
       },
+      onboarding: {
+        create: {},
+      },
     },
   });
 
@@ -65,8 +68,14 @@ export async function createLogistica(input: {
     detalle: `${nombre} (${slug}) · admin ${email}`,
   });
 
+  const { reconcileLogisticaOnboarding } = await import(
+    "@/lib/onboarding/reconcile"
+  );
+  await reconcileLogisticaOnboarding(logistica.id);
+
   revalidatePath("/superadmin");
   revalidatePath("/superadmin/logisticas");
+  revalidatePath("/superadmin/onboarding");
   revalidatePath("/superadmin/auditoria");
   return { success: true, id: logistica.id };
 }

@@ -93,3 +93,11 @@ export async function iniciarRutaConEnviosEnCamino(
   const envioIds = await pasarAsignadosAEnCamino(db, input.envios);
   return { envioIds };
 }
+
+/** Hook onboarding: llamar fuera de la tx con logisticaId del chofer. */
+export async function notifyOnboardingRutaDespachada(logisticaId: string) {
+  const { scheduleOnboardingReconcile } = await import(
+    "@/lib/onboarding/reconcile"
+  );
+  scheduleOnboardingReconcile(logisticaId);
+}

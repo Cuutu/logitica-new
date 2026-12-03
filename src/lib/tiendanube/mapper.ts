@@ -1,5 +1,7 @@
 import type {
+  TiendanubeFoDestination,
   TiendanubeFulfillmentOrder,
+  TiendanubeNamedRef,
   TiendanubeOrder,
   TiendanubeShippingAddress,
 } from "@/lib/tiendanube/client";
@@ -19,6 +21,35 @@ function clean(value: string | null | undefined) {
   const v = value.trim();
   if (SKIP_LOCALITY.test(v)) return null;
   return v;
+}
+
+function namedRef(value: string | TiendanubeNamedRef | null | undefined) {
+  if (value == null) return null;
+  if (typeof value === "string") return clean(value);
+  return clean(value.name ?? undefined);
+}
+
+/**
+ * FO multi-inventory usa destination.street (+ province/country objetos).
+ * Legacy order.shipping_address usa address.
+ */
+export function foDestinationToShippingAddress(
+  dest: TiendanubeFoDestination | null | undefined,
+  recipient?: TiendanubeFulfillmentOrder["recipient"],
+): TiendanubeShippingAddress | null {
+  if (!dest) return null;
+  return {
+    name: clean(recipient?.name ?? dest.name ?? undefined),
+    phone: clean(recipient?.phone ?? dest.phone ?? undefined),
+    address: clean(dest.street ?? dest.address ?? undefined),
+    number: dest.number ?? null,
+    floor: clean(dest.floor ?? undefined),
+    locality: clean(dest.locality ?? undefined),
+    city: clean(dest.city ?? undefined),
+    province: namedRef(dest.province),
+    zipcode: clean(dest.zipcode ?? undefined),
+    country: namedRef(dest.country),
+  };
 }
 
 export function formatTiendanubeAddress(
@@ -66,8 +97,28 @@ function resolveAddress(
   order: TiendanubeOrder,
   fo?: TiendanubeFulfillmentOrder | null,
 ): string | null {
-  const fromFo = formatTiendanubeAddress(fo?.shipping?.address ?? fo?.destination);
-  if (fromFo) return fromFo;
+  const fromFoDest = formatTiendanubeAddress(
+    foDestinationToShippingAddress(fo?.destination, fo?.recipient),
+  );
+  if (fromFoDest) return fromFoDest;
+
+  const fromFoLegacy = formatTiendanubeAddress(fo?.shipping?.address ?? null);
+  if (fromFoLegacy) return fromFoLegacy;
+
+  // Sucursal / pickup: a veces la dirección útil está en pickup_details
+  const pickup = fo?.shipping?.pickup_details;
+  if (pickup) {
+    const pickupFormatted = formatTiendanubeAddress({
+      name: pickup.name,
+      address: pickup.address,
+      city: pickup.city,
+      province: namedRef(pickup.province),
+      zipcode: pickup.zipcode,
+      country: "AR",
+    });
+    if (pickupFormatted) return pickupFormatted;
+  }
+
   return formatTiendanubeAddress(order.shipping_address);
 }
 
@@ -121,13 +172,22 @@ export function mapTiendanubeOrderToEnvio(
     };
   }
 
+  const foAddr = foDestinationToShippingAddress(
+    fulfillment?.destination,
+    fulfillment?.recipient,
+  );
+
   const destinatario =
+    clean(foAddr?.name ?? undefined) ||
+    clean(fulfillment?.recipient?.name ?? undefined) ||
     clean(fulfillment?.shipping?.address?.name ?? undefined) ||
     clean(order.shipping_address?.name ?? undefined) ||
     clean(order.contact_name ?? undefined) ||
     "Cliente Tiendanube";
 
   const telefono =
+    clean(foAddr?.phone ?? undefined) ||
+    clean(fulfillment?.recipient?.phone ?? undefined) ||
     clean(fulfillment?.shipping?.address?.phone ?? undefined) ||
     clean(order.shipping_address?.phone ?? undefined) ||
     clean(order.contact_phone ?? undefined) ||
@@ -139,14 +199,21 @@ export function mapTiendanubeOrderToEnvio(
       .map((p) => `${p.quantity ?? 1}× ${p.name ?? "Producto"}`)
       .join(" · ") ?? "";
 
-  const foLabel = fulfillment?.id
-    ? `FO ${fulfillment.id}`
+  const foLabel = fulfillment?.id ? `FO ${fulfillment.id}` : null;
+  const shippingLabel =
+    fulfillment?.shipping?.option?.name ||
+    fulfillment?.shipping?.option_name ||
+    order.shipping_option ||
+    null;
+  const shippingType = fulfillment?.shipping?.type
+    ? `Tipo: ${fulfillment.shipping.type}`
     : null;
 
   const notasParts = [
     `Tiendanube #${order.number ?? order.id}`,
     foLabel,
-    order.shipping_option ? `Envío: ${order.shipping_option}` : null,
+    shippingLabel ? `Envío: ${shippingLabel}` : null,
+    shippingType,
     productos,
     order.note ? `Nota cliente: ${order.note}` : null,
     order.owner_note ? `Nota tienda: ${order.owner_note}` : null,

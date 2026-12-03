@@ -42,7 +42,8 @@ export type ShippingSkip =
 
 /**
  * null = importar; objeto = skip con código estructurado.
- * `TIENDANUBE_IMPORT_ALL_SHIPPING=true` salta solo estos filtros de shipping.
+ * Default: importar todo (`isTnImportAllShipping()`).
+ * Con TIENDANUBE_IMPORT_ALL_SHIPPING=false aplica pickup + carriers externos.
  */
 export function tiendanubeShippingSkip(
   order: TiendanubeOrder,

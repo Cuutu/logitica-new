@@ -125,6 +125,14 @@ export async function salirARuta(rutaId?: string) {
   revalidatePath("/admin/envios");
   revalidatePath("/admin/inicio");
   revalidatePath("/admin");
+
+  if (session.user.logisticaId) {
+    const { notifyOnboardingRutaDespachada } = await import(
+      "@/lib/rutas/iniciar"
+    );
+    await notifyOnboardingRutaDespachada(session.user.logisticaId);
+  }
+
   return { success: true, paradas: iniciados.length };
 }
 
@@ -281,6 +289,13 @@ export async function marcarEvento(input: {
 
     const { notifyEnvioEntregadoAsync } = await import("@/lib/notifications/envio");
     notifyEnvioEntregadoAsync(input.envioId);
+
+    if (session.user.logisticaId) {
+      const { scheduleOnboardingReconcile } = await import(
+        "@/lib/onboarding/reconcile"
+      );
+      scheduleOnboardingReconcile(session.user.logisticaId);
+    }
   }
 
   if (input.estado === "FALLIDO") {

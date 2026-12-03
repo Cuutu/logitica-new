@@ -9,6 +9,7 @@ import {
   Building2,
   Wallet,
   ScrollText,
+  Rocket,
   Menu,
   LogOut,
   type LucideIcon,
@@ -40,12 +41,14 @@ const NAV: { href: string; label: string; icon: LucideIcon; exact?: boolean }[] 
   [
     { href: "/superadmin", label: "Resumen", icon: LayoutDashboard, exact: true },
     { href: "/superadmin/logisticas", label: "Logísticas", icon: Building2 },
+    { href: "/superadmin/onboarding", label: "Onboarding", icon: Rocket },
     { href: "/superadmin/liquidaciones", label: "Liquidaciones", icon: Wallet },
     { href: "/superadmin/auditoria", label: "Auditoría", icon: ScrollText },
   ];
 
 function sectionTitle(pathname: string): string {
   if (pathname.startsWith("/superadmin/logisticas")) return "Logísticas";
+  if (pathname.startsWith("/superadmin/onboarding")) return "Onboarding";
   if (pathname.startsWith("/superadmin/liquidaciones")) return "Liquidaciones";
   if (pathname.startsWith("/superadmin/auditoria")) return "Auditoría";
   return "Resumen";

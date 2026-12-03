@@ -39,7 +39,7 @@ export type ChoferDiaView = {
   progress: number;
 };
 
-const TERMINADO: EstadoEnvio[] = ["ENTREGADO", "FALLIDO"];
+const TERMINADO: EstadoEnvio[] = ["ENTREGADO", "FALLIDO", "CANCELADO"];
 
 function estadoRank(estado: EstadoEnvio) {
   if (estado === "EN_CAMINO") return 0;

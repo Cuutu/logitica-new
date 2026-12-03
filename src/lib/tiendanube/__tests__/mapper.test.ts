@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   signTiendanubeWebhookBody,
   verifyTiendanubeWebhookHmac,
@@ -94,7 +94,31 @@ describe("fulfillment key", () => {
 });
 
 describe("tiendanubeShippingSkip", () => {
-  it("omite retiro en tienda", () => {
+  const prev = process.env.TIENDANUBE_IMPORT_ALL_SHIPPING;
+
+  afterEach(() => {
+    if (prev === undefined) delete process.env.TIENDANUBE_IMPORT_ALL_SHIPPING;
+    else process.env.TIENDANUBE_IMPORT_ALL_SHIPPING = prev;
+  });
+
+  it("default: trae Correo Argentino y pickup (bandeja elige)", () => {
+    delete process.env.TIENDANUBE_IMPORT_ALL_SHIPPING;
+    expect(
+      tiendanubeShippingSkip({
+        ...baseOrder,
+        shipping_carrier_name: "Correo Argentino",
+      }),
+    ).toBeNull();
+    expect(
+      tiendanubeShippingSkip({
+        ...baseOrder,
+        shipping_pickup_type: "pickup",
+      }),
+    ).toBeNull();
+  });
+
+  it("con filtro ON omite retiro en tienda", () => {
+    process.env.TIENDANUBE_IMPORT_ALL_SHIPPING = "false";
     const r = tiendanubeShippingSkip({
       ...baseOrder,
       shipping_pickup_type: "pickup",
@@ -102,7 +126,8 @@ describe("tiendanubeShippingSkip", () => {
     expect(r?.code).toBe("IGNORED_PICKUP");
   });
 
-  it("omite correo argentino", () => {
+  it("con filtro ON omite correo argentino", () => {
+    process.env.TIENDANUBE_IMPORT_ALL_SHIPPING = "false";
     const r = tiendanubeShippingSkip({
       ...baseOrder,
       shipping_carrier_name: "Correo Argentino",
@@ -112,6 +137,7 @@ describe("tiendanubeShippingSkip", () => {
   });
 
   it("deja pasar envío propio", () => {
+    process.env.TIENDANUBE_IMPORT_ALL_SHIPPING = "false";
     expect(tiendanubeShippingSkip(baseOrder)).toBeNull();
   });
 });
@@ -125,6 +151,40 @@ describe("mapTiendanubeOrderToEnvio", () => {
     expect(r.direccion).toContain("Av. Corrientes");
     expect(r.externalFulfillmentId).toBe("");
     expect(r.externalOrderNumber).toBe("42");
+  });
+
+  it("mapea FO destination.street cuando order.shipping_address vacío", () => {
+    const r = mapTiendanubeOrderToEnvio(
+      {
+        ...baseOrder,
+        shipping_address: {
+          city: "No informado",
+          province: "No informado",
+          country: "AR",
+        },
+      },
+      {
+        id: "fo-ship-1",
+        status: "UNPACKED",
+        recipient: { name: "Juan Pérez", phone: "111" },
+        destination: {
+          street: "Av. Santa Fe",
+          number: "1200",
+          city: "CABA",
+          province: { code: "AR-C", name: "Ciudad Autónoma de Buenos Aires" },
+          country: { code: "AR", name: "Argentina" },
+          zipcode: "1059",
+        },
+        shipping: { type: "ship", option: { name: "Envío a domicilio" } },
+      },
+    );
+    expect(isMapSkip(r)).toBe(false);
+    if (isMapSkip(r)) return;
+    expect(r.destinatario).toBe("Juan Pérez");
+    expect(r.direccion).toContain("Av. Santa Fe");
+    expect(r.direccion).toContain("1200");
+    expect(r.externalFulfillmentId).toBe("fo-ship-1");
+    expect(r.notasEntrega).toMatch(/Envío a domicilio/);
   });
 
   it("mapea FO distinto por fulfillment", () => {

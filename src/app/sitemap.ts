@@ -13,6 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/tiendanube",
     "/mercado-libre-flex",
     "/software-de-reparto",
+    "/ayuda",
   ];
 
   return paths.map((path) => ({

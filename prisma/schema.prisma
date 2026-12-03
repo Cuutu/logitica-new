@@ -46,6 +46,7 @@ model Logistica {
   auditLogs               AuditLog[]
   rendicionesChofer       RendicionChofer[]
   envioCobros             EnvioCobro[]
+  onboarding              LogisticaOnboarding?
   createdAt               DateTime                 @default(now())
 }
 
@@ -128,6 +129,16 @@ enum EstadoLiquidacionPlatform {
 enum IntegracionPlataforma {
   TIENDANUBE
   MERCADOLIBRE
+}
+
+/**
+ * Pedido de integración en bandeja: cliente elige cuáles mandar a logística.
+ */
+enum PedidoIntegracionEstado {
+  PENDIENTE_REVISION
+  ENVIADO
+  DESCARTADO
+  CANCELADO
 }
 
 enum EnvioOrigen {
@@ -230,6 +241,10 @@ model User {
    * Usuario portal registrado vía link, esperando aprobación admin
    */
   portalPendiente              Boolean                  @default(false)
+  /**
+   * Último login real (Credentials authorize). Fuente de ACCESO_ACTIVADO.
+   */
+  lastLoginAt                  DateTime?
   logisticaId                  String?
   logistica                    Logistica?               @relation(fields: [logisticaId], references: [id], onDelete: SetNull)
   chofer                       Chofer?
@@ -243,10 +258,13 @@ model User {
   sensitiveDataAccessLogs      SensitiveDataAccessLog[] @relation("SensitiveDataAccessActor")
   resolvedOperationalConflicts OperationalConflict[]    @relation("OperationalConflictResolvedBy")
   envioCobros                  EnvioCobro[]
+  onboardingsComoComercial     LogisticaOnboarding[]    @relation("OnboardingComercial")
+  onboardingAccionesResueltas  OnboardingAccion[]       @relation("OnboardingAccionResueltaPor")
   createdAt                    DateTime                 @default(now())
 
   @@index([clienteId])
   @@index([logisticaId])
+  @@index([lastLoginAt])
 }
 
 model Cliente {
@@ -263,13 +281,14 @@ model Cliente {
    * Cliente interno. null = comercial. PARTICULARES = bucket envíos particulares.
    */
   systemKey      String?
-  envios         Envio[]
-  integraciones  Integracion[]
-  portalUsers    User[]
-  invitaciones   ClienteInvitacion[]
-  liquidaciones  LiquidacionCliente[]
-  tarifasZona    ClienteZonaTarifa[]
-  createdAt      DateTime             @default(now())
+  envios              Envio[]
+  integraciones       Integracion[]
+  pedidosIntegracion  PedidoIntegracion[]
+  portalUsers         User[]
+  invitaciones        ClienteInvitacion[]
+  liquidaciones       LiquidacionCliente[]
+  tarifasZona         ClienteZonaTarifa[]
+  createdAt           DateTime             @default(now())
 
   @@unique([logisticaId, systemKey])
   @@index([logisticaId])
@@ -426,6 +445,15 @@ model Envio {
   tnOutboundLastError  String?
   tnOutboundNextRetryAt DateTime?
   tnOutboundLastResult String?
+  /** Shipment ML vinculado (para sync estado webhook). */
+  mlShipmentId         String?
+  /**
+   * Ordenamiento de eventos ML: "{sentMs}|{notification.attempts}".
+   */
+  mlLastEventSortKey   String?
+  /** Último status/substatus crudo de ML (sin mapear). */
+  mlLastStatus         String?
+  mlLastSubstatus      String?
   integracionId      String?
   integracion        Integracion?              @relation(fields: [integracionId], references: [id], onDelete: SetNull)
   rutaId             String?
@@ -437,6 +465,8 @@ model Envio {
   liquidacionPlatformItems  LiquidacionPlatformItem[]
   cobros                    EnvioCobro[]
   rendicionItems            RendicionChoferItem[]
+  pedidoOrigen              PedidoIntegracion?
+  mlWebhookEffects          MercadolibreWebhookEffect[]
   createdAt                 DateTime                  @default(now())
   updatedAt                 DateTime                  @updatedAt
 
@@ -455,6 +485,7 @@ model Envio {
   @@index([zonaId])
   @@index([alertaOperativaAt])
   @@index([tnOutboundNextRetryAt])
+  @@index([integracionId, mlShipmentId])
 }
 
 model EventoEnvio {
@@ -732,14 +763,110 @@ model Integracion {
    */
   reconcileLockedAt DateTime?
   reconcileLockId   String?
-  envios         Envio[]
-  logs           IntegracionLog[]
-  webhookEvents  IntegracionWebhookEvent[]
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  envios            Envio[]
+  pedidos           PedidoIntegracion[]
+  logs              IntegracionLog[]
+  webhookEvents     IntegracionWebhookEvent[]
+  mercadolibreWebhooks MercadolibreWebhookInbox[]
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
   @@unique([plataforma, storeId])
   @@index([clienteId])
+}
+
+/**
+ * Captura cruda + inbox de webhooks Mercado Libre (append-only en rawBody/headers).
+ */
+model MercadolibreWebhookInbox {
+  id                 String                     @id @default(cuid())
+  integracionId      String?
+  integracion        Integracion?               @relation(fields: [integracionId], references: [id], onDelete: SetNull)
+  logisticaId        String?
+  rawBody            String                     @db.Text
+  headers            Json
+  receivedAt         DateTime                   @default(now())
+  applicationId      String?
+  userId             String?
+  topic              String?
+  resource           String?
+  notificationSent   String?
+  /** attempts del payload ML (no confundir con attempts de procesamiento inbox). */
+  notificationAttempts Int?
+  notificationReceived String?
+  validationError    String?
+  dedupeKey          String?
+  receptionDuplicate Boolean                    @default(false)
+  duplicateOfId      String?
+  estado             IntegracionWebhookEstado   @default(PENDING)
+  attempts           Int                        @default(0)
+  lastError          String?
+  nextAttemptAt      DateTime?
+  processedAt        DateTime?
+  resultado          IntegracionProcesoResultado?
+  resultadoDetalle   String?
+  processingLockedAt DateTime?
+  processingLockId   String?
+
+  @@index([estado, nextAttemptAt])
+  @@index([integracionId, receivedAt])
+  @@index([logisticaId, receivedAt])
+  @@index([dedupeKey, receivedAt])
+  @@index([userId, receivedAt])
+  @@index([receivedAt])
+  @@index([resource, notificationAttempts])
+}
+
+/**
+ * Idempotencia por efecto de negocio (independiente de dedupe en recepción).
+ */
+model MercadolibreWebhookEffect {
+  id             String      @id @default(cuid())
+  envioId        String
+  envio          Envio       @relation(fields: [envioId], references: [id], onDelete: Cascade)
+  integracionId  String
+  effectKey      String      @unique
+  targetEstado   EstadoEnvio
+  mlStatus       String?
+  mlSubstatus    String?
+  inboxEventId   String?
+  appliedAt      DateTime    @default(now())
+
+  @@index([envioId])
+  @@index([integracionId, appliedAt])
+}
+
+/**
+ * Bandeja de pedidos e-commerce. Ingest crea acá; cliente confirma → Envio.
+ */
+model PedidoIntegracion {
+  id                    String                   @id @default(cuid())
+  clienteId             String
+  cliente               Cliente                  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  integracionId         String
+  integracion           Integracion              @relation(fields: [integracionId], references: [id], onDelete: Cascade)
+  plataforma            IntegracionPlataforma
+  externalId            String
+  externalFulfillmentId String                   @default("")
+  externalOrderNumber   String?
+  destinatario          String
+  telefono              String?
+  email                 String?
+  direccion             String
+  notasEntrega          String?
+  estado                PedidoIntegracionEstado  @default(PENDIENTE_REVISION)
+  envioId               String?                  @unique
+  envio                 Envio?                   @relation(fields: [envioId], references: [id], onDelete: SetNull)
+  canceladoMotivo       String?
+  canceladoAt           DateTime?
+  enviadoAt             DateTime?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  @@unique([integracionId, externalId, externalFulfillmentId])
+  @@index([clienteId, estado])
+  @@index([integracionId, estado])
+  @@index([estado, createdAt])
 }
 
 /**
@@ -1167,4 +1294,162 @@ model RendicionChoferItem {
 
   @@index([rendicionId])
   @@index([envioId])
+}
+
+/** Pipeline de activación operativa de una Logística (cliente B2B TUKIT). */
+enum EstadoOnboarding {
+  CUENTA_CREADA
+  ACCESO_ACTIVADO
+  CONFIGURACION_INICIADA
+  PRIMER_PAQUETE_CARGADO
+  PRIMERA_RUTA_DESPACHADA
+  PRIMERA_ENTREGA_COMPLETADA
+  CLIENTE_ACTIVO
+  CLIENTE_EN_RIESGO
+}
+
+enum CanalIngresoEsperado {
+  MANUAL
+  CSV
+  TIENDANUBE
+  MERCADOLIBRE
+  OTRO
+}
+
+enum OnboardingRiesgo {
+  BAJO
+  MEDIO
+  ALTO
+}
+
+enum OnboardingAccionEstado {
+  PENDIENTE
+  RESUELTA
+  DESCARTADA
+  CONTACTADA
+}
+
+enum OnboardingRegla {
+  SIN_LOGIN
+  SIN_PRIMER_PAQUETE
+  CSV_ERROR
+  SIN_CHOFER_O_RUTA
+  PRIMERA_ENTREGA
+  SIN_REOPERAR
+  ACTIVO_INACTIVO
+}
+
+/**
+ * Snapshot persistido de onboarding por logística.
+ * Se reconcilia desde señales reales (envíos, rutas, logins). No duplica precioPorEntrega.
+ */
+model LogisticaOnboarding {
+  id                         String               @id @default(cuid())
+  logisticaId                String               @unique
+  logistica                  Logistica            @relation(fields: [logisticaId], references: [id], onDelete: Cascade)
+  /**
+   * Estado efectivo (puede ser CLIENTE_EN_RIESGO).
+   */
+  estado                     EstadoOnboarding     @default(CUENTA_CREADA)
+  /**
+   * Máximo hito operativo alcanzado (sin overlay de riesgo).
+   */
+  hitoAlcanzado              EstadoOnboarding     @default(CUENTA_CREADA)
+  porcentajeAvance           Int                  @default(0)
+  pasoBloqueado              EstadoOnboarding?
+  riesgoNivel                OnboardingRiesgo     @default(BAJO)
+  enRiesgoMotivo             String?
+  volumenMensualEstimado     Int?
+  canalIngresoEsperado       CanalIngresoEsperado?
+  responsableComercialUserId String?
+  responsableComercial       User?                @relation("OnboardingComercial", fields: [responsableComercialUserId], references: [id], onDelete: SetNull)
+  proximaAccion              String?
+  primerLoginAt              DateTime?
+  primerLoginUserId          String?
+  configuracionIniciadaAt    DateTime?
+  /**
+   * DEPOSITO | ZONA | CLIENTE | CHOFER
+   */
+  configuracionSenal         String?
+  primerPaqueteAt            DateTime?
+  primerPaqueteId            String?
+  primeraRutaDespachadaAt    DateTime?
+  primeraRutaId              String?
+  primeraEntregaAt           DateTime?
+  primerEnvioEntregadoId     String?
+  /**
+   * Fecha en que se alcanzó CLIENTE_ACTIVO (primera reoperación real post entrega).
+   * Sin techo de días: cualquier Envio nuevo después de primeraEntregaAt.
+   */
+  clienteActivoAt            DateTime?
+  envioRecurrenciaId         String?
+  /**
+   * Métrica de calidad: reoperó dentro de ONBOARDING_VENTANA_RECURRENCIA_DIAS.
+   * No bloquea CLIENTE_ACTIVO.
+   */
+  recurrenteDentroVentana    Boolean?
+  /**
+   * Días entre primeraEntregaAt y la primera reoperación (nuevo Envio).
+   */
+  diasHastaReoperacion       Int?
+  /**
+   * Última actividad operativa (envío/ruta/entrega). No navegación.
+   */
+  ultimaOperacionAt          DateTime?
+  paquetesOperados           Int                  @default(0)
+  paquetesCargados           Int                  @default(0)
+  reconciliadoAt             DateTime?
+  createdAt                  DateTime             @default(now())
+  updatedAt                  DateTime             @updatedAt
+  eventos                    OnboardingEvento[]
+  acciones                   OnboardingAccion[]
+
+  @@index([estado])
+  @@index([riesgoNivel])
+  @@index([responsableComercialUserId])
+  @@index([ultimaOperacionAt])
+  @@index([primeraEntregaAt])
+}
+
+model OnboardingEvento {
+  id           String            @id @default(cuid())
+  onboardingId String
+  onboarding   LogisticaOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  tipo         String
+  desdeEstado  EstadoOnboarding?
+  haciaEstado  EstadoOnboarding?
+  senal        String
+  detalle      String?
+  payload      Json?
+  dedupeKey    String
+  createdAt    DateTime          @default(now())
+
+  @@unique([onboardingId, dedupeKey])
+  @@index([onboardingId, createdAt])
+}
+
+model OnboardingAccion {
+  id               String                 @id @default(cuid())
+  onboardingId     String
+  onboarding       LogisticaOnboarding    @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  regla            OnboardingRegla
+  estado           OnboardingAccionEstado @default(PENDIENTE)
+  dedupeKey        String
+  motivo           String
+  mensajeSugerido  String
+  enlaceRelativo   String?
+  payload          Json?
+  disparadaAt      DateTime               @default(now())
+  resueltaAt       DateTime?
+  descartadaAt     DateTime?
+  contactadaAt     DateTime?
+  resueltoPorId    String?
+  resueltoPor      User?                  @relation("OnboardingAccionResueltaPor", fields: [resueltoPorId], references: [id], onDelete: SetNull)
+  notas            String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([onboardingId, dedupeKey])
+  @@index([estado, disparadaAt])
+  @@index([regla, estado])
 }

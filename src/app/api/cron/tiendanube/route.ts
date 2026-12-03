@@ -13,8 +13,8 @@ export async function GET(request: Request) {
 
   try {
     const [inbox, outbound] = await Promise.all([
-      processTiendanubeWebhookQueue(30),
-      processTiendanubeOutboundRetries(20),
+      processTiendanubeWebhookQueue(60),
+      processTiendanubeOutboundRetries(30),
     ]);
     return NextResponse.json({ ok: true, inbox, outbound });
   } catch (err) {

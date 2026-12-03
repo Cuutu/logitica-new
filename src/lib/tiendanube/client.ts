@@ -66,14 +66,52 @@ export type TiendanubeTokenResponse = {
   user_id: string | number;
 };
 
+export type TiendanubeNamedRef = {
+  code?: string | null;
+  name?: string | null;
+};
+
+/** Destination FO (multi-inventory). street ≠ legacy address. */
+export type TiendanubeFoDestination = {
+  street?: string | null;
+  address?: string | null;
+  number?: string | number | null;
+  floor?: string | null;
+  locality?: string | null;
+  city?: string | null;
+  zipcode?: string | null;
+  reference?: string | null;
+  between_streets?: string | null;
+  province?: string | TiendanubeNamedRef | null;
+  country?: string | TiendanubeNamedRef | null;
+  name?: string | null;
+  phone?: string | null;
+};
+
 export type TiendanubeFulfillmentOrder = {
   id: string;
   status?: string;
-  shipping?: {
-    address?: TiendanubeShippingAddress | null;
+  recipient?: {
+    name?: string | null;
+    phone?: string | null;
+    email?: string | null;
   } | null;
-  /** Algunas respuestas usan destination */
-  destination?: TiendanubeShippingAddress | null;
+  destination?: TiendanubeFoDestination | null;
+  shipping?: {
+    type?: string | null;
+    carrier_name?: string | null;
+    option?: { name?: string | null; code?: string | null } | null;
+    option_name?: string | null;
+    address?: TiendanubeShippingAddress | null;
+    pickup_details?: {
+      name?: string | null;
+      address?: string | null;
+      city?: string | null;
+      zipcode?: string | null;
+      province?: string | TiendanubeNamedRef | null;
+    } | null;
+  } | null;
+  /** Algunas respuestas viejas usan destination suelto tipado como address */
 };
 
 export type TiendanubeSyncResult =

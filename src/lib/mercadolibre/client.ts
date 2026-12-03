@@ -59,10 +59,12 @@ export type MercadolibreShipment = {
   id: number;
   order_id?: number;
   status: string;
+  substatus?: string;
   logistic_type: string;
   mode?: string;
   receiver_address?: MercadolibreShipmentAddress;
   shipping_option?: { name?: string };
+  date_created?: string;
 };
 
 export type MercadolibreNotification = {
@@ -223,6 +225,16 @@ export async function fetchMercadolibreShipment(
   shipmentId: string | number,
 ): Promise<MercadolibreShipment> {
   return meliFetch<MercadolibreShipment>(accessToken, `/shipments/${shipmentId}`);
+}
+
+export async function fetchMercadolibreNotificationResource<T>(
+  accessToken: string,
+  resource: string,
+): Promise<T> {
+  const path = resource.startsWith("http")
+    ? resource
+    : `${MERCADOLIBRE_API}${resource.startsWith("/") ? resource : `/${resource}`}`;
+  return meliFetch<T>(accessToken, path);
 }
 
 export async function searchMercadolibreOrderIds(

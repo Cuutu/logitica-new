@@ -239,6 +239,10 @@ export async function createEnvio(input: CreateEnvioInput) {
   void import("@/lib/notifications/envio").then((m) =>
     m.notifyEnvioCreadoAsync(envio.id),
   );
+  const { scheduleOnboardingReconcile } = await import(
+    "@/lib/onboarding/reconcile"
+  );
+  scheduleOnboardingReconcile(logisticaId);
   return { success: true };
 }
 
@@ -399,6 +403,18 @@ export async function importEnviosCsv(
 
   revalidatePath("/admin/envios");
   revalidatePath("/admin");
+
+  {
+    const { scheduleOnboardingReconcile, csvErrorFingerprint } = await import(
+      "@/lib/onboarding/reconcile"
+    );
+    scheduleOnboardingReconcile(
+      logisticaId,
+      errors.length
+        ? { csvErrorFingerprint: csvErrorFingerprint(errors) }
+        : undefined,
+    );
+  }
 
   if (errors.length && created === 0) {
     return { error: errors.join("\n") };

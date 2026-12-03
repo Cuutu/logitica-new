@@ -1,8 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { geocodeAddress } from "@/lib/geocoding";
-import { backfillEnvioCoords } from "@/lib/import-geocode";
 import { decryptSecret } from "@/lib/integraciones/crypto";
 import { logIntegracion } from "@/lib/integraciones/log";
+import {
+  cancelPedidoStaging,
+  findPedidoByExternal,
+  listPedidosForOrder,
+  upsertPedidoStaging,
+} from "@/lib/integraciones/pedido-staging";
 import {
   fetchTiendanubeFulfillmentOrders,
   fetchTiendanubeOrder,
@@ -28,7 +32,6 @@ import {
   type TnProcessOutcome,
 } from "@/lib/tiendanube/results";
 import type { EstadoEnvio, Integracion } from "@/generated/prisma/client";
-import { Prisma } from "@/generated/prisma/client";
 
 export type IngestResult = TnProcessOutcome;
 
@@ -166,7 +169,7 @@ async function applyCancelToEnvio(
 }
 
 /**
- * Cancela envíos locales según estado actual en TN (no confiar solo en event name).
+ * Cancela envíos locales y pedidos en bandeja según estado actual en TN.
  */
 export async function cancelTiendanubeOrderEnvios(
   integracionId: string,
@@ -174,25 +177,44 @@ export async function cancelTiendanubeOrderEnvios(
 ): Promise<TnProcessOutcome[]> {
   const externalId = String(order.id);
   const existing = await listEnviosForOrder(integracionId, externalId);
+  const pedidos = await listPedidosForOrder(integracionId, externalId);
   const motivo = `Cancelado en Tiendanube #${order.number ?? order.id}`;
 
-  if (existing.length === 0) {
+  const outcomes: TnProcessOutcome[] = [];
+
+  for (const pedido of pedidos) {
+    const result = await cancelPedidoStaging(pedido, motivo);
+    if (result === "cancelled") {
+      outcomes.push({
+        code: "CANCELLED",
+        detail: `Bandeja: ${motivo}`,
+        externalOrderId: externalId,
+        fulfillmentId: pedido.externalFulfillmentId || undefined,
+      });
+    }
+  }
+
+  for (const envio of existing) {
+    outcomes.push(await applyCancelToEnvio(envio, motivo));
+  }
+
+  if (outcomes.length === 0) {
     return [
       {
         code: "IGNORED_OTHER",
-        detail: "Cancelación sin envío local previo",
+        detail: "Cancelación sin envío ni pedido local previo",
         externalOrderId: externalId,
       },
     ];
   }
 
-  const outcomes: TnProcessOutcome[] = [];
-  for (const envio of existing) {
-    outcomes.push(await applyCancelToEnvio(envio, motivo));
-  }
   return outcomes;
 }
 
+/**
+ * Si ya hay Envio (cliente ya mandó a logística) → actualiza Envio.
+ * Si no → upsert bandeja PedidoIntegracion (cliente confirma después).
+ */
 async function upsertMappedEnvio(
   integracion: Integracion,
   mapped: MappedTiendanubeEnvio,
@@ -235,59 +257,44 @@ async function upsertMappedEnvio(
     };
   }
 
-  const coords = await geocodeAddress(mapped.direccion);
+  const staged = await upsertPedidoStaging({
+    clienteId: integracion.clienteId,
+    integracionId: integracion.id,
+    plataforma: "TIENDANUBE",
+    externalId: mapped.externalId,
+    externalFulfillmentId: fulfillmentKey,
+    externalOrderNumber: mapped.externalOrderNumber,
+    destinatario: mapped.destinatario,
+    telefono: mapped.telefono,
+    direccion: mapped.direccion,
+    notasEntrega: mapped.notasEntrega,
+  });
 
-  try {
-    const envio = await prisma.envio.create({
-      data: {
-        clienteId: integracion.clienteId,
-        integracionId: integracion.id,
-        externalId: mapped.externalId,
-        externalFulfillmentId: fulfillmentKey,
-        externalOrderNumber: mapped.externalOrderNumber,
-        origen: "TIENDANUBE",
-        destinatario: mapped.destinatario,
-        telefono: mapped.telefono,
-        direccion: mapped.direccion,
-        lat: coords?.lat ?? null,
-        lng: coords?.lng ?? null,
-        notasEntrega: mapped.notasEntrega,
-        estado: "PENDIENTE" satisfies EstadoEnvio,
-      },
-    });
-
-    void import("@/lib/notifications/envio").then((m) =>
-      m.notifyEnvioCreadoAsync(envio.id),
-    );
-    backfillEnvioCoords([envio.id]);
-
+  if (staged.kind === "created") {
     return {
       code: "IMPORTED",
-      detail: `Envío creado #${mapped.externalOrderNumber ?? mapped.externalId}`,
-      envioId: envio.id,
+      detail: `Pedido en bandeja #${mapped.externalOrderNumber ?? mapped.externalId}`,
       externalOrderId: mapped.externalId,
       fulfillmentId: fulfillmentKey || undefined,
     };
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      const again = await findEnvioByExternal(
-        integracion.id,
-        mapped.externalId,
-        fulfillmentKey,
-      );
-      return {
-        code: "DUPLICATE_NOOP",
-        detail: "Carrera concurrente — ya existe",
-        envioId: again?.id,
-        externalOrderId: mapped.externalId,
-        fulfillmentId: fulfillmentKey || undefined,
-      };
-    }
-    throw err;
   }
+
+  if (staged.kind === "updated") {
+    return {
+      code: "UPDATED",
+      detail: "Bandeja actualizada desde TN",
+      externalOrderId: mapped.externalId,
+      fulfillmentId: fulfillmentKey || undefined,
+    };
+  }
+
+  return {
+    code: "DUPLICATE_NOOP",
+    detail: "Pedido ya en bandeja o enviado",
+    envioId: staged.pedido.envioId ?? undefined,
+    externalOrderId: mapped.externalId,
+    fulfillmentId: fulfillmentKey || undefined,
+  };
 }
 
 /**
@@ -384,12 +391,30 @@ export async function ingestTiendanubeOrder(
               ),
             );
           } else {
-            outcomes.push({
-              code: "CANCELLED",
-              detail: mapped.skipReason,
-              externalOrderId: externalId,
-              fulfillmentId: fo.id,
-            });
+            const pedido = await findPedidoByExternal(
+              integracionId,
+              externalId,
+              fo.id,
+            );
+            if (pedido) {
+              const result = await cancelPedidoStaging(
+                pedido,
+                `FO cancelado en TN: ${fo.id}`,
+              );
+              outcomes.push({
+                code: result === "cancelled" ? "CANCELLED" : "DUPLICATE_NOOP",
+                detail: mapped.skipReason,
+                externalOrderId: externalId,
+                fulfillmentId: fo.id,
+              });
+            } else {
+              outcomes.push({
+                code: "CANCELLED",
+                detail: mapped.skipReason,
+                externalOrderId: externalId,
+                fulfillmentId: fo.id,
+              });
+            }
           }
           continue;
         }

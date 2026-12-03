@@ -24,6 +24,7 @@ describe("mobile driver domain compatibility", () => {
     expect(routeStopStateFromLegacy("ENTREGADO")).toBe("ENTREGADA");
     expect(routeStopStateFromLegacy("FALLIDO")).toBe("FALLIDA");
     expect(routeStopStateFromLegacy("REPROGRAMADO")).toBe("CANCELADA");
+    expect(routeStopStateFromLegacy("CANCELADO")).toBe("CANCELADA");
     expect(routeStopStateFromLegacy("PENDIENTE")).toBe("ASIGNADA");
   });
 

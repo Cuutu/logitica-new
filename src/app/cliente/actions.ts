@@ -16,6 +16,7 @@ import {
 } from "@/lib/mercadolibre/config";
 import { syncTiendanubeRecentOrders } from "@/lib/tiendanube/ingest";
 import { syncMercadolibreRecentOrders } from "@/lib/mercadolibre/ingest";
+import { enviarPedidosALogistica } from "@/lib/integraciones/pedido-staging";
 import {
   extractPedidosFromImage,
   normalizeSpreadsheetWithAi,
@@ -233,28 +234,88 @@ export async function syncClienteIntegracion(integracionId: string) {
     if (integracion.plataforma === "MERCADOLIBRE") {
       const results = await syncMercadolibreRecentOrders(integracionId);
       const created = results.filter((r) => r.status === "created").length;
+      const updated = results.filter((r) => r.status === "updated").length;
       const skipped = results.filter((r) => r.status === "skipped").length;
+      const skipReasons = results
+        .filter(
+          (r): r is Extract<typeof r, { status: "skipped" }> =>
+            r.status === "skipped",
+        )
+        .map((r) => r.reason)
+        .slice(0, 3);
       revalidatePath("/cliente");
       revalidatePath("/cliente/envios");
       revalidatePath("/cliente/integraciones");
-      return { success: true, created, skipped, total: results.length };
+      return {
+        success: true,
+        created: created + updated,
+        skipped,
+        total: results.length,
+        skipReasons: skipReasons.length ? skipReasons : undefined,
+      };
     }
 
     const summary = await syncTiendanubeRecentOrders(integracionId);
     revalidatePath("/cliente");
     revalidatePath("/cliente/envios");
     revalidatePath("/cliente/integraciones");
+    const skipReasons = summary.outcomes
+      .filter(
+        (o) =>
+          o.code.startsWith("IGNORED") ||
+          o.code === "REQUIRES_ADDRESS_CORRECTION",
+      )
+      .map((o) => o.detail || o.code)
+      .filter(Boolean)
+      .slice(0, 3) as string[];
     return {
       success: true,
       created: summary.imported,
-      skipped: summary.ignored + summary.updated,
+      skipped: summary.ignored + summary.requiresCorrection,
       total: summary.reviewed,
+      skipReasons: skipReasons.length ? skipReasons : undefined,
     };
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : "Sync falló",
     };
   }
+}
+
+/** Confirma pedidos de la bandeja → crea envíos para la logística. */
+export async function enviarPedidosClienteALogistica(ids: string[]) {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return { error: "Seleccioná al menos un pedido" };
+  }
+  if (ids.length > 100) {
+    return { error: "Máximo 100 pedidos por vez" };
+  }
+
+  const result = await enviarPedidosALogistica(clienteId, ids);
+
+  revalidatePath("/cliente");
+  revalidatePath("/cliente/envios");
+  revalidatePath("/cliente/integraciones");
+  revalidatePath("/admin/envios");
+  revalidatePath("/admin/inicio");
+  revalidatePath("/admin");
+
+  if (result.created === 0 && result.skipped === 0) {
+    return {
+      error: result.errors[0] ?? "No se pudo enviar ningún pedido",
+      ...result,
+    };
+  }
+
+  return {
+    success: true,
+    created: result.created,
+    skipped: result.skipped,
+    errors: result.errors.length ? result.errors : undefined,
+  };
 }
 
 export async function changeClientePassword(input: {

@@ -24,6 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
 import { formatDateTimeAr } from "@/lib/timezone-ar";
+import { isMlUnmappedStatusAlert } from "@/lib/mercadolibre/alerts";
 
 export type EnvioRow = {
   id: string;
@@ -40,6 +41,7 @@ export type EnvioRow = {
     choferId: string;
     chofer: { user: { nombre: string } };
   } | null;
+  alertaOperativa?: string | null;
 };
 
 type ChoferOption = { id: string; nombre: string };
@@ -110,11 +112,21 @@ function EstadoAction({
 
   if (!asignable) {
     return (
-      <EstadoBadge
-        estado={envio.estado}
-        label={badgeLabel}
-        className="shrink-0"
-      />
+      <div className="flex shrink-0 items-center gap-1.5">
+        <EstadoBadge
+          estado={envio.estado}
+          label={badgeLabel}
+          className="shrink-0"
+        />
+        {isMlUnmappedStatusAlert(envio.alertaOperativa) ? (
+          <span
+            className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+            title={envio.alertaOperativa ?? undefined}
+          >
+            ML revisar
+          </span>
+        ) : null}
+      </div>
     );
   }
 

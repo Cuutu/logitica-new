@@ -80,7 +80,13 @@ function recordsToRows(records: Record<string, string>[]) {
 }
 
 function parseCsvText(text: string): SpreadsheetEnvioRow[] {
-  const result = Papa.parse<Record<string, string>>(text, {
+  const cleaned = text
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((line, i) => !(i === 0 && /^sep\s*=/i.test(line.trim())))
+    .join("\n");
+
+  const result = Papa.parse<Record<string, string>>(cleaned, {
     header: true,
     skipEmptyLines: true,
     transformHeader: normalizeHeader,
@@ -180,7 +186,7 @@ export async function parseSpreadsheetFile(
 }
 
 export const SPREADSHEET_COLUMNS_HINT =
-  "mínimo destinatario + dirección (cliente opcional en admin)";
+  "columnas: destinatario, telefono, email, direccion, cliente, ventana_desde, ventana_hasta";
 
 /** ¿La planilla ya tiene destinatario+dirección en la mayoría de filas? */
 export function spreadsheetLooksUsable(

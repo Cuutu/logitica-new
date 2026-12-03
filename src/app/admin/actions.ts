@@ -394,6 +394,10 @@ export async function createCliente(input: {
   });
 
   revalidatePath("/admin/clientes");
+  const { scheduleOnboardingReconcile } = await import(
+    "@/lib/onboarding/reconcile"
+  );
+  scheduleOnboardingReconcile(logisticaId);
   return { success: true as const, clienteId: cliente.id };
 }
 
@@ -525,6 +529,10 @@ export async function createChofer(input: {
   });
 
   revalidatePath("/admin/choferes");
+  const { scheduleOnboardingReconcile } = await import(
+    "@/lib/onboarding/reconcile"
+  );
+  scheduleOnboardingReconcile(logisticaId);
   return { success: true };
 }
 

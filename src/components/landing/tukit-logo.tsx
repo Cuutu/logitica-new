@@ -12,6 +12,8 @@ type TukitLogoProps = {
   variant?: "mark" | "horizontal" | "wordmark";
   /** Default `/` — home */
   href?: string;
+  /** Accessible name — must match destination */
+  ariaLabel?: string;
 };
 
 export function TukitLogo({
@@ -21,19 +23,22 @@ export function TukitLogo({
   compact = false,
   variant,
   href = "/",
+  ariaLabel,
 }: TukitLogoProps) {
   const mode =
     variant ?? (wordmark === false ? "mark" : "horizontal");
   const markSize = compact ? 36 : 44;
+  const label =
+    ariaLabel ?? (href === "/" ? "tukit.app — inicio" : "tukit.app");
 
   return (
     <Link
       href={href}
       className={cn(
-        "inline-flex items-center gap-2.5 text-white transition-opacity hover:opacity-90",
+        "inline-flex items-center gap-2.5 text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#05ba75]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1220]",
         className,
       )}
-      aria-label="tukit.app — inicio"
+      aria-label={label}
     >
       {mode !== "wordmark" ? (
         <Image

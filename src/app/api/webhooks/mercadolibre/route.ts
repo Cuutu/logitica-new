@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import type { MercadolibreNotification } from "@/lib/mercadolibre/client";
-import { handleMercadolibreWebhook } from "@/lib/mercadolibre/ingest";
+import { after } from "next/server";
+import {
+  captureMercadolibreWebhookHeaders,
+  enqueueMercadolibreWebhook,
+  processMercadolibreWebhookInbox,
+  scheduleMercadolibreWebhookProcessing,
+} from "@/lib/mercadolibre/inbox";
 import { isMercadolibreFlexEnabled } from "@/lib/mercadolibre/config";
 
 export async function POST(request: Request) {
@@ -11,23 +16,27 @@ export async function POST(request: Request) {
     );
   }
 
-  let notification: MercadolibreNotification;
-  try {
-    notification = await request.json();
-  } catch {
-    return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
+  // rawBody = texto HTTP crudo (req.text()) antes de cualquier parseo.
+  const rawBody = await request.text();
+  const headers = captureMercadolibreWebhookHeaders(request);
+
+  const { eventId, duplicate, schedule, canonicalEventId } =
+    await enqueueMercadolibreWebhook({
+    rawBody,
+    headers,
+  });
+
+  if (schedule) {
+    scheduleMercadolibreWebhookProcessing(eventId);
+  } else if (duplicate) {
+    after(() => {
+      void processMercadolibreWebhookInbox(canonicalEventId).catch((err) => {
+        console.error("[ml-webhook-dedupe]", canonicalEventId, err);
+      });
+    });
   }
 
-  if (!notification.user_id || !notification.resource) {
-    return NextResponse.json({ ok: true, ignored: true });
-  }
-
-  try {
-    const result = await handleMercadolibreWebhook(notification);
-    return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "processing_failed" }, { status: 500 });
-  }
+  return NextResponse.json({ ok: true, eventId, duplicate }, { status: 200 });
 }
 
 /** Health check */

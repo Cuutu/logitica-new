@@ -40,7 +40,7 @@ export function routeStopStateFromLegacy(state: EstadoEnvio): EstadoRutaParada {
   if (state === "EN_CAMINO") return "EN_CAMINO";
   if (state === "ENTREGADO") return "ENTREGADA";
   if (state === "FALLIDO") return "FALLIDA";
-  if (state === "REPROGRAMADO") return "CANCELADA";
+  if (state === "REPROGRAMADO" || state === "CANCELADO") return "CANCELADA";
   return "ASIGNADA";
 }
 
@@ -109,8 +109,9 @@ export async function getDriverDay(
   });
 
   const sections = routes.map((route) => {
-    const materializedIds = new Set(route.rutaParadas.map((stop) => stop.envioId));
-    const materialized = route.rutaParadas.map((stop) => ({
+    const activeParadas = route.rutaParadas.filter((stop) => !stop.removedAt);
+    const materializedIds = new Set(activeParadas.map((stop) => stop.envioId));
+    const materialized = activeParadas.map((stop) => ({
       id: stop.id,
       envioId: stop.envioId,
       order: stop.orden,

@@ -223,6 +223,14 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
                         {tiendanubeWebhookUrl(i.id)}
                       </div>
                     )}
+                    {i.plataforma === "MERCADOLIBRE" && (
+                      <Link
+                        href={`/admin/integraciones/mercadolibre/${i.id}`}
+                        className="mt-1 block text-xs text-primary hover:underline"
+                      >
+                        Ver webhooks crudos
+                      </Link>
+                    )}
                   </TableCell>
                   <TableCell>{i.cliente.nombre}</TableCell>
                   <TableCell>{i._count.envios}</TableCell>
@@ -321,7 +329,8 @@ export default async function IntegracionesPage({ searchParams }: PageProps) {
           <li>Negocio: Mercado Libre</li>
           <li>
             Tópicos: <code className="rounded bg-muted px-1">Orders</code>,{" "}
-            <code className="rounded bg-muted px-1">Shipments</code>
+            <code className="rounded bg-muted px-1">Shipments</code>,{" "}
+            <code className="rounded bg-muted px-1">flex-handshakes</code>
           </li>
           <li>Redirect URI = callback de arriba</li>
           <li>

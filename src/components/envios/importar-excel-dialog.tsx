@@ -261,7 +261,23 @@ export function ImportarExcelDialog({
         <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
           <DialogTitle>Importar envíos desde Excel</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed sm:text-sm">
-            .xlsx, .xls o .csv — {SPREADSHEET_COLUMNS_HINT}
+            .xlsx, .xls o .csv — {SPREADSHEET_COLUMNS_HINT}{" "}
+            <a
+              href="/ayuda/plantilla-envios.csv"
+              className="font-medium text-primary underline-offset-2 hover:underline"
+              download
+            >
+              Descargar plantilla
+            </a>
+            {" · "}
+            <a
+              href="/ayuda/importar-csv"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Ver guía
+            </a>
           </DialogDescription>
         </DialogHeader>
 

@@ -15,6 +15,16 @@ export function isMercadolibreFlexEnabled() {
   return process.env.MERCADOLIBRE_FLEX_ENABLED === "true";
 }
 
+/**
+ * Default ON: trae todo shipping con dirección a bandeja.
+ * Opt-out Flex-only: MERCADOLIBRE_FLEX_ONLY=true
+ */
+export function isMercadolibreImportAllShipping() {
+  const raw = process.env.MERCADOLIBRE_FLEX_ONLY?.trim().toLowerCase();
+  if (raw === "true" || raw === "1" || raw === "yes") return false;
+  return true;
+}
+
 export function isMercadolibreConfigured() {
   if (!isMercadolibreFlexEnabled()) return false;
   const { appId, appSecret } = getMercadolibreConfig();

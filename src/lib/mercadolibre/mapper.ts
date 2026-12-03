@@ -1,9 +1,12 @@
+import {
+  isMercadolibreImportAllShipping,
+  MERCADOLIBRE_FLEX_LOGISTIC_TYPE,
+} from "@/lib/mercadolibre/config";
 import type {
   MercadolibreOrder,
   MercadolibreShipment,
   MercadolibreUser,
 } from "@/lib/mercadolibre/client";
-import { MERCADOLIBRE_FLEX_LOGISTIC_TYPE } from "@/lib/mercadolibre/config";
 
 function clean(value: string | null | undefined) {
   if (!value?.trim()) return null;
@@ -72,7 +75,10 @@ export function mapMercadolibreOrderToEnvio(input: {
     return { skipReason: `Estado pedido: ${order.status}` };
   }
 
-  if (!isMercadolibreFlexShipment(shipment)) {
+  if (
+    !isMercadolibreImportAllShipping() &&
+    !isMercadolibreFlexShipment(shipment)
+  ) {
     return {
       skipReason: `No es Flex (${shipment.logistic_type})`,
     };
@@ -115,11 +121,16 @@ export function mapMercadolibreOrderToEnvio(input: {
       .map((i) => `${i.quantity ?? 1}× ${i.item?.title ?? "Producto"}`)
       .join(" · ") ?? "";
 
+  const logisticLabel = shipment.logistic_type
+    ? `Tipo: ${shipment.logistic_type}`
+    : null;
+
   const notasParts = [
     `ML #${order.id}`,
     shipment.shipping_option?.name
       ? `Envío: ${shipment.shipping_option.name}`
       : null,
+    logisticLabel,
     productos,
     order.comments ? `Nota: ${order.comments}` : null,
     `Shipment ${shipment.id}`,

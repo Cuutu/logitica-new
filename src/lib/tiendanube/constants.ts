@@ -20,11 +20,14 @@ export function tnOutboundBackoffMs(attempt: number): number {
 export const TN_OUTBOUND_MAX_ATTEMPTS = 8;
 
 /**
- * Override import-all: solo salta filtros de shipping.
- * Nunca salta tenant, pago, cancelación ni dirección.
+ * Importar todo shipping (default ON).
+ * Cliente filtra en bandeja. Opt-out: TIENDANUBE_IMPORT_ALL_SHIPPING=false
+ * (vuelve a saltar Correo/Andreani/OCA/retiro).
  */
 export function isTnImportAllShipping(): boolean {
-  return process.env.TIENDANUBE_IMPORT_ALL_SHIPPING === "true";
+  const raw = process.env.TIENDANUBE_IMPORT_ALL_SHIPPING?.trim().toLowerCase();
+  if (raw === "false" || raw === "0" || raw === "no") return false;
+  return true;
 }
 
 export function requireTnAppSecret(): string {

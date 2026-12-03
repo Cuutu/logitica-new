@@ -21,6 +21,8 @@ import { RutasAtrasadasAlert } from "@/components/admin/rutas-atrasadas-alert";
 import { KpiCards } from "@/components/admin/kpi-cards";
 import { EstadoBadge } from "@/components/envios/estado-badge";
 import { PageHeader } from "@/components/admin/page-header";
+import { InicioOnboardingChecklist } from "@/components/admin/inicio-onboarding-checklist";
+import { getAdminOnboardingChecklist } from "@/lib/onboarding/checklist";
 import { getPortalCargasHoy } from "@/lib/admin-portal-cargas-hoy";
 import { getTiendasPendientesAprobacion } from "@/lib/portal-invitacion";
 import { todayRange } from "@/lib/rutas/chofer-dia";
@@ -88,6 +90,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
     portalCargas,
     rutasAtrasadas,
     tiendasPendientes,
+    onboardingChecklist,
   ] = await Promise.all([
     prisma.cliente.findMany({
       where: clienteWhereLogistica(logisticaId),
@@ -138,6 +141,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
     getPortalCargasHoy(logisticaId),
     getRutasAtrasadas(logisticaId, 10),
     getTiendasPendientesAprobacion(logisticaId),
+    getAdminOnboardingChecklist(logisticaId),
   ]);
 
   const hasQuery = q.length >= 2;
@@ -184,6 +188,15 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
           No tenés perfil de chofer activo. Usá “Cambiar a modo chofer” para
           activarlo.
         </div>
+      ) : null}
+
+      {onboardingChecklist && !onboardingChecklist.completo ? (
+        <InicioOnboardingChecklist
+          porcentaje={onboardingChecklist.porcentaje}
+          completo={onboardingChecklist.completo}
+          pasos={onboardingChecklist.pasos}
+          guiaActualHref={onboardingChecklist.guiaActualHref}
+        />
       ) : null}
 
       {rutasAtrasadas.length > 0 && (

@@ -89,6 +89,18 @@ export function IntegracionActions({
           Actividad
         </Link>
       )}
+      {plataforma === "MERCADOLIBRE" && (
+        <Link
+          href={`/admin/integraciones/mercadolibre/${integracionId}`}
+          className={cn(
+            buttonVariants({ variant: "outline", size: "sm" }),
+            "min-h-9",
+          )}
+        >
+          <Activity className="mr-1 size-3.5" />
+          Actividad
+        </Link>
+      )}
       {plataforma === "TIENDANUBE" && (
         <Button
           type="button"

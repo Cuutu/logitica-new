@@ -431,3 +431,77 @@ export async function reprocessTiendanubeWebhook(eventId: string) {
   revalidatePath("/admin/envios");
   return { success: true };
 }
+
+export async function reprocessMercadolibreWebhook(eventId: string) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const row = await prisma.mercadolibreWebhookInbox.findFirst({
+    where: {
+      id: eventId,
+      OR: [{ logisticaId }, { integracion: { cliente: clienteWhereLogistica(logisticaId) } }],
+    },
+    select: { id: true, integracionId: true },
+  });
+  if (!row?.integracionId) return { error: "Evento no encontrado" };
+
+  const { reprocessMercadolibreWebhookInbox } = await import(
+    "@/lib/mercadolibre/inbox"
+  );
+  await reprocessMercadolibreWebhookInbox(row.id);
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "REPROCESS_ML_WEBHOOK",
+    entidad: "MercadolibreWebhookInbox",
+    entidadId: eventId,
+  });
+
+  revalidatePath(`/admin/integraciones/mercadolibre/${row.integracionId}`);
+  revalidatePath("/admin/integraciones");
+  revalidatePath("/admin/envios");
+  return { success: true };
+}
+
+export async function replayMercadolibreWebhooks(eventIds: string[]) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  if (!eventIds.length) return { error: "Sin eventos" };
+
+  const rows = await prisma.mercadolibreWebhookInbox.findMany({
+    where: {
+      id: { in: eventIds },
+      OR: [{ logisticaId }, { integracion: { cliente: clienteWhereLogistica(logisticaId) } }],
+    },
+    select: { id: true, integracionId: true, receivedAt: true },
+    orderBy: { receivedAt: "asc" },
+  });
+
+  if (rows.length !== eventIds.length) {
+    return { error: "Uno o más eventos no encontrados o sin permiso" };
+  }
+
+  const { replayMercadolibreWebhookSequence } = await import(
+    "@/lib/mercadolibre/inbox"
+  );
+  const results = await replayMercadolibreWebhookSequence(
+    rows.map((r) => r.id),
+  );
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "REPLAY_ML_WEBHOOKS",
+    entidad: "MercadolibreWebhookInbox",
+    detalle: eventIds.join(","),
+  });
+
+  const integracionId = rows[0]?.integracionId;
+  if (integracionId) {
+    revalidatePath(`/admin/integraciones/mercadolibre/${integracionId}`);
+  }
+  revalidatePath("/admin/integraciones");
+  revalidatePath("/admin/envios");
+
+  return { success: true, results };
+}

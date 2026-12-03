@@ -29,7 +29,7 @@ export default async function EnvioDetailPage({ params }: PageProps) {
   const logisticaId = session.user.logisticaId!;
   const { id } = await params;
 
-  const [envio, zonas] = await Promise.all([
+  const [envio, zonas, mlEffects] = await Promise.all([
     prisma.envio.findFirst({
       where: { id, ...envioWhereLogistica(logisticaId) },
       select: {
@@ -63,6 +63,9 @@ export default async function EnvioDetailPage({ params }: PageProps) {
         externalId: true,
         externalFulfillmentId: true,
         externalOrderNumber: true,
+        mlShipmentId: true,
+        mlLastStatus: true,
+        mlLastSubstatus: true,
         alertaOperativa: true,
         alertaOperativaAt: true,
         cliente: { select: { id: true, nombre: true, systemKey: true } },
@@ -82,6 +85,18 @@ export default async function EnvioDetailPage({ params }: PageProps) {
       where: { logisticaId, activo: true },
       orderBy: { orden: "asc" },
       select: { id: true, nombre: true },
+    }),
+    prisma.mercadolibreWebhookEffect.findMany({
+      where: { envioId: id },
+      orderBy: { appliedAt: "asc" },
+      select: {
+        id: true,
+        targetEstado: true,
+        mlStatus: true,
+        mlSubstatus: true,
+        appliedAt: true,
+        effectKey: true,
+      },
     }),
   ]);
 
@@ -250,6 +265,64 @@ export default async function EnvioDetailPage({ params }: PageProps) {
             </h2>
             <EnvioTimeline eventos={envio.eventos} />
           </div>
+
+          {envio.origen === "MERCADOLIBRE" ? (
+            <div className="surface-card p-5">
+              <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                Sync Mercado Libre
+              </h2>
+              <dl className="grid gap-2 text-sm">
+                {envio.mlShipmentId ? (
+                  <div>
+                    <dt className="text-muted-foreground">Shipment ML</dt>
+                    <dd className="font-mono text-xs">{envio.mlShipmentId}</dd>
+                  </div>
+                ) : null}
+                {envio.mlLastStatus ? (
+                  <div>
+                    <dt className="text-muted-foreground">Último status ML</dt>
+                    <dd className="font-mono text-xs">
+                      {envio.mlLastStatus}
+                      {envio.mlLastSubstatus
+                        ? ` · substatus=${envio.mlLastSubstatus}`
+                        : ""}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+              {mlEffects.length > 0 ? (
+                <ol className="mt-4 space-y-2 border-t border-border pt-4">
+                  {mlEffects.map((fx) => (
+                    <li
+                      key={fx.id}
+                      className="rounded-md bg-muted/50 px-3 py-2 text-xs"
+                    >
+                      <p className="font-medium">{fx.targetEstado}</p>
+                      <p className="text-muted-foreground">
+                        {fx.mlStatus
+                          ? `status=${fx.mlStatus}`
+                          : "sin status"}
+                        {fx.mlSubstatus ? ` · substatus=${fx.mlSubstatus}` : ""}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {new Intl.DateTimeFormat("es-AR", {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                        }).format(fx.appliedAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Sin efectos de webhook aplicados todavía.
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

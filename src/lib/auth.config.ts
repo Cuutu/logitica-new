@@ -58,6 +58,7 @@ export const authConfig = {
         pathname === "/demo" ||
         pathname === "/robots.txt" ||
         pathname === "/sitemap.xml" ||
+        pathname.startsWith("/ayuda") ||
         pathname.startsWith("/seguimiento") ||
         pathname.startsWith("/invitar/") ||
         pathname.startsWith("/api/seguimiento") ||
