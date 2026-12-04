@@ -172,6 +172,32 @@ enum MedioPagoEnvio {
   OTRO
 }
 
+enum ReceptorTipo {
+  TITULAR
+  FAMILIAR
+  PORTERO
+  VECINO
+  OTRO
+}
+
+/**
+ * Link de un solo uso para elegir contraseña nueva ("Olvidé mi contraseña" o generado por el admin).
+ * Se guarda solo el hash SHA-256 del token.
+ */
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  /** Admin que generó el link (null = pedido por el propio usuario). */
+  creadoPorId String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+}
+
 enum EstadoCobroEnvio {
   PENDIENTE
   COBRADO
@@ -258,6 +284,7 @@ model User {
   sensitiveDataAccessLogs      SensitiveDataAccessLog[] @relation("SensitiveDataAccessActor")
   resolvedOperationalConflicts OperationalConflict[]    @relation("OperationalConflictResolvedBy")
   envioCobros                  EnvioCobro[]
+  passwordResetTokens          PasswordResetToken[]
   onboardingsComoComercial     LogisticaOnboarding[]    @relation("OnboardingComercial")
   onboardingAccionesResueltas  OnboardingAccion[]       @relation("OnboardingAccionResueltaPor")
   createdAt                    DateTime                 @default(now())
@@ -322,6 +349,8 @@ model ChoferInvitacion {
   usadoAt     DateTime?
   userId      String?   @unique
   expiresAt   DateTime
+  /** Anulada por una invitación nueva o por el admin. */
+  revocadaAt  DateTime?
   createdAt   DateTime  @default(now())
 
   @@index([logisticaId])
@@ -393,6 +422,14 @@ model Envio {
    * Push al chofer: aviso ~15 min antes de ventanaHasta
    */
   ventanaAlertSentAt DateTime?
+  /**
+   * Chofer eligió "Reintentar más tarde": la parada sigue abierta pero va al final de su lista.
+   */
+  postergadoAt       DateTime?
+  /**
+   * Aviso al destinatario de que su pedido está cerca (pocas paradas antes). Evita avisos duplicados.
+   */
+  avisoProximoAt     DateTime?
   zonaId             String?
   zona               Zona?                     @relation(fields: [zonaId], references: [id], onDelete: SetNull)
   /**
@@ -497,6 +534,10 @@ model EventoEnvio {
   firma            String?
   /** Últimos 4 del DNI del receptor (entrega). El DNI completo va cifrado en DeliveryEvidence (mobile). */
   dniLast4         String?
+  /** Quién recibió el paquete (entrega). dniLast4 es el documento de esa persona. */
+  receptorTipo     ReceptorTipo?
+  /** Nombre de quien recibió cuando no es el titular. */
+  receptorNombre   String?
   nota             String?
   lat              Float?
   lng              Float?
