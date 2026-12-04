@@ -2,6 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 import {
   hasValidTenantSession,
   homeForRol,
+  isPublicAccessPath,
   signOutToLoginUrl,
 } from "@/lib/auth-routes";
 import { isMobileApiPath } from "@/lib/mobile-driver/path";
@@ -48,7 +49,7 @@ export const authConfig = {
 
       const isPublic =
         pathname === "/" ||
-        pathname === "/login" ||
+        isPublicAccessPath(pathname) ||
         pathname === "/privacidad" ||
         pathname === "/terminos" ||
         pathname === "/contacto" ||
@@ -60,7 +61,6 @@ export const authConfig = {
         pathname === "/sitemap.xml" ||
         pathname.startsWith("/ayuda") ||
         pathname.startsWith("/seguimiento") ||
-        pathname.startsWith("/invitar/") ||
         pathname.startsWith("/api/seguimiento") ||
         pathname.startsWith("/api/contacto") ||
         pathname.startsWith("/api/auth") ||
