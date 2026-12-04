@@ -6,9 +6,16 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
+/**
+ * Conexiones por instancia serverless. El pooler de Supabase tiene un límite
+ * total de clientes (200): con el default de pg (10) unas pocas instancias lo agotan.
+ */
+const POOL_MAX = 5;
+
 function createPrismaClient() {
   const adapter = new PrismaPg({
     connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL!),
+    max: POOL_MAX,
   });
   return new PrismaClient({ adapter });
 }
@@ -28,11 +35,11 @@ function getOrCreatePrismaClient() {
     void existing.$disconnect().catch(() => undefined);
     globalForPrisma.prisma = undefined;
   }
-  const client = globalForPrisma.prisma ?? createPrismaClient();
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.prisma = client;
-  }
-  return client;
+  // Cachear siempre, también en producción: el proxy llama a esta función en
+  // cada acceso a `prisma`, así que sin caché cada query creaba un cliente y
+  // un pool de conexiones nuevos (EMAXCONN en el pooler).
+  globalForPrisma.prisma ??= createPrismaClient();
+  return globalForPrisma.prisma;
 }
 
 /**

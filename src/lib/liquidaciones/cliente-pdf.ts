@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { formatMoney } from "@/lib/liquidaciones/calc";
+import { formatMoney } from "@/lib/liquidaciones/format";
 
 export type LiquidacionPdfData = {
   id: string;
@@ -23,6 +23,24 @@ function fmtDate(d: Date) {
     month: "long",
     year: "numeric",
   }).format(d);
+}
+
+/** Caracteres fuera de Latin-1 que la codificación WinAnsi sí soporta. */
+const WIN_ANSI_EXTRA = new Set([..."€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"]);
+
+/**
+ * Las fuentes estándar de pdf-lib (Helvetica) solo codifican WinAnsi y tiran
+ * error con cualquier otro carácter (flechas, emojis, etc.).
+ */
+export function winAnsi(text: string): string {
+  let out = "";
+  for (const ch of text.normalize("NFC")) {
+    const code = ch.codePointAt(0)!;
+    if (code === 0x202f) out += " ";
+    else if (code <= 0xff || WIN_ANSI_EXTRA.has(ch)) out += ch;
+    else out += "?";
+  }
+  return out;
 }
 
 const ESTADO_LABEL: Record<string, string> = {
@@ -66,7 +84,7 @@ export async function buildLiquidacionClientePdf(
 
   for (const [label, value] of lines) {
     page.drawText(label, { x: 50, y, size: 10, font: bold, color: rgb(0.35, 0.35, 0.35) });
-    page.drawText(value, { x: 220, y, size: 11, font });
+    page.drawText(winAnsi(value), { x: 220, y, size: 11, font });
     y -= 22;
   }
 
@@ -81,7 +99,7 @@ export async function buildLiquidacionClientePdf(
     y -= 18;
     for (const z of data.porZona) {
       page.drawText(
-        `${z.zonaNombre}: ${z.cantidad} × → ${formatMoney(z.subtotal)}`,
+        winAnsi(`${z.zonaNombre}: ${z.cantidad} envíos = ${formatMoney(z.subtotal)}`),
         { x: 50, y, size: 10, font },
       );
       y -= 16;
@@ -110,7 +128,7 @@ export async function buildLiquidacionClientePdf(
     y -= 28;
     page.drawText("Notas", { x: 50, y, size: 10, font: bold });
     y -= 16;
-    const nota = data.notas.trim().slice(0, 200);
+    const nota = winAnsi(data.notas.trim().slice(0, 200));
     page.drawText(nota, { x: 50, y, size: 10, font });
   }
 
