@@ -5,19 +5,19 @@
   "crons": [
     {
       "path": "/api/cron/ventana-chofer",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 10 * * *"
     },
     {
       "path": "/api/cron/tiendanube",
-      "schedule": "*/10 * * * *"
+      "schedule": "0 10 * * *"
     },
     {
       "path": "/api/cron/mercadolibre",
-      "schedule": "*/5 * * * *"
+      "schedule": "0 10 * * *"
     },
     {
       "path": "/api/cron/onboarding",
-      "schedule": "0 * * * *"
+      "schedule": "0 10 * * *"
     }
   ]
 }
