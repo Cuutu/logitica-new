@@ -2,6 +2,7 @@ import type { ChoferDiaView } from "@/lib/rutas/chofer-dia";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import type { CachedChoferDia } from "@/lib/chofer-offline/types";
 import { getRouteCache, setRouteCache } from "@/lib/chofer-offline/db";
+import { dateKeyAr } from "@/lib/timezone-ar";
 import {
   elegirParadaActiva,
   isParadaCerrada,
@@ -134,6 +135,8 @@ export async function cacheChoferDia(dia: ChoferDiaView) {
 export async function loadCachedChoferDia(): Promise<ChoferDiaView | null> {
   const raw = await getRouteCache();
   if (!raw) return null;
+  // La ruta guardada de otro día no sirve (y confundiría la numeración).
+  if (dateKeyAr(new Date(raw.cachedAt)) !== dateKeyAr()) return null;
   return deserializeChoferDia(raw);
 }
 

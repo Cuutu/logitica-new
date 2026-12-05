@@ -203,6 +203,13 @@ export function ChoferRutaView({
         setDia(initialDia);
         setFromCache(false);
       });
+    } else if (isBrowserOnline()) {
+      // El servidor ya no tiene rutas abiertas (ej. se cerró la última parada):
+      // mostrar "Jornada terminada" / "Sin rutas" en vez de la ruta vieja.
+      queueMicrotask(() => {
+        setDia(null);
+        setFromCache(false);
+      });
     }
   }, [initialDia]);
 
