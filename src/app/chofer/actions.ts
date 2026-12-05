@@ -6,7 +6,10 @@ import { auth, signOut } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { canMarcarEntrega, isMarcarEventoIdempotent } from "@/lib/envio/marcar-evento";
-import { parseDni } from "@/lib/envio/dni";
+import {
+  parseReceptorEntrega,
+  type ReceptorEntrega,
+} from "@/lib/envio/receptor";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
 import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
 import { iniciarRutaConEnviosEnCamino } from "@/lib/rutas/iniciar";
@@ -31,6 +34,59 @@ async function requireChoferAction() {
       logisticaId: resolved.logisticaId,
     },
   };
+}
+
+type ChoferSession = Awaited<ReturnType<typeof requireChoferAction>>;
+
+type CobroEntregaInput = {
+  cobro?: {
+    importe: number | string;
+    medioPago: string;
+    tenedorFondos: string;
+    observacion?: string;
+    idempotencyKey?: string;
+  };
+  entregarSinCobrarMotivo?: string;
+};
+
+/**
+ * Cobro opcional al entregar un particular con cobro pendiente.
+ * El chofer no cobra por defecto (lo gestiona la logística): sin cobro ni motivo
+ * no se hace nada y el estado de cobro queda como estaba.
+ */
+async function registrarCobroOpcional(
+  session: ChoferSession,
+  envioId: string,
+  input: CobroEntregaInput,
+): Promise<{ error?: string } | null> {
+  const motivo = input.entregarSinCobrarMotivo?.trim();
+  if (motivo) {
+    const { registrarEntregarSinCobrar } = await import("@/lib/particulares/cobro");
+    return registrarEntregarSinCobrar({
+      envioId,
+      logisticaId: session.user.logisticaId!,
+      actorUserId: session.user.id,
+      actorChoferId: session.user.choferId!,
+      motivo,
+    });
+  }
+
+  if (input.cobro) {
+    const { registrarCobroEnvio } = await import("@/lib/particulares/cobro");
+    return registrarCobroEnvio({
+      envioId,
+      logisticaId: session.user.logisticaId!,
+      actorUserId: session.user.id,
+      actorChoferId: session.user.choferId!,
+      importe: input.cobro.importe,
+      medioPago: input.cobro.medioPago,
+      tenedorFondos: input.cobro.tenedorFondos,
+      observacion: input.cobro.observacion,
+      idempotencyKey: input.cobro.idempotencyKey,
+    });
+  }
+
+  return null;
 }
 
 async function uploadBlob(file: File, prefix: string) {
@@ -145,6 +201,10 @@ export async function uploadFotoEntrega(formData: FormData) {
   return uploadBlob(file, "entregas");
 }
 
+/**
+ * La UI ya no captura firma. Se conserva solo para sincronizar entregas con
+ * firma que hayan quedado en la cola offline de una versión anterior.
+ */
 export async function uploadFirmaEntrega(formData: FormData) {
   await requireChoferAction();
 
@@ -159,11 +219,19 @@ export async function marcarEvento(input: {
   estado: Extract<EstadoEnvio, "ENTREGADO" | "FALLIDO">;
   foto?: string;
   firma?: string;
-  /** DNI completo del receptor — se valida y solo se persiste last4. */
+  /** DNI completo de quien recibió — se valida y solo se persiste last4. */
   dni?: string;
+  /** Quién recibió (TITULAR, FAMILIAR, PORTERO, VECINO, OTRO). Sin valor = TITULAR. */
+  receptorTipo?: string;
+  /** Nombre de quien recibió; obligatorio si no es el titular. */
+  receptorNombre?: string;
   nota?: string;
   lat?: number;
   lng?: number;
+  /**
+   * Opcional (flujo de escaneo). El chofer no está obligado a cobrar:
+   * si no viene cobro ni motivo, se entrega igual y el cobro queda como estaba.
+   */
   cobro?: {
     importe: number | string;
     medioPago: string;
@@ -185,54 +253,7 @@ export async function marcarEvento(input: {
     return { error: "Envío no asignado a tu ruta" };
   }
 
-  let dniLast4: string | null = null;
-  if (input.estado === "ENTREGADO") {
-    const parsed = parseDni(input.dni ?? "");
-    if (!parsed.ok) return { error: parsed.error };
-    dniLast4 = parsed.last4;
-
-    if (
-      envio.tipoOrigen === "PARTICULAR" &&
-      envio.pagador === "DESTINATARIO" &&
-      (envio.estadoCobro ?? "PENDIENTE") === "PENDIENTE"
-    ) {
-      if (input.entregarSinCobrarMotivo?.trim()) {
-        const { registrarEntregarSinCobrar } = await import(
-          "@/lib/particulares/cobro"
-        );
-        const sin = await registrarEntregarSinCobrar({
-          envioId: envio.id,
-          logisticaId: session.user.logisticaId!,
-          actorUserId: session.user.id,
-          actorChoferId: session.user.choferId!,
-          motivo: input.entregarSinCobrarMotivo,
-        });
-        if ("error" in sin && sin.error) return sin;
-      } else if (input.cobro) {
-        const { registrarCobroEnvio } = await import(
-          "@/lib/particulares/cobro"
-        );
-        const cobro = await registrarCobroEnvio({
-          envioId: envio.id,
-          logisticaId: session.user.logisticaId!,
-          actorUserId: session.user.id,
-          actorChoferId: session.user.choferId!,
-          importe: input.cobro.importe,
-          medioPago: input.cobro.medioPago,
-          tenedorFondos: input.cobro.tenedorFondos,
-          observacion: input.cobro.observacion,
-          idempotencyKey: input.cobro.idempotencyKey,
-        });
-        if ("error" in cobro && cobro.error) return cobro;
-      } else {
-        return {
-          error:
-            "Este envío requiere cobro al destinatario. Registrá el cobro o usá “Entregar sin cobrar”.",
-        };
-      }
-    }
-  }
-
+  // Reintento (cola offline / respuesta perdida): ya está en el estado pedido.
   if (isMarcarEventoIdempotent(envio.estado, input.estado)) {
     return { success: true };
   }
@@ -246,6 +267,27 @@ export async function marcarEvento(input: {
     return { error: "Motivo obligatorio" };
   }
 
+  let receptor: ReceptorEntrega | null = null;
+  if (input.estado === "ENTREGADO") {
+    const parsed = parseReceptorEntrega({
+      receptorTipo: input.receptorTipo,
+      receptorNombre: input.receptorNombre,
+      dni: input.dni,
+    });
+    if (!parsed.ok) return { error: parsed.error };
+    receptor = parsed.value;
+
+    const cobroPendiente =
+      envio.tipoOrigen === "PARTICULAR" &&
+      envio.pagador === "DESTINATARIO" &&
+      (envio.estadoCobro ?? "PENDIENTE") === "PENDIENTE";
+
+    if (cobroPendiente) {
+      const cobro = await registrarCobroOpcional(session, envio.id, input);
+      if (cobro && "error" in cobro && cobro.error) return { error: cobro.error };
+    }
+  }
+
   try {
     await prisma.$transaction([
       prisma.eventoEnvio.create({
@@ -254,7 +296,9 @@ export async function marcarEvento(input: {
           estado: input.estado,
           foto: input.foto ?? null,
           firma: input.firma ?? null,
-          dniLast4,
+          dniLast4: receptor?.dniLast4 ?? null,
+          receptorTipo: receptor?.receptorTipo ?? null,
+          receptorNombre: receptor?.receptorNombre ?? null,
           nota: input.nota?.trim() ?? null,
           lat: input.lat ?? null,
           lng: input.lng ?? null,
@@ -262,19 +306,22 @@ export async function marcarEvento(input: {
       }),
       prisma.envio.update({
         where: { id: input.envioId },
-        data: { estado: input.estado },
+        // Al cerrar la parada se limpia "Reintentar más tarde".
+        data: { estado: input.estado, postergadoAt: null },
       }),
     ]);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (
       msg.includes("dniLast4") ||
+      msg.includes("receptor") ||
+      msg.includes("postergadoAt") ||
       msg.includes("does not exist") ||
       msg.includes("P2022")
     ) {
       return {
         error:
-          "Falta migrar la base (columna dniLast4). Corré: npx prisma migrate deploy",
+          "Falta migrar la base. Corré: npx prisma migrate deploy",
       };
     }
     console.error("[marcarEvento]", e);
@@ -315,6 +362,53 @@ export async function marcarEvento(input: {
     revalidatePath("/admin/inicio");
   }
   return { success: true };
+}
+
+/**
+ * "Reintentar más tarde": la parada NO se cierra; pasa al final de las pendientes
+ * (Envio.postergadoAt = ahora) y mantiene su número. Después se puede entregar o
+ * marcar fallida normalmente (eso limpia postergadoAt).
+ */
+export async function postergarParada(envioId: string) {
+  const session = await requireChoferAction();
+
+  const envio = await prisma.envio.findUnique({
+    where: { id: envioId },
+    select: {
+      id: true,
+      codigo: true,
+      estado: true,
+      rutaId: true,
+      ruta: { select: { choferId: true, estado: true, finishedAt: true } },
+    },
+  });
+
+  if (!envio?.ruta || envio.ruta.choferId !== session.user.choferId) {
+    return { error: "Envío no asignado a tu ruta" };
+  }
+  if (envio.ruta.estado === "FINALIZADA" || envio.ruta.finishedAt) {
+    return { error: "La ruta ya está cerrada" };
+  }
+  if (envio.estado !== "EN_CAMINO" && envio.estado !== "ASIGNADO") {
+    return { error: "Esta parada ya está cerrada" };
+  }
+
+  const postergadoAt = new Date();
+  const updated = await prisma.envio.updateMany({
+    where: {
+      id: envio.id,
+      rutaId: envio.rutaId,
+      estado: { in: ["EN_CAMINO", "ASIGNADO"] },
+    },
+    data: { postergadoAt },
+  });
+  if (updated.count !== 1) {
+    return { error: "La parada cambió mientras tanto. Actualizá la ruta." };
+  }
+
+  revalidatePath("/chofer");
+  revalidatePath(`/chofer/escaneo/${envio.codigo}`);
+  return { success: true as const, postergadoAt: postergadoAt.toISOString() };
 }
 
 export async function subscribeChoferPush(subscription: {

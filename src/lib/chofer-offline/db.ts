@@ -121,6 +121,15 @@ export async function listPendingDeliveries(): Promise<PendingDelivery[]> {
   return withStore(DELIVERY_STORE, "readonly", (s) => s.getAll());
 }
 
+/** Reescribe un item de la cola (mismo id). `notify: false` para cambios internos del sync. */
+export async function updatePendingDelivery(
+  item: PendingDelivery,
+  opts: { notify?: boolean } = {},
+) {
+  await withStore(DELIVERY_STORE, "readwrite", (s) => s.put(item));
+  if (opts.notify !== false) notifyChange();
+}
+
 export async function removePendingDelivery(id: string) {
   await withStore(DELIVERY_STORE, "readwrite", (s) => s.delete(id));
   notifyChange();
@@ -158,9 +167,13 @@ export async function getOfflineCounts() {
     listPendingDeliveries(),
     listPendingRouteStarts(),
   ]);
+  const failed = deliveries.filter((d) => d.status === "failed");
   return {
     gps: gps.length,
-    deliveries: deliveries.length,
+    /** Entregas que se siguen reintentando solas. */
+    deliveries: deliveries.length - failed.length,
+    /** Entregas rechazadas por el servidor (esperan que el chofer las descarte). */
+    failedDeliveries: failed.length,
     routeStarts: routeStarts.length,
   };
 }

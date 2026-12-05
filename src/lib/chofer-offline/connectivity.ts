@@ -21,7 +21,10 @@ export async function checkRealConnectivity(): Promise<boolean> {
 }
 
 export function isBrowserOnline() {
-  return typeof navigator !== "undefined" ? navigator.onLine : true;
+  // Node (SSR/tests) tiene `navigator` pero sin `onLine`.
+  return typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
+    ? navigator.onLine
+    : true;
 }
 
 /** Online según navegador + ping real cuando hace falta */

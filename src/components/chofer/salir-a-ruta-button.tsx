@@ -10,6 +10,7 @@ import {
   shouldUseOfflineQueue,
 } from "@/lib/chofer-offline/sync";
 import { dispatchRutaIniciadaLocal } from "@/lib/chofer-offline/route-cache";
+import { isLikelyNetworkError } from "@/lib/chofer-offline/utils";
 import { Truck } from "lucide-react";
 
 export function SalirARutaButton({
@@ -39,17 +40,31 @@ export function SalirARutaButton({
         return;
       }
 
-      const result = await salirARuta(rutaId);
-      if ("error" in result && result.error) {
+      let result: Awaited<ReturnType<typeof salirARuta>>;
+      try {
+        result = await salirARuta(rutaId);
+      } catch (err) {
+        // Solo un corte de red va a la cola; otro error se muestra.
+        if (!isLikelyNetworkError(err)) {
+          toast.error("No se pudo iniciar la ruta. Probá de nuevo.");
+          return;
+        }
         const q = await queueSalirARutaOffline();
         if ("error" in q && q.error) {
-          toast.error(result.error);
+          toast.error(q.error);
           return;
         }
         if (asignadoIds.length > 0) {
           dispatchRutaIniciadaLocal(asignadoIds);
         }
         toast.success("Sin señal estable — salida guardada en el celular");
+        return;
+      }
+
+      if ("error" in result && result.error) {
+        // Error de negocio (ej. no hay paradas por iniciar): no se encola.
+        toast.error(result.error);
+        router.refresh();
         return;
       }
 
