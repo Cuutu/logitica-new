@@ -20,6 +20,7 @@ import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
 import { EnvioParticularComercial } from "@/components/envios/envio-particular-comercial";
 import { CLIENTE_SYSTEM_KEY_PARTICULARES } from "@/lib/particulares/domain";
 import { ENVIOS_BASE_PATH, sanitizeVolverQuery } from "@/app/admin/envios/filtros";
+import { getDepositoLogistica } from "@/lib/logistica-deposito";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -39,7 +40,7 @@ export default async function EnvioDetailPage({
     ? `${ENVIOS_BASE_PATH}?${volverQuery}`
     : ENVIOS_BASE_PATH;
 
-  const [envio, zonas, mlEffects] = await Promise.all([
+  const [envio, zonas, mlEffects, deposito] = await Promise.all([
     prisma.envio.findFirst({
       where: { id, ...envioWhereLogistica(logisticaId) },
       select: {
@@ -108,6 +109,7 @@ export default async function EnvioDetailPage({
         effectKey: true,
       },
     }),
+    getDepositoLogistica(logisticaId),
   ]);
 
   if (!envio) notFound();
@@ -259,6 +261,8 @@ export default async function EnvioDetailPage({
             lng={envio.lng}
             label={envio.destinatario}
             estado={envio.estado}
+            direccion={envio.direccion}
+            centro={{ lat: deposito.lat, lng: deposito.lng }}
             height="280px"
           />
         </div>

@@ -6,7 +6,10 @@ import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
 import { previewOptimizarEnvios } from "@/app/admin/rutas/optimize-actions";
-import { formatRouteDistance } from "@/lib/route-optimize";
+import {
+  avisoParadasSinUbicacion,
+  formatRouteDistance,
+} from "@/lib/route-optimize";
 import { formatRoadDuration } from "@/lib/routing/osrm";
 
 type Props = {
@@ -54,6 +57,14 @@ export function OptimizarOrdenButton({
         );
       } else {
         toast.message("Orden ya era óptimo");
+      }
+
+      const aviso = avisoParadasSinUbicacion(result.sinUbicacion);
+      if (aviso) {
+        toast.warning(aviso.titulo, {
+          description: aviso.detalle,
+          duration: 10_000,
+        });
       }
     });
   }

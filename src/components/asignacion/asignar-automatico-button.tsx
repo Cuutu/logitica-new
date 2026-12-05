@@ -19,6 +19,41 @@ import {
 } from "@/app/admin/asignacion/actions";
 import { useAdminPanel } from "@/components/admin/admin-panel-context";
 import { cn } from "@/lib/utils";
+import {
+  ESTADO_POR_ASIGNAR,
+  envioDetailHref,
+  sinUbicacionHref,
+} from "@/app/admin/envios/filtros";
+
+/** Aviso para el operador: envíos que no se pudieron ubicar en el mapa. */
+function SinUbicacionAviso({ ids }: { ids: string[] }) {
+  const n = ids.length;
+  if (n === 0) return null;
+  const href =
+    n === 1
+      ? envioDetailHref(ids[0]!)
+      : sinUbicacionHref({ estado: ESTADO_POR_ASIGNAR });
+  return (
+    <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-sm">
+      <p className="font-medium text-amber-900 dark:text-amber-200">
+        {n === 1
+          ? "1 envío sin ubicación en el mapa"
+          : `${n} envíos sin ubicación en el mapa`}
+      </p>
+      <p className="mt-0.5 text-muted-foreground">
+        No pudimos ubicar {n === 1 ? "su dirección" : "sus direcciones"}, así
+        que {n === 1 ? "queda" : "quedan"} afuera de la asignación automática.
+        Corregí la dirección o marcá el punto a mano y volvé a intentar.
+      </p>
+      <Link
+        href={href}
+        className="mt-1 inline-flex font-medium text-primary hover:underline"
+      >
+        {n === 1 ? "Ver el envío" : "Ver envíos sin ubicación"}
+      </Link>
+    </div>
+  );
+}
 
 export function AsignarAutomaticoButton({
   envioIds,
@@ -113,7 +148,8 @@ export function AsignarAutomaticoButton({
           <DialogHeader className="border-b px-4 py-4 pr-12 text-left">
             <DialogTitle>Preview asignación</DialogTitle>
             <DialogDescription>
-              Revisá y confirmá. Sin GPS o fuera de territorio = quedan afuera.
+              Revisá y confirmá. Los envíos sin ubicación en el mapa o fuera
+              de los territorios quedan afuera.
             </DialogDescription>
           </DialogHeader>
 
@@ -123,14 +159,9 @@ export function AsignarAutomaticoButton({
                 <div className="space-y-2 text-sm text-muted-foreground">
                   <p>Nada para asignar.</p>
                   {preview.sinZona.length > 0 ? (
-                    <p>
-                      {preview.sinZona.length} envío
-                      {preview.sinZona.length === 1 ? "" : "s"} sin ubicación
-                      GPS (no se pudo geocodificar la dirección). Revisá las
-                      direcciones o configurá{" "}
-                      <code className="text-[11px]">GOOGLE_MAPS_API_KEY</code>.
-                    </p>
-                  ) : preview.sinRegla.length > 0 ? (
+                    <SinUbicacionAviso ids={preview.sinZona} />
+                  ) : null}
+                  {preview.sinRegla.length > 0 ? (
                     <p>
                       {preview.sinRegla.length} fuera de los territorios
                       dibujados.{" "}
@@ -141,7 +172,7 @@ export function AsignarAutomaticoButton({
                         Ajustar reglas
                       </Link>
                     </p>
-                  ) : (
+                  ) : preview.sinZona.length === 0 ? (
                     <p>
                       <Link
                         href="/admin/asignacion"
@@ -150,7 +181,7 @@ export function AsignarAutomaticoButton({
                         Configurar reglas
                       </Link>
                     </p>
-                  )}
+                  ) : null}
                 </div>
               ) : (
                 <ul className="space-y-2">
@@ -168,14 +199,13 @@ export function AsignarAutomaticoButton({
                 </ul>
               )}
 
-              {(preview.sinZona.length > 0 ||
-                preview.sinRegla.length > 0 ||
-                preview.overlap > 0) &&
+              {preview.asignaciones.length > 0 ? (
+                <SinUbicacionAviso ids={preview.sinZona} />
+              ) : null}
+
+              {(preview.sinRegla.length > 0 || preview.overlap > 0) &&
               preview.asignaciones.length > 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {preview.sinZona.length > 0
-                    ? `${preview.sinZona.length} sin coordenadas. `
-                    : ""}
                   {preview.sinRegla.length > 0
                     ? `${preview.sinRegla.length} fuera de territorios. `
                     : ""}
