@@ -156,10 +156,10 @@ export async function buildSeguimientoLiveData(
     mapa,
     cola,
     tienda: buildTiendaPublica(envio.cliente, envio.tipoOrigen),
-    entregaEstimada:
-      envio.estado === "ENTREGADO" || envio.estado === "CANCELADO"
-        ? null
-        : formatVentana(envio.ventanaDesde, envio.ventanaHasta),
+    // En estados finales la ventana ya no es una estimación útil.
+    entregaEstimada: enVivo
+      ? formatVentana(envio.ventanaDesde, envio.ventanaHasta)
+      : null,
     motivoFallido:
       envio.estado === "FALLIDO" ? motivoFallidoPublico(ultimoFallido?.nota) : null,
   };
