@@ -3,20 +3,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { History, CalendarDays } from "lucide-react";
-import type { EstadoEnvio } from "@/generated/prisma/client";
-import { ESTADO_ENVIO_LABELS, ESTADO_ENVIO_STYLE } from "@/lib/constants";
+import { ESTADO_ENVIO_STYLE } from "@/lib/constants";
+import {
+  CLIENTE_VISTA_INFO,
+  clienteVistaHref,
+  type ClienteVista,
+} from "@/lib/cliente-envios-filtros";
 import { cn } from "@/lib/utils";
-
-const ESTADOS: EstadoEnvio[] = ["PENDIENTE", "EN_CAMINO", "ENTREGADO"];
-
-type Counts = Partial<Record<EstadoEnvio, number>>;
 
 export function ClienteKpiFlip({
   hoy,
+  fecha,
   entregadosTotal,
   basePath = "/cliente/envios",
 }: {
-  hoy: Counts;
+  /** Una tarjeta por vista, en orden. */
+  hoy: { vista: ClienteVista; count: number }[];
+  /** Día de las tarjetas (YYYY-MM-DD, AR). */
+  fecha: string;
   entregadosTotal: number;
   basePath?: string;
 }) {
@@ -94,23 +98,25 @@ export function ClienteKpiFlip({
             />
           </Link>
         ) : (
-          <div className="grid grid-cols-3 gap-3">
-            {ESTADOS.map((estado) => {
-              const style = ESTADO_ENVIO_STYLE[estado];
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {hoy.map(({ vista, count }) => {
+              const info = CLIENTE_VISTA_INFO[vista];
+              const style = ESTADO_ENVIO_STYLE[info.color];
               return (
                 <Link
-                  key={estado}
-                  href={`${basePath}?estado=${estado}`}
+                  key={vista}
+                  href={clienteVistaHref(vista, fecha, basePath)}
+                  title={info.hint}
                   className="surface-card group min-w-0 p-2.5 transition-all hover:shadow-md sm:p-4"
                 >
                   <div className="flex items-start justify-between gap-1">
                     <span
                       className={cn(
-                        "truncate text-[9px] font-medium uppercase tracking-wide sm:text-xs",
+                        "truncate text-[10px] font-medium uppercase tracking-wide sm:text-xs",
                         style.text,
                       )}
                     >
-                      {ESTADO_ENVIO_LABELS[estado]}
+                      {info.label}
                     </span>
                     <span
                       className={cn(
@@ -120,7 +126,10 @@ export function ClienteKpiFlip({
                     />
                   </div>
                   <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight sm:mt-2 sm:text-3xl">
-                    {hoy[estado] ?? 0}
+                    {count}
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground sm:text-[11px]">
+                    {info.hint}
                   </p>
                 </Link>
               );

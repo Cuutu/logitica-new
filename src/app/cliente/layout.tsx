@@ -6,6 +6,7 @@ import { requireCliente } from "@/lib/session";
 import { signOut } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { ClienteGlassBottomNav } from "@/components/cliente/cliente-glass-bottom-nav";
+import { countPedidosPendientesRevision } from "@/lib/cliente-pedidos-pendientes";
 
 export const metadata: Metadata = {
   title: "Portal cliente — tukit",
@@ -30,10 +31,13 @@ export default async function ClienteLayout({
   children: React.ReactNode;
 }) {
   const session = await requireCliente();
-  const cliente = await prisma.cliente.findUnique({
-    where: { id: session.user.clienteId! },
-    select: { nombre: true },
-  });
+  const [cliente, pedidosPendientes] = await Promise.all([
+    prisma.cliente.findUnique({
+      where: { id: session.user.clienteId! },
+      select: { nombre: true },
+    }),
+    countPedidosPendientesRevision(session.user.clienteId!),
+  ]);
 
   return (
     <div className="dark min-h-dvh bg-background text-foreground">
@@ -80,7 +84,7 @@ export default async function ClienteLayout({
         {children}
       </main>
 
-      <ClienteGlassBottomNav />
+      <ClienteGlassBottomNav pedidosPendientes={pedidosPendientes} />
     </div>
   );
 }

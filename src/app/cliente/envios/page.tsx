@@ -12,10 +12,20 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DEFAULT_PAGE_SIZE, paginationMeta, parsePage } from "@/lib/pagination";
 import { Plus } from "lucide-react";
-import type { EstadoEnvio } from "@/generated/prisma/client";
+import {
+  buildClienteEnviosWhere,
+  parseClienteEnviosFiltros,
+} from "@/lib/cliente-envios-filtros";
+import { ClienteEnviosVistaBar } from "@/components/cliente/cliente-envios-vista-bar";
 
 type PageProps = {
-  searchParams: Promise<{ estado?: string; q?: string; page?: string }>;
+  searchParams: Promise<{
+    estado?: string;
+    q?: string;
+    page?: string;
+    vista?: string;
+    fecha?: string;
+  }>;
 };
 
 export default async function ClienteEnviosPage({ searchParams }: PageProps) {
@@ -24,25 +34,8 @@ export default async function ClienteEnviosPage({ searchParams }: PageProps) {
   const clienteId = session.user.clienteId!;
   const page = parsePage(params.page);
 
-  const where: {
-    clienteId: string;
-    estado?: EstadoEnvio;
-    OR?: Array<{
-      destinatario?: { contains: string; mode: "insensitive" };
-      direccion?: { contains: string; mode: "insensitive" };
-      codigo?: { contains: string; mode: "insensitive" };
-    }>;
-  } = { clienteId };
-
-  if (params.estado) where.estado = params.estado as EstadoEnvio;
-  if (params.q?.trim()) {
-    const q = params.q.trim();
-    where.OR = [
-      { destinatario: { contains: q, mode: "insensitive" } },
-      { direccion: { contains: q, mode: "insensitive" } },
-      { codigo: { contains: q, mode: "insensitive" } },
-    ];
-  }
+  const filtros = parseClienteEnviosFiltros(params);
+  const where = buildClienteEnviosWhere(clienteId, filtros);
 
   const total = await prisma.envio.count({ where });
   const meta = paginationMeta(total, page, DEFAULT_PAGE_SIZE);
@@ -84,6 +77,16 @@ export default async function ClienteEnviosPage({ searchParams }: PageProps) {
           <ClienteExportEnviosButton />
         </Suspense>
       </div>
+
+      {filtros.vista ? (
+        <Suspense fallback={null}>
+          <ClienteEnviosVistaBar
+            basePath="/cliente/envios"
+            vista={filtros.vista}
+            fecha={filtros.fecha}
+          />
+        </Suspense>
+      ) : null}
 
       <Suspense
         fallback={

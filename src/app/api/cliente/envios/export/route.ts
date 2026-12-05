@@ -3,6 +3,10 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ESTADO_ENVIO_LABELS, ENVIO_ORIGEN_LABELS } from "@/lib/constants";
 import { buildCsv, csvResponse, formatCsvDate } from "@/lib/csv";
+import {
+  buildClienteEnviosWhere,
+  parseClienteEnviosFiltros,
+} from "@/lib/cliente-envios-filtros";
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -11,13 +15,16 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const estado = searchParams.get("estado");
+  // Mismos filtros que /cliente/envios (estado, búsqueda, vista del día).
+  const filtros = parseClienteEnviosFiltros({
+    estado: searchParams.get("estado") ?? undefined,
+    q: searchParams.get("q") ?? undefined,
+    vista: searchParams.get("vista") ?? undefined,
+    fecha: searchParams.get("fecha") ?? undefined,
+  });
 
   const envios = await prisma.envio.findMany({
-    where: {
-      clienteId: session.user.clienteId,
-      ...(estado ? { estado: estado as never } : {}),
-    },
+    where: buildClienteEnviosWhere(session.user.clienteId, filtros),
     orderBy: { createdAt: "desc" },
   });
 

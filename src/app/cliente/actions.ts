@@ -26,6 +26,14 @@ import {
 import { backfillEnvioCoords } from "@/lib/import-geocode";
 import { parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
 import type { SpreadsheetEnvioRow } from "@/lib/import-spreadsheet";
+import { logAudit } from "@/lib/audit";
+import { puedeEditarEnvioCliente } from "@/lib/cliente-envio-detalle";
+import {
+  cambioUbicacion,
+  normalizarEdicionEnvioCliente,
+  textoGeocodificar,
+  type EdicionEnvioClienteInput,
+} from "@/lib/cliente-envio-edicion";
 
 const NO_AI_KEY_MSG =
   "No se pudo leer el archivo ahora. Probá de nuevo en un momento.";
@@ -99,6 +107,182 @@ export async function createEnvioCliente(input: CreateEnvioClienteInput) {
   backfillEnvioCoords([envio.id]);
   void import("@/lib/notifications/envio").then((m) => m.notifyEnvioCreadoAsync(envio.id));
   return { success: true, envioId: envio.id };
+}
+
+function revalidateEnvioCliente(envioId: string, codigo: string) {
+  revalidatePath("/cliente");
+  revalidatePath("/cliente/envios");
+  revalidatePath(`/cliente/envios/${envioId}`);
+  revalidatePath(`/seguimiento/${codigo}`);
+  revalidatePath("/admin/envios");
+  revalidatePath(`/admin/envios/${envioId}`);
+  revalidatePath("/admin/inicio");
+  revalidatePath("/admin");
+}
+
+/** Envío del cliente de la sesión (nunca de otra tienda) + datos para editar. */
+async function findEnvioDelCliente(clienteId: string, envioId: string) {
+  if (!envioId) return null;
+  return prisma.envio.findFirst({
+    where: { id: envioId, clienteId },
+    select: {
+      id: true,
+      codigo: true,
+      estado: true,
+      rutaId: true,
+      direccion: true,
+      localidad: true,
+      lat: true,
+      lng: true,
+      zonaId: true,
+      zonaManual: true,
+      cliente: { select: { logisticaId: true } },
+    },
+  });
+}
+
+const ENVIO_YA_NO_EDITABLE =
+  "El envío cambió mientras lo editabas (por ejemplo, ya lo asignaron a una ruta). Recargá la página.";
+
+/**
+ * Editar un envío propio mientras está PENDIENTE y sin ruta.
+ * Si cambia la dirección o la localidad, se vuelve a geocodificar y se recalcula la zona.
+ */
+export async function updateEnvioPendienteCliente(input: EdicionEnvioClienteInput) {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+
+  const existing = await findEnvioDelCliente(clienteId, input.id);
+  if (!existing) return { error: "Envío no encontrado" };
+
+  const permitido = puedeEditarEnvioCliente(existing);
+  if (!permitido.ok) return { error: permitido.motivo };
+
+  const parsed = normalizarEdicionEnvioCliente(input);
+  if (!parsed.ok) return { error: parsed.error };
+  const data = parsed.data;
+
+  const ubicacionCambio = cambioUbicacion(existing, data);
+  let ubicacion: {
+    lat: number | null;
+    lng: number | null;
+    zonaId: string | null;
+    zonaManual: boolean;
+    barrio?: null;
+  } = {
+    lat: existing.lat,
+    lng: existing.lng,
+    zonaId: existing.zonaId,
+    zonaManual: existing.zonaManual,
+  };
+
+  if (ubicacionCambio) {
+    // Igual que la carga manual: coords de la sugerencia elegida o geocode.
+    const coords =
+      data.coords ??
+      (await geocodeAddress(textoGeocodificar(data.direccion, data.localidad)));
+    const { resolveZonaIdForNewEnvio } = await import("@/lib/zonas/assign");
+    const zona = await resolveZonaIdForNewEnvio({
+      logisticaId: existing.cliente.logisticaId,
+      direccion: data.direccion,
+      lat: coords?.lat,
+      lng: coords?.lng,
+    });
+    ubicacion = {
+      lat: coords?.lat ?? null,
+      lng: coords?.lng ?? null,
+      zonaId: zona.zonaId,
+      zonaManual: zona.zonaManual,
+      // El barrio anterior ya no aplica; lo recalcula el backfill.
+      barrio: null,
+    };
+  }
+
+  // Condicional: si mientras tanto lo asignaron a una ruta, no se pisa.
+  const res = await prisma.envio.updateMany({
+    where: { id: existing.id, clienteId, estado: "PENDIENTE", rutaId: null },
+    data: {
+      destinatario: data.destinatario,
+      telefono: data.telefono,
+      email: data.email,
+      direccion: data.direccion,
+      localidad: data.localidad,
+      notasEntrega: data.notasEntrega,
+      ventanaDesde: data.ventanaDesde,
+      ventanaHasta: data.ventanaHasta,
+      // Ventana nueva → la alerta push al chofer se puede volver a disparar.
+      ventanaAlertSentAt: null,
+      ...ubicacion,
+    },
+  });
+  if (res.count === 0) return { error: ENVIO_YA_NO_EDITABLE };
+
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: existing.cliente.logisticaId,
+    accion: "EDITAR",
+    entidad: "Envio",
+    entidadId: existing.id,
+    detalle: `Portal cliente: ${data.destinatario}`,
+  }).catch((e) => console.error("[updateEnvioPendienteCliente:audit]", e));
+
+  if (ubicacionCambio) backfillEnvioCoords([existing.id]);
+
+  revalidateEnvioCliente(existing.id, existing.codigo);
+  if (ubicacionCambio) revalidatePath("/admin/mapa");
+  return { success: true as const };
+}
+
+/** Cancelar un envío propio mientras está PENDIENTE y sin ruta. */
+export async function cancelarEnvioPendienteCliente(input: {
+  id: string;
+  motivo?: string;
+}) {
+  const session = await requireCliente();
+  const clienteId = session.user.clienteId!;
+
+  const existing = await findEnvioDelCliente(clienteId, input.id);
+  if (!existing) return { error: "Envío no encontrado" };
+
+  const permitido = puedeEditarEnvioCliente(existing);
+  if (!permitido.ok) return { error: permitido.motivo };
+
+  const motivo = input.motivo?.trim().slice(0, 300) || null;
+  const nota = motivo
+    ? `Cancelado por la tienda: ${motivo}`
+    : "Cancelado por la tienda";
+
+  const cancelado = await prisma.$transaction(async (tx) => {
+    const res = await tx.envio.updateMany({
+      where: { id: existing.id, clienteId, estado: "PENDIENTE", rutaId: null },
+      data: {
+        estado: "CANCELADO",
+        canceladoAt: new Date(),
+        canceladoMotivo: motivo ?? "Cancelado por la tienda",
+        canceladoOrigen: "PORTAL",
+        orden: null,
+      },
+    });
+    if (res.count === 0) return false;
+    await tx.eventoEnvio.create({
+      data: { envioId: existing.id, estado: "CANCELADO", nota },
+    });
+    return true;
+  });
+  if (!cancelado) return { error: ENVIO_YA_NO_EDITABLE };
+
+  await logAudit({
+    userId: session.user.id,
+    logisticaId: existing.cliente.logisticaId,
+    accion: "CANCELAR",
+    entidad: "Envio",
+    entidadId: existing.id,
+    detalle: `Portal cliente: ${nota}`,
+  }).catch((e) => console.error("[cancelarEnvioPendienteCliente:audit]", e));
+
+  revalidateEnvioCliente(existing.id, existing.codigo);
+  revalidatePath("/admin/mapa");
+  return { success: true as const };
 }
 
 export async function getClienteDashboardStats(clienteId: string) {
