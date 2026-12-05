@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { todayRangeAr } from "@/lib/timezone-ar";
+import { startOfTodayAr, todayRangeAr } from "@/lib/timezone-ar";
 import {
   AVISO_PROXIMO_PARADAS,
   seleccionarAvisosProximos,
@@ -79,8 +79,15 @@ export async function avisarParadasProximas(
   if (rutas.length === 0) return { avisados: [] };
 
   const rutaIds = rutas.map((r) => r.id);
+  // Igual que la lista del chofer: una postergación de un día anterior no cuenta.
+  const inicioHoy = startOfTodayAr(now);
   const paradas = rutas.flatMap((r) =>
-    r.envios.map((e) => ({ ...e, rutaCreatedAt: r.createdAt })),
+    r.envios.map((e) => ({
+      ...e,
+      postergadoAt:
+        e.postergadoAt && e.postergadoAt >= inicioHoy ? e.postergadoAt : null,
+      rutaCreatedAt: r.createdAt,
+    })),
   );
 
   const seleccion = seleccionarAvisosProximos(

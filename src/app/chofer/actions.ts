@@ -165,11 +165,13 @@ export async function salirARuta(rutaId?: string) {
     }
   });
 
-  const { notifyEnvioEnCaminoAsync } = await import("@/lib/notifications/envio");
-  for (const envio of pendientesAntes) {
-    if (iniciados.includes(envio.id)) {
-      notifyEnvioEnCaminoAsync(envio.id);
-    }
+  // No se avisa a todas las paradas al salir: solo a las próximas (el resto,
+  // a medida que el chofer avanza). Ver avisarParadasProximas.
+  if (iniciados.length > 0) {
+    const { avisarParadasProximasAsync } = await import(
+      "@/lib/notifications/paradas-proximas"
+    );
+    avisarParadasProximasAsync(choferId);
   }
 
   for (const envio of pendientesAntes) {
@@ -350,6 +352,13 @@ export async function marcarEvento(input: {
     notifyEnvioFallidoAsync(input.envioId, input.nota);
   }
 
+  {
+    const { avisarParadasProximasAsync } = await import(
+      "@/lib/notifications/paradas-proximas"
+    );
+    avisarParadasProximasAsync(envio.ruta.choferId);
+  }
+
   const rutaFinalizada = await maybeFinalizeRutaIfCompleta(envio.ruta.id);
 
   revalidatePath("/chofer");
@@ -405,6 +414,11 @@ export async function postergarParada(envioId: string) {
   if (updated.count !== 1) {
     return { error: "La parada cambió mientras tanto. Actualizá la ruta." };
   }
+
+  const { avisarParadasProximasAsync } = await import(
+    "@/lib/notifications/paradas-proximas"
+  );
+  avisarParadasProximasAsync(envio.ruta.choferId);
 
   revalidatePath("/chofer");
   revalidatePath(`/chofer/escaneo/${envio.codigo}`);

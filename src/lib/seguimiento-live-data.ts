@@ -10,7 +10,7 @@ import {
 } from "@/lib/seguimiento-publico";
 import { buildTiendaPublica } from "@/lib/seguimiento-tienda";
 import { formatVentana } from "@/lib/email/templates/utils";
-import { todayRangeAr } from "@/lib/timezone-ar";
+import { startOfTodayAr, todayRangeAr } from "@/lib/timezone-ar";
 import type { SeguimientoLiveData } from "@/lib/seguimiento-types";
 
 /**
@@ -94,8 +94,15 @@ async function loadColaChofer(
       },
     },
   });
+  // Igual que la lista del chofer: una postergación de un día anterior no cuenta.
+  const inicioHoy = startOfTodayAr();
   return rutas.flatMap((r) =>
-    r.envios.map((e) => ({ ...e, rutaCreatedAt: r.createdAt })),
+    r.envios.map((e) => ({
+      ...e,
+      postergadoAt:
+        e.postergadoAt && e.postergadoAt >= inicioHoy ? e.postergadoAt : null,
+      rutaCreatedAt: r.createdAt,
+    })),
   );
 }
 
