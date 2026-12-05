@@ -44,6 +44,12 @@ import {
   SPREADSHEET_COLUMNS_HINT,
   type SpreadsheetEnvioRow,
 } from "@/lib/import-spreadsheet";
+import {
+  GUIA_IMPORTAR_PATH,
+  GUIA_TIENDA_IMPORTAR_PATH,
+  PLANTILLA_CSV_PATH,
+  PLANTILLA_TIENDA_CSV_PATH,
+} from "@/lib/onboarding/kit";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -279,9 +285,12 @@ export function ImportarExcelDialog({
         <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
           <DialogTitle>Importar envíos desde Excel</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed sm:text-sm">
-            .xlsx, .xls o .csv — {SPREADSHEET_COLUMNS_HINT}{" "}
+            .xlsx, .xls o .csv —{" "}
+            {mode === "cliente"
+              ? "columnas: destinatario, telefono, email, direccion"
+              : SPREADSHEET_COLUMNS_HINT}{" "}
             <a
-              href="/ayuda/plantilla-envios.csv"
+              href={mode === "cliente" ? PLANTILLA_TIENDA_CSV_PATH : PLANTILLA_CSV_PATH}
               className="font-medium text-primary underline-offset-2 hover:underline"
               download
             >
@@ -289,7 +298,7 @@ export function ImportarExcelDialog({
             </a>
             {" · "}
             <a
-              href="/ayuda/importar-csv"
+              href={mode === "cliente" ? GUIA_TIENDA_IMPORTAR_PATH : GUIA_IMPORTAR_PATH}
               target="_blank"
               rel="noreferrer"
               className="font-medium text-primary underline-offset-2 hover:underline"

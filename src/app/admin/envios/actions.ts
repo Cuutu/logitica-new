@@ -882,7 +882,14 @@ export async function reprogramarEnvios(input: ReprogramarEnviosInput) {
       for (let i = 0; i < ids.length; i++) {
         await tx.envio.update({
           where: { id: ids[i]! },
-          data: { estado, rutaId, orden: maxOrden + i + 1 },
+          // Ruta nueva: se olvida "reintentar más tarde" y el aviso de cercanía anterior.
+          data: {
+            estado,
+            rutaId,
+            orden: maxOrden + i + 1,
+            postergadoAt: null,
+            avisoProximoAt: null,
+          },
         });
       }
 
@@ -1025,6 +1032,8 @@ async function assignEnvioToChoferRuta(
       estado,
       rutaId,
       orden: maxOrden + 1,
+      postergadoAt: null,
+      avisoProximoAt: null,
     },
   });
 
@@ -1061,6 +1070,8 @@ async function assignEnviosToChoferRuta(
           estado,
           rutaId,
           orden: maxOrden + i + 1,
+          postergadoAt: null,
+          avisoProximoAt: null,
         },
       });
       if (estado === "EN_CAMINO") {

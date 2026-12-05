@@ -73,6 +73,8 @@ export async function createRuta(input: {
           rutaId: ruta.id,
           orden: index + 1,
           estado: "ASIGNADO",
+          postergadoAt: null,
+          avisoProximoAt: null,
         },
       }),
     ),
