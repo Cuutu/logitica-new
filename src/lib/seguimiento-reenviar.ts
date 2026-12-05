@@ -10,6 +10,7 @@ import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
 import { sendWhatsAppForKind } from "@/lib/whatsapp/client";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import type { EstadoEnvio } from "@/generated/prisma/client";
+import { buildTiendaPublica } from "@/lib/seguimiento-tienda";
 
 const ACTIVE: EstadoEnvio[] = [
   "PENDIENTE",
@@ -32,6 +33,8 @@ type EnvioHit = {
   notasEntrega: string | null;
   createdAt: Date;
   updatedAt: Date;
+  tipoOrigen: "CLIENTE" | "PARTICULAR";
+  cliente: { nombre: string; systemKey: string | null };
 };
 
 function firstName(nombre: string) {
@@ -76,6 +79,8 @@ async function findByEmail(email: string): Promise<EnvioHit[]> {
       notasEntrega: true,
       createdAt: true,
       updatedAt: true,
+      tipoOrigen: true,
+      cliente: { select: { nombre: true, systemKey: true } },
     },
   });
 }
@@ -104,6 +109,8 @@ async function findByTelefono(telefonoRaw: string): Promise<EnvioHit[]> {
       notasEntrega: true,
       createdAt: true,
       updatedAt: true,
+      tipoOrigen: true,
+      cliente: { select: { nombre: true, systemKey: true } },
     },
   });
 
@@ -118,6 +125,7 @@ function toEmailCtx(envio: EnvioHit): EnvioEmailContext {
     codigo: envio.codigo,
     direccion: envio.direccion,
     trackingUrl: buildTrackingUrl(envio.codigo),
+    tiendaNombre: buildTiendaPublica(envio.cliente, envio.tipoOrigen)?.nombre ?? null,
     ventanaDesde: envio.ventanaDesde,
     ventanaHasta: envio.ventanaHasta,
     notasEntrega: envio.notasEntrega,

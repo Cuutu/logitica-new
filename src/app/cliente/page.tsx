@@ -1,13 +1,22 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ChevronRight, Package } from "lucide-react";
+import { ChevronRight, Inbox, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireCliente } from "@/lib/session";
 import {
   getClientePaquetesHoy,
   searchClienteEnvios,
 } from "@/lib/cliente-paquetes-hoy";
-import { todayRange } from "@/lib/rutas/chofer-dia";
+import {
+  buildClienteEnviosWhere,
+  CLIENTE_VISTAS,
+} from "@/lib/cliente-envios-filtros";
+import { AR_TZ, dateKeyAr } from "@/lib/timezone-ar";
+import {
+  countPedidosPendientesRevision,
+  textoPedidosEsperando,
+} from "@/lib/cliente-pedidos-pendientes";
+import { buttonVariants } from "@/components/ui/button";
 import { InicioSearchBar } from "@/components/admin/inicio-search-bar";
 import { ClienteInicioQuickActions } from "@/components/cliente/cliente-inicio-quick-actions";
 import { ClientePaquetesHoy } from "@/components/cliente/cliente-paquetes-hoy";
@@ -15,7 +24,6 @@ import { ClienteKpiFlip } from "@/components/cliente/cliente-kpi-flip";
 import { EstadoBadge } from "@/components/envios/estado-badge";
 import { EnvioNumeroBadge } from "@/components/cliente/envio-codigo-actions";
 import { PageHeader } from "@/components/admin/page-header";
-import type { EstadoEnvio } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
 
 type PageProps = {
@@ -24,6 +32,7 @@ type PageProps = {
 
 function formatDate(date: Date) {
   return new Intl.DateTimeFormat("es-AR", {
+    timeZone: AR_TZ,
     day: "2-digit",
     month: "short",
     hour: "2-digit",
@@ -31,47 +40,28 @@ function formatDate(date: Date) {
   }).format(new Date(date));
 }
 
+/**
+ * Tarjetas del día: cada una cuenta con el mismo `where` que usa
+ * /cliente/envios al tocarla (ver cliente-envios-filtros.ts).
+ */
 async function getClienteKpiCounts(clienteId: string) {
-  const today = todayRange();
+  const fecha = dateKeyAr();
 
-  const [pendienteHoy, enCaminoHoy, entregadoHoy, entregadosTotal] =
-    await Promise.all([
-      // Sin chofer / sin ruta — coincide con “Sin asignar” de paquetes hoy.
-      prisma.envio.count({
-        where: {
-          clienteId,
-          rutaId: null,
-          estado: { in: ["PENDIENTE", "REPROGRAMADO"] },
-        },
-      }),
-      // Ya en ruta de hoy (asignados o en calle) — aún no entregados/fallidos.
-      prisma.envio.count({
-        where: {
-          clienteId,
-          ruta: { fecha: today },
-          estado: { in: ["PENDIENTE", "ASIGNADO", "EN_CAMINO", "REPROGRAMADO"] },
-        },
-      }),
-      prisma.envio.count({
-        where: {
-          clienteId,
-          estado: "ENTREGADO",
-          updatedAt: today,
-        },
-      }),
-      prisma.envio.count({
-        where: { clienteId, estado: "ENTREGADO" },
-      }),
-    ]);
+  const [porVista, entregadosTotal] = await Promise.all([
+    Promise.all(
+      CLIENTE_VISTAS.map(async (vista) => ({
+        vista,
+        count: await prisma.envio.count({
+          where: buildClienteEnviosWhere(clienteId, { vista, fecha }),
+        }),
+      })),
+    ),
+    prisma.envio.count({
+      where: buildClienteEnviosWhere(clienteId, { estado: "ENTREGADO", fecha }),
+    }),
+  ]);
 
-  return {
-    hoy: {
-      PENDIENTE: pendienteHoy,
-      EN_CAMINO: enCaminoHoy,
-      ENTREGADO: entregadoHoy,
-    } satisfies Partial<Record<EstadoEnvio, number>>,
-    entregadosTotal,
-  };
+  return { fecha, hoy: porVista, entregadosTotal };
 }
 
 export default async function ClienteDashboardPage({ searchParams }: PageProps) {
@@ -80,17 +70,19 @@ export default async function ClienteDashboardPage({ searchParams }: PageProps) 
   const { q: rawQ } = await searchParams;
   const q = rawQ?.trim() ?? "";
 
-  const [cliente, kpi, paquetesHoy, searchHits] = await Promise.all([
-    prisma.cliente.findUnique({
-      where: { id: clienteId },
-      select: { nombre: true },
-    }),
-    getClienteKpiCounts(clienteId),
-    getClientePaquetesHoy(clienteId),
-    q.length >= 2
-      ? searchClienteEnvios(clienteId, q)
-      : Promise.resolve([]),
-  ]);
+  const [cliente, kpi, paquetesHoy, searchHits, pedidosPendientes] =
+    await Promise.all([
+      prisma.cliente.findUnique({
+        where: { id: clienteId },
+        select: { nombre: true },
+      }),
+      getClienteKpiCounts(clienteId),
+      getClientePaquetesHoy(clienteId),
+      q.length >= 2
+        ? searchClienteEnvios(clienteId, q)
+        : Promise.resolve([]),
+      countPedidosPendientesRevision(clienteId),
+    ]);
 
   const hasQuery = q.length >= 2;
   const emptySearch = hasQuery && searchHits.length === 0;
@@ -103,6 +95,29 @@ export default async function ClienteDashboardPage({ searchParams }: PageProps) 
       />
 
       <div className="space-y-4">
+        {pedidosPendientes > 0 ? (
+          <div className="surface-card flex flex-wrap items-center justify-between gap-3 border-primary/30 bg-primary/5 p-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                <Inbox className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="font-semibold leading-tight">
+                  {textoPedidosEsperando(pedidosPendientes)}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Revisalos y mandalos a la logística para que salgan.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/cliente/integraciones"
+              className={cn(buttonVariants({ size: "sm" }), "min-h-10")}
+            >
+              Revisar
+            </Link>
+          </div>
+        ) : null}
         <ClienteInicioQuickActions />
         <Suspense
           fallback={
@@ -117,6 +132,7 @@ export default async function ClienteDashboardPage({ searchParams }: PageProps) 
         </Suspense>
         <ClienteKpiFlip
           hoy={kpi.hoy}
+          fecha={kpi.fecha}
           entregadosTotal={kpi.entregadosTotal}
           basePath="/cliente/envios"
         />

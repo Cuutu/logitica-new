@@ -17,7 +17,14 @@ const SHORT: Record<string, string> = {
   ENTREGADO: "Entregado",
 };
 
-export function TrackingStepper({ estadoActual }: { estadoActual: EstadoEnvio }) {
+export function TrackingStepper({
+  estadoActual,
+  detail,
+}: {
+  estadoActual: EstadoEnvio;
+  /** Reemplaza el texto genérico (ej. FALLIDO nombrando a la tienda). */
+  detail?: string;
+}) {
   if (
     estadoActual === "FALLIDO" ||
     estadoActual === "REPROGRAMADO" ||
@@ -38,12 +45,16 @@ export function TrackingStepper({ estadoActual }: { estadoActual: EstadoEnvio })
         <p
           className={cn(
             "text-sm font-semibold",
-            estadoActual === "FALLIDO" ? "text-red-300" : "text-amber-200",
+            estadoActual === "FALLIDO"
+              ? "text-red-300"
+              : estadoActual === "CANCELADO"
+                ? "text-zinc-200"
+                : "text-amber-200",
           )}
         >
           {copy.label}
         </p>
-        <p className="mt-1 text-xs text-white/55">{copy.detail}</p>
+        <p className="mt-1 text-xs text-white/55">{detail ?? copy.detail}</p>
       </div>
     );
   }

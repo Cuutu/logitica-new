@@ -73,7 +73,9 @@ export default async function ClienteCuentaPage() {
           <h2 className="font-semibold">Contacto de la empresa</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Mail y teléfono para que la logística y los avisos de envío te
-            encuentren. No es el usuario de login.
+            encuentren. No es el usuario de login. Tus compradores los ven en
+            el seguimiento del envío, junto con tu nombre y logo, para
+            contactarte.
           </p>
         </div>
         <ClienteContactoForm

@@ -3,7 +3,7 @@ import type { SeguimientoMapa } from "@/lib/live-types";
 import { sortParadasMerged } from "@/lib/rutas/chofer-dia";
 
 const MAPA_ESTADOS: EstadoEnvio[] = ["ASIGNADO", "EN_CAMINO"];
-const TERMINADO: EstadoEnvio[] = ["ENTREGADO", "FALLIDO", "REPROGRAMADO"];
+const TERMINADO: EstadoEnvio[] = ["ENTREGADO", "FALLIDO", "REPROGRAMADO", "CANCELADO"];
 const CHOFER_STALE_MS = 3 * 60 * 60 * 1000;
 
 type EnvioMapaInput = {

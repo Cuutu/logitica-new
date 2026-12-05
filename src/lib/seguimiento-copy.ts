@@ -23,7 +23,8 @@ export const SEGUIMIENTO_STATUS_COPY: Record<
   },
   FALLIDO: {
     label: "No se pudo entregar",
-    detail: "Hubo un problema en la entrega. La tienda te va a contactar.",
+    // Con tienda conocida se usa fallidoDetalleConTienda (seguimiento-tienda.ts).
+    detail: "Hubo un problema en la entrega. Te van a contactar para coordinar una nueva entrega.",
   },
   REPROGRAMADO: {
     label: "Reprogramado",

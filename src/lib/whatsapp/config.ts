@@ -19,11 +19,26 @@ export function whatsAppTemplateLanguage() {
   return process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "es_AR";
 }
 
-export function templateName(
-  kind: "en_camino" | "entregado" | "fallido" | "seguimiento",
-) {
+export type WhatsAppTemplateKind =
+  | "en_camino"
+  | "proximo"
+  | "entregado"
+  | "fallido"
+  | "seguimiento";
+
+export function templateName(kind: WhatsAppTemplateKind) {
   const testTemplate = process.env.WHATSAPP_TEST_TEMPLATE?.trim();
   if (testTemplate) return testTemplate;
+
+  if (kind === "proximo") {
+    // Mismos parámetros que en_camino ({{1}} nombre, {{2}} link): si no hay
+    // plantilla propia aprobada en Meta, se reutiliza la de "en camino".
+    return (
+      process.env.WHATSAPP_TEMPLATE_PROXIMO?.trim() ||
+      process.env.WHATSAPP_TEMPLATE_EN_CAMINO?.trim() ||
+      ""
+    );
+  }
 
   if (kind === "seguimiento") {
     return (

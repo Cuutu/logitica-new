@@ -44,8 +44,8 @@ export default async function ClienteIntegracionesPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Mis tiendas"
-        description="Pedidos de la tienda llegan a la bandeja — vos elegís cuáles mandar a logística"
+        title="Pedidos"
+        description="Los pedidos de tus tiendas conectadas llegan a la bandeja — vos elegís cuáles mandar a logística"
       />
 
       {connected ? (

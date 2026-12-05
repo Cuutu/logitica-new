@@ -13,6 +13,7 @@ import { EstadoBadge } from "@/components/envios/estado-badge";
 import { EnvioNumeroBadge } from "@/components/cliente/envio-codigo-actions";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { ChevronRight } from "lucide-react";
+import { AR_TZ } from "@/lib/timezone-ar";
 
 type EnvioRow = {
   id: string;
@@ -26,6 +27,7 @@ type EnvioRow = {
 
 function formatDate(date: Date) {
   return new Intl.DateTimeFormat("es-AR", {
+    timeZone: AR_TZ,
     day: "2-digit",
     month: "short",
     hour: "2-digit",
