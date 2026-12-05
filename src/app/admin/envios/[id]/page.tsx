@@ -19,15 +19,25 @@ import { formatNumeroEnvio } from "@/lib/etiquetas/format";
 import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
 import { EnvioParticularComercial } from "@/components/envios/envio-particular-comercial";
 import { CLIENTE_SYSTEM_KEY_PARTICULARES } from "@/lib/particulares/domain";
+import { ENVIOS_BASE_PATH, sanitizeVolverQuery } from "@/app/admin/envios/filtros";
 
 type PageProps = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ volver?: string | string[] }>;
 };
 
-export default async function EnvioDetailPage({ params }: PageProps) {
+export default async function EnvioDetailPage({
+  params,
+  searchParams,
+}: PageProps) {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
   const { id } = await params;
+  // "← Volver" al listado con los mismos filtros/página (whitelist de claves).
+  const volverQuery = sanitizeVolverQuery((await searchParams).volver);
+  const volverHref = volverQuery
+    ? `${ENVIOS_BASE_PATH}?${volverQuery}`
+    : ENVIOS_BASE_PATH;
 
   const [envio, zonas, mlEffects] = await Promise.all([
     prisma.envio.findFirst({
@@ -112,7 +122,7 @@ export default async function EnvioDetailPage({ params }: PageProps) {
     <div className="space-y-5">
       <div className="space-y-3">
         <Link
-          href="/admin/envios"
+          href={volverHref}
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
           prefetch={false}
         >

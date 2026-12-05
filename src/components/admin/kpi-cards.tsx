@@ -2,13 +2,12 @@ import Link from "next/link";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { ESTADO_ENVIO_LABELS, ESTADO_ENVIO_STYLE } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { kpiEstadoHref } from "@/app/admin/envios/filtros";
 
 type KpiCardsProps = {
   counts: Record<EstadoEnvio, number> | Partial<Record<EstadoEnvio, number>>;
   activeEstado?: EstadoEnvio;
   estados?: EstadoEnvio[];
-  /** Prefijo de ruta para filtrar por estado (default admin) */
-  basePath?: string;
 };
 
 const KPI_ESTADOS: EstadoEnvio[] = [
@@ -18,11 +17,21 @@ const KPI_ESTADOS: EstadoEnvio[] = [
   "FALLIDO",
 ];
 
+/**
+ * Cada KPI linkea al listado con el MISMO criterio que su número:
+ * Entregado cuenta solo hoy (por último cambio) → abre Envíos filtrado por hoy;
+ * el resto son stock (todos los de ese estado) → solo filtra por estado.
+ */
+function kpiLabel(estado: EstadoEnvio) {
+  return estado === "ENTREGADO"
+    ? `${ESTADO_ENVIO_LABELS[estado]} hoy`
+    : ESTADO_ENVIO_LABELS[estado];
+}
+
 export function KpiCards({
   counts,
   activeEstado,
   estados = KPI_ESTADOS,
-  basePath = "/admin/envios",
 }: KpiCardsProps) {
   return (
     <div
@@ -33,7 +42,7 @@ export function KpiCards({
     >
       {estados.map((estado) => {
         const style = ESTADO_ENVIO_STYLE[estado];
-        const href = `${basePath}?estado=${estado}`;
+        const href = kpiEstadoHref(estado);
         const active = activeEstado === estado;
 
         return (
@@ -52,7 +61,7 @@ export function KpiCards({
                   style.text,
                 )}
               >
-                {ESTADO_ENVIO_LABELS[estado]}
+                {kpiLabel(estado)}
               </span>
               <span
                 className={cn(

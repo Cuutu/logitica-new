@@ -18,3 +18,21 @@ export function paginationMeta(total: number, page: number, pageSize = DEFAULT_P
     hasNext: safePage < totalPages,
   };
 }
+
+/**
+ * Paginación con un grupo "fijado arriba" (ej. No asignados primero).
+ * El listado completo es: [pinned..., rest...]. Dado el corte global
+ * `skip/take`, devuelve cuánto leer de cada grupo.
+ */
+export function pinnedPageWindow(pinnedTotal: number, skip: number, take: number) {
+  const pinned = Math.max(0, pinnedTotal);
+  const start = Math.max(0, skip);
+  const size = Math.max(0, take);
+
+  const pinnedSkip = Math.min(start, pinned);
+  const pinnedTake = Math.max(0, Math.min(size, pinned - start));
+  const restSkip = Math.max(0, start - pinned);
+  const restTake = size - pinnedTake;
+
+  return { pinnedSkip, pinnedTake, restSkip, restTake };
+}
