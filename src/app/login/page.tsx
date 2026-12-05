@@ -6,6 +6,11 @@ import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Space_Grotesk, DM_Sans } from "next/font/google";
 import { TukitLogo } from "@/components/landing/tukit-logo";
+import {
+  LOGIN_AVISO_TEXTO,
+  parseLoginAviso,
+} from "@/components/acceso/login-url";
+import { accesoOkClass } from "@/components/acceso/styles";
 import { LANDING } from "@/lib/landing";
 
 const display = Space_Grotesk({
@@ -26,7 +31,10 @@ function LoginForm() {
   const callbackUrl = searchParams.get("callbackUrl") ?? "/";
   const relogin = searchParams.get("relogin") === "1";
   const reason = searchParams.get("reason");
-  const [usuario, setUsuario] = useState("");
+  const aviso = parseLoginAviso(searchParams.get("aviso"));
+  const [usuario, setUsuario] = useState(
+    () => searchParams.get("usuario")?.trim().slice(0, 254) ?? "",
+  );
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -93,10 +101,26 @@ function LoginForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            autoFocus={Boolean(usuario)}
             className={field}
             placeholder="••••••••"
           />
         </label>
+
+        <p className="-mt-1.5 text-right text-xs">
+          <Link
+            href="/recuperar"
+            className="text-[#05BA75] transition hover:text-[#05BA75]/80"
+          >
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </p>
+
+        {aviso && !relogin && !error ? (
+          <p className={accesoOkClass} role="status">
+            {LOGIN_AVISO_TEXTO[aviso]}
+          </p>
+        ) : null}
 
         {relogin ? (
           <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/55">

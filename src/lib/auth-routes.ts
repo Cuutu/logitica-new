@@ -1,4 +1,29 @@
 import type { AppMode } from "@/lib/app-mode-shared";
+import { appUrl } from "@/lib/email/config";
+
+const PRODUCTION_PUBLIC_URL = "https://tukit.app";
+
+/**
+ * Base pública para links que se comparten fuera del panel (invitaciones,
+ * recuperar contraseña). Usa AUTH_URL (appUrl) y, si falta en producción,
+ * cae al dominio público en vez de localhost.
+ */
+export function publicAppUrl() {
+  if (process.env.AUTH_URL?.trim()) return appUrl();
+  return process.env.NODE_ENV === "production"
+    ? PRODUCTION_PUBLIC_URL
+    : appUrl();
+}
+
+/** Rutas de acceso sin sesión: login, invitaciones y recuperar contraseña. */
+export function isPublicAccessPath(pathname: string) {
+  return (
+    pathname === "/login" ||
+    pathname === "/recuperar" ||
+    pathname.startsWith("/recuperar/") ||
+    pathname.startsWith("/invitar/")
+  );
+}
 
 export function homeForRol(
   rol: string,

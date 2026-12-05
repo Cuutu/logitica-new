@@ -5,18 +5,15 @@ import {
   AyudaShell,
   ayudaDisplayFontStyle,
 } from "@/components/ayuda/ayuda-shell";
-import { guiaBySlug, siguienteGuia, type GuiaKitSlug } from "@/lib/onboarding/kit";
-
-const SLUGS: GuiaKitSlug[] = [
-  "primer-ingreso",
-  "cargar-envios",
-  "importar-csv",
-  "chofer-y-ruta",
-  "despues-primera-entrega",
-];
+import {
+  GUIA_AUDIENCIA_ANCLA,
+  GUIA_AUDIENCIA_LABEL,
+  guiaAyudaBySlug,
+  todosLosSlugsAyuda,
+} from "@/lib/onboarding/kit";
 
 export function generateStaticParams() {
-  return SLUGS.map((slug) => ({ slug }));
+  return todosLosSlugsAyuda().map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({
@@ -25,11 +22,11 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const guia = guiaBySlug(slug);
-  if (!guia) return { title: "Guía | TUKIT" };
+  const found = guiaAyudaBySlug(slug);
+  if (!found) return { title: "Guía | TUKIT" };
   return {
-    title: `${guia.titulo} | TUKIT`,
-    description: guia.resumen,
+    title: `${found.guia.titulo} | TUKIT`,
+    description: found.guia.resumen,
   };
 }
 
@@ -42,16 +39,17 @@ export default async function GuiaPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const guia = guiaBySlug(slug);
-  if (!guia) notFound();
-  const next = siguienteGuia(slug);
+  const found = guiaAyudaBySlug(slug);
+  if (!found) notFound();
+  const { guia, audiencia, siguiente: next } = found;
+  const indiceHref = `/ayuda#${GUIA_AUDIENCIA_ANCLA[audiencia]}`;
 
   return (
     <AyudaShell
       maxWidthClassName="max-w-2xl"
       navEnd={
         <Link
-          href="/ayuda"
+          href={indiceHref}
           className={`rounded-lg px-2 py-1.5 text-sm text-white/60 transition-colors hover:text-[#05ba75] ${focusRing}`}
         >
           Todas las guías
@@ -60,7 +58,12 @@ export default async function GuiaPage({
     >
       <div className="space-y-8">
         <div className="space-y-2">
-          <p className="text-xs text-white/40">~{guia.minutos} min</p>
+          <p className="text-xs text-white/40">
+            <span className="font-medium text-[#05ba75]">
+              {GUIA_AUDIENCIA_LABEL[audiencia]}
+            </span>{" "}
+            · ~{guia.minutos} min
+          </p>
           <h1
             className="text-3xl font-semibold tracking-tight text-balance"
             style={ayudaDisplayFontStyle()}
@@ -136,7 +139,7 @@ export default async function GuiaPage({
               {guia.ctaLabel}
             </Link>
             <Link
-              href="/ayuda"
+              href={indiceHref}
               className={`inline-flex h-11 items-center rounded-xl border border-white/15 px-5 text-sm text-white/70 transition-colors hover:bg-white/5 ${focusRing}`}
             >
               Ver más guías
@@ -162,7 +165,7 @@ export default async function GuiaPage({
             </Link>
           ) : (
             <Link
-              href="/ayuda"
+              href={indiceHref}
               className={`block rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60 transition-colors hover:border-[#05ba75]/40 hover:text-[#05ba75] ${focusRing}`}
             >
               Listo — volvé al índice de guías

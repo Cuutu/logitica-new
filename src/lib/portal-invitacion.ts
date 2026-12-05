@@ -1,7 +1,52 @@
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { publicAppUrl } from "@/lib/auth-routes";
 
 const INVITE_TTL_DAYS = 7;
+/** Los tokens generados miden 32; cualquier cosa muy larga no puede existir. */
+const MAX_TOKEN_LENGTH = 128;
+
+/**
+ * Estado de una invitación (cliente o chofer) para mostrar en /invitar.
+ * "no_disponible" = la logística está desactivada.
+ */
+export type InvitacionEstado =
+  | "valida"
+  | "usada"
+  | "anulada"
+  | "vencida"
+  | "no_disponible";
+
+export function resolveInvitacionEstado(
+  inv: {
+    usadoAt: Date | null;
+    expiresAt: Date;
+    revocadaAt?: Date | null;
+    logisticaActiva: boolean;
+    /** Ej. la tienda ya tiene usuario de portal por otro camino. */
+    yaTieneAcceso?: boolean;
+  },
+  now: Date = new Date(),
+): InvitacionEstado {
+  if (inv.usadoAt || inv.yaTieneAcceso) return "usada";
+  if (!inv.logisticaActiva) return "no_disponible";
+  if (inv.revocadaAt) return "anulada";
+  if (inv.expiresAt.getTime() <= now.getTime()) return "vencida";
+  return "valida";
+}
+
+export function isPlausibleInvitacionToken(token: string) {
+  return token.length > 0 && token.length <= MAX_TOKEN_LENGTH;
+}
+
+export type ClienteInvitacionEstado = {
+  kind: "cliente";
+  estado: InvitacionEstado;
+  token: string;
+  clienteNombre: string;
+  logisticaNombre: string;
+  expiresAt: Date;
+};
 
 export type InvitacionPublica = {
   kind: "cliente";
@@ -20,11 +65,6 @@ export type TiendaPendienteAprobacion = {
   registradoAt: Date;
 };
 
-function appBaseUrl() {
-  // Links de invitación siempre salen con dominio público de producción.
-  return "https://tukit.app";
-}
-
 function inviteExpiresAt() {
   const d = new Date();
   d.setDate(d.getDate() + INVITE_TTL_DAYS);
@@ -36,7 +76,7 @@ function newToken() {
 }
 
 export function buildInvitacionUrl(token: string) {
-  return `${appBaseUrl()}/invitar/${token}`;
+  return `${publicAppUrl()}/invitar/${token}`;
 }
 
 export async function createClienteInvitacionLink(
@@ -77,9 +117,12 @@ export async function createClienteInvitacionLink(
   };
 }
 
-export async function getInvitacionPublica(
+export async function getClienteInvitacionEstado(
   token: string,
-): Promise<InvitacionPublica | null> {
+  now: Date = new Date(),
+): Promise<ClienteInvitacionEstado | null> {
+  if (!isPlausibleInvitacionToken(token)) return null;
+
   const inv = await prisma.clienteInvitacion.findUnique({
     where: { token },
     include: {
@@ -92,20 +135,37 @@ export async function getInvitacionPublica(
       logistica: { select: { nombre: true, activa: true } },
     },
   });
+  if (!inv) return null;
 
-  if (!inv || inv.usadoAt || inv.expiresAt < new Date() || !inv.logistica.activa) {
-    return null;
-  }
+  return {
+    kind: "cliente",
+    estado: resolveInvitacionEstado(
+      {
+        usadoAt: inv.usadoAt,
+        expiresAt: inv.expiresAt,
+        logisticaActiva: inv.logistica.activa,
+        yaTieneAcceso: inv.cliente.portalUsers.length > 0,
+      },
+      now,
+    ),
+    token: inv.token,
+    clienteNombre: inv.cliente.nombre,
+    logisticaNombre: inv.logistica.nombre,
+    expiresAt: inv.expiresAt,
+  };
+}
 
-  if (inv.cliente.portalUsers.length > 0) {
-    return null;
-  }
+export async function getInvitacionPublica(
+  token: string,
+): Promise<InvitacionPublica | null> {
+  const inv = await getClienteInvitacionEstado(token);
+  if (!inv || inv.estado !== "valida") return null;
 
   return {
     kind: "cliente" as const,
     token: inv.token,
-    clienteNombre: inv.cliente.nombre,
-    logisticaNombre: inv.logistica.nombre,
+    clienteNombre: inv.clienteNombre,
+    logisticaNombre: inv.logisticaNombre,
     expiresAt: inv.expiresAt,
   };
 }

@@ -9,6 +9,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ChoferActivoCell } from "@/components/choferes/chofer-activo-cell";
 import { ChoferUbicacionCell } from "@/components/choferes/chofer-ubicacion-cell";
+import { ChoferPasswordLink } from "@/components/choferes/chofer-password-link";
+import { AdminWriteOnly } from "@/components/admin/admin-panel-context";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
 import {
   Table,
@@ -109,6 +111,16 @@ export default async function ChoferDetailPage({ params }: PageProps) {
           {chofer.telefono}
         </a>
       </div>
+
+      {chofer.user.rol === "CHOFER" ? (
+        <AdminWriteOnly>
+          <ChoferPasswordLink
+            choferId={chofer.id}
+            nombre={chofer.user.nombre}
+            telefono={chofer.telefono}
+          />
+        </AdminWriteOnly>
+      ) : null}
 
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <div className="surface-card p-3 sm:p-4">
