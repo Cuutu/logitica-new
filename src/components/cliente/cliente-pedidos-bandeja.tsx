@@ -5,7 +5,15 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -41,6 +49,15 @@ function formatWhen(d: Date | string) {
   }).format(new Date(d));
 }
 
+/** Pedidos por llamada: cada uno se geocodifica, lotes chicos evitan timeouts. */
+const LOTE = 20;
+
+type ResultadoEnvio = {
+  enviados: number;
+  yaExistian: number;
+  fallos: string[];
+};
+
 function orderLabel(p: PedidoBandejaRow) {
   if (p.externalOrderNumber) return `#${p.externalOrderNumber}`;
   return `#${p.externalId}`;
@@ -71,29 +88,90 @@ export function ClientePedidosBandeja({
     });
   }
 
+  const [confirmAllOpen, setConfirmAllOpen] = useState(false);
+  const [progreso, setProgreso] = useState<{ hechos: number; total: number } | null>(
+    null,
+  );
+  const [fallos, setFallos] = useState<string[]>([]);
+
+  /** Manda en lotes; junta los fallos para informarlos uno por uno. */
+  async function enviarEnLotes(ids: string[]): Promise<ResultadoEnvio> {
+    const acc: ResultadoEnvio = { enviados: 0, yaExistian: 0, fallos: [] };
+    for (let i = 0; i < ids.length; i += LOTE) {
+      const lote = ids.slice(i, i + LOTE);
+      try {
+        const result = await enviarPedidosClienteALogistica(lote);
+        acc.enviados += result.created ?? 0;
+        acc.yaExistian += result.skipped ?? 0;
+        const errs = result.errors?.length
+          ? result.errors
+          : result.error
+            ? [result.error]
+            : [];
+        acc.fallos.push(...errs);
+      } catch {
+        acc.fallos.push(
+          `No se pudieron mandar ${lote.length} pedido${lote.length === 1 ? "" : "s"} (error de conexión). Probá de nuevo.`,
+        );
+      }
+      if (ids.length > LOTE) {
+        setProgreso({ hechos: Math.min(i + LOTE, ids.length), total: ids.length });
+      }
+    }
+    return acc;
+  }
+
   function enviar(ids: string[]) {
     if (!ids.length) {
       toast.error("Seleccioná al menos un pedido");
       return;
     }
+    setFallos([]);
     startTransition(async () => {
-      const result = await enviarPedidosClienteALogistica(ids);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const r = await enviarEnLotes(ids);
+      setProgreso(null);
       const parts = [
-        result.created ? `${result.created} enviado${result.created === 1 ? "" : "s"}` : null,
-        result.skipped ? `${result.skipped} ya existían` : null,
+        r.enviados ? `${r.enviados} enviado${r.enviados === 1 ? "" : "s"}` : null,
+        r.yaExistian ? `${r.yaExistian} ya existían` : null,
       ].filter(Boolean);
-      toast.success(parts.join(" · ") || "Listo");
-      if (result.errors?.length) {
-        toast.message(result.errors.slice(0, 2).join("\n"));
+      if (parts.length) toast.success(parts.join(" · "));
+      if (r.fallos.length) {
+        toast.error(
+          `${r.fallos.length} pedido${r.fallos.length === 1 ? "" : "s"} no se pudo mandar`,
+        );
+        setFallos(r.fallos);
+      } else if (!parts.length) {
+        toast.success("Listo");
       }
       setSelected(new Set());
+      setConfirmAllOpen(false);
       router.refresh();
     });
   }
+
+  const fallosPanel =
+    fallos.length > 0 ? (
+      <div className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+        <div className="flex items-start justify-between gap-3">
+          <p className="font-medium text-destructive">
+            No se pudieron mandar {fallos.length} pedido
+            {fallos.length === 1 ? "" : "s"}:
+          </p>
+          <button
+            type="button"
+            onClick={() => setFallos([])}
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            Cerrar
+          </button>
+        </div>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-foreground/90">
+          {fallos.map((f, i) => (
+            <li key={`${i}-${f}`}>{f}</li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
 
   if (pedidos.length === 0) {
     return (
@@ -106,6 +184,7 @@ export function ClientePedidosBandeja({
             Pedidos para logística
           </h2>
         </div>
+        {fallosPanel}
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-border/80 bg-card/20 px-6 py-10 text-center">
           <div className="mb-3 flex size-12 items-center justify-center rounded-2xl border border-border/60 bg-muted/30">
             <PackageCheck className="size-5 text-muted-foreground" />
@@ -135,17 +214,69 @@ export function ClientePedidosBandeja({
             uno o varios
           </p>
         </div>
-        <Button
-          type="button"
-          className="h-10 rounded-xl gap-2"
-          disabled={pending || selectedIds.length === 0}
-          onClick={() => enviar(selectedIds)}
-        >
-          <Truck className="size-4 opacity-90" />
-          Enviar seleccionados
-          {selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 rounded-xl gap-2"
+            disabled={pending || selectedIds.length === 0}
+            onClick={() => enviar(selectedIds)}
+          >
+            <Truck className="size-4 opacity-90" />
+            Enviar seleccionados
+            {selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+          </Button>
+          <Dialog open={confirmAllOpen} onOpenChange={(o) => !pending && setConfirmAllOpen(o)}>
+            <DialogTrigger
+              disabled={pending}
+              className={cn(buttonVariants(), "h-10 gap-2 rounded-xl")}
+            >
+              <Send className="size-4 opacity-90" />
+              Enviar todos ({pedidos.length})
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>
+                  ¿Mandar {pedidos.length === 1 ? "el pedido" : `los ${pedidos.length} pedidos`} a la logística?
+                </DialogTitle>
+                <DialogDescription>
+                  Se crea un envío por cada pedido de la bandeja y la logística los
+                  ve para asignarlos. Si alguno falla, te mostramos cuál y por qué.
+                </DialogDescription>
+              </DialogHeader>
+              {progreso ? (
+                <p className="text-sm text-muted-foreground" aria-live="polite">
+                  Enviando {progreso.hechos} de {progreso.total}…
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => setConfirmAllOpen(false)}
+                >
+                  Volver
+                </Button>
+                <Button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => enviar(pedidos.map((p) => p.id))}
+                >
+                  {pending ? "Enviando…" : "Enviar todos"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
+
+      {progreso && !confirmAllOpen ? (
+        <p className="px-0.5 text-sm text-muted-foreground" aria-live="polite">
+          Enviando {progreso.hechos} de {progreso.total}…
+        </p>
+      ) : null}
+      {fallosPanel}
 
       <div className="overflow-hidden rounded-2xl border border-border/70 bg-card/30 shadow-sm">
         <Table>
