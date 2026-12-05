@@ -14,6 +14,11 @@ import { EstadoBadge } from "@/components/envios/estado-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ChoferDiaResumen } from "@/lib/admin-choferes-dia";
+import {
+  ESTADO_RUTA_PILL_CLASS,
+  estadoRutaLabel,
+  estadoRutasChofer,
+} from "@/lib/asignacion/estado-ruta";
 
 function ProgressBar({ pct }: { pct: number }) {
   return (
@@ -43,6 +48,7 @@ function ChoferRow({
   chofer: ChoferDiaResumen;
   onOpen: () => void;
 }) {
+  const estado = estadoRutasChofer(chofer) ?? "PLANIFICADA";
   return (
     <button
       type="button"
@@ -56,12 +62,10 @@ function ChoferRow({
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                chofer.enCurso
-                  ? "bg-primary/10 text-primary"
-                  : "bg-muted text-muted-foreground",
+                ESTADO_RUTA_PILL_CLASS[estado],
               )}
             >
-              {chofer.enCurso ? "En curso" : "Finalizada"}
+              {estadoRutaLabel(estado)}
             </span>
           </div>
           <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
@@ -92,7 +96,10 @@ function ChoferDetailModal({
 }) {
   if (!chofer) return null;
 
-  const primaryRutaId = chofer.rutas[0]?.id;
+  const estado = estadoRutasChofer(chofer) ?? "PLANIFICADA";
+  const primaryRutaId =
+    chofer.rutas.find((r) => r.estado === "EN_CURSO")?.id ??
+    chofer.rutas[0]?.id;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -113,12 +120,10 @@ function ChoferDetailModal({
                 <span
                   className={cn(
                     "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                    chofer.enCurso
-                      ? "bg-primary/10 text-primary"
-                      : "bg-muted text-muted-foreground",
+                    ESTADO_RUTA_PILL_CLASS[estado],
                   )}
                 >
-                  {chofer.enCurso ? "En curso" : "Finalizada"}
+                  {estadoRutaLabel(estado)}
                 </span>
               </div>
               <DialogDescription className="mt-0.5 text-sm tabular-nums text-muted-foreground">

@@ -19,17 +19,28 @@ import { formatNumeroEnvio } from "@/lib/etiquetas/format";
 import { buildTrackingUrl } from "@/lib/etiquetas/app-url";
 import { EnvioParticularComercial } from "@/components/envios/envio-particular-comercial";
 import { CLIENTE_SYSTEM_KEY_PARTICULARES } from "@/lib/particulares/domain";
+import { ENVIOS_BASE_PATH, sanitizeVolverQuery } from "@/app/admin/envios/filtros";
+import { getDepositoLogistica } from "@/lib/logistica-deposito";
 
 type PageProps = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ volver?: string | string[] }>;
 };
 
-export default async function EnvioDetailPage({ params }: PageProps) {
+export default async function EnvioDetailPage({
+  params,
+  searchParams,
+}: PageProps) {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
   const { id } = await params;
+  // "← Volver" al listado con los mismos filtros/página (whitelist de claves).
+  const volverQuery = sanitizeVolverQuery((await searchParams).volver);
+  const volverHref = volverQuery
+    ? `${ENVIOS_BASE_PATH}?${volverQuery}`
+    : ENVIOS_BASE_PATH;
 
-  const [envio, zonas, mlEffects] = await Promise.all([
+  const [envio, zonas, mlEffects, deposito] = await Promise.all([
     prisma.envio.findFirst({
       where: { id, ...envioWhereLogistica(logisticaId) },
       select: {
@@ -98,6 +109,7 @@ export default async function EnvioDetailPage({ params }: PageProps) {
         effectKey: true,
       },
     }),
+    getDepositoLogistica(logisticaId),
   ]);
 
   if (!envio) notFound();
@@ -112,7 +124,7 @@ export default async function EnvioDetailPage({ params }: PageProps) {
     <div className="space-y-5">
       <div className="space-y-3">
         <Link
-          href="/admin/envios"
+          href={volverHref}
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
           prefetch={false}
         >
@@ -249,6 +261,8 @@ export default async function EnvioDetailPage({ params }: PageProps) {
             lng={envio.lng}
             label={envio.destinatario}
             estado={envio.estado}
+            direccion={envio.direccion}
+            centro={{ lat: deposito.lat, lng: deposito.lng }}
             height="280px"
           />
         </div>

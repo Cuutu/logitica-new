@@ -16,9 +16,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { asignarEnviosAChofer } from "@/app/admin/envios/actions";
+import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
+import type { DiaPlan } from "@/lib/asignacion/dia-plan";
 import { envioBarrioLabel, envioCalleLabel } from "@/lib/envio/barrio";
 import type { ChoferRutaHoy } from "@/lib/admin-choferes-dia";
 import { cn } from "@/lib/utils";
+import {
+  ESTADO_RUTA_PILL_CLASS,
+  estadoRutaLabel,
+  estadoRutasChofer,
+} from "@/lib/asignacion/estado-ruta";
 
 type EnvioPendiente = {
   id: string;
@@ -55,38 +62,11 @@ function estadoBadge(chofer: ChoferRutaHoy): {
   className: string;
 } | null {
   if (chofer.sinRuta) return null;
-
-  if (chofer.enCurso) {
-    return {
-      label: "En curso",
-      className:
-        "border-transparent bg-primary/15 text-primary hover:bg-primary/15",
-    };
-  }
-
-  if (
-    chofer.rutas.length > 0 &&
-    chofer.rutas.every((r) => r.estado === "FINALIZADA")
-  ) {
-    return {
-      label: "Finalizada",
-      className:
-        "border-transparent bg-muted text-muted-foreground hover:bg-muted",
-    };
-  }
-
-  if (chofer.rutas.some((r) => r.estado === "PLANIFICADA" || r.estado === "EN_CURSO")) {
-    return {
-      label: "Planificada",
-      className:
-        "border-transparent bg-sky-500/12 text-sky-300/90 hover:bg-sky-500/12",
-    };
-  }
-
+  const estado = estadoRutasChofer(chofer);
+  if (!estado) return null;
   return {
-    label: "Finalizada",
-    className:
-      "border-transparent bg-muted text-muted-foreground hover:bg-muted",
+    label: estadoRutaLabel(estado),
+    className: cn("border-transparent", ESTADO_RUTA_PILL_CLASS[estado]),
   };
 }
 
@@ -163,11 +143,15 @@ function AsignarEnviosDialog({
   envios,
   open,
   onOpenChange,
+  dia,
+  diaFrase,
 }: {
   chofer: ChoferRutaHoy;
   envios: EnvioPendiente[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  dia: DiaPlan;
+  diaFrase: string;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>([]);
@@ -189,6 +173,7 @@ function AsignarEnviosDialog({
       const result = await asignarEnviosAChofer({
         choferId: chofer.choferId,
         envioIds: selected,
+        dia,
       });
 
       if (result.error) {
@@ -197,7 +182,7 @@ function AsignarEnviosDialog({
       }
 
       toast.success(
-        `${result.count} envío${result.count === 1 ? "" : "s"} asignado${result.count === 1 ? "" : "s"}`,
+        `${result.count} envío${result.count === 1 ? "" : "s"} asignado${result.count === 1 ? "" : "s"}${dia === "manana" ? ` para ${diaFrase}` : ""}`,
       );
       setSelected([]);
       onOpenChange(false);
@@ -220,7 +205,7 @@ function AsignarEnviosDialog({
         <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-4 pr-12 text-left">
           <DialogTitle>Asignar a {chofer.nombre}</DialogTitle>
           <DialogDescription>
-            Elegí envíos pendientes para agregar a su ruta de hoy.
+            Elegí envíos pendientes para agregar a su ruta de {diaFrase}.
           </DialogDescription>
         </DialogHeader>
 
@@ -289,9 +274,13 @@ function AsignarEnviosDialog({
 function ChoferSinRuta({
   chofer,
   envios,
+  dia,
+  diaFrase,
 }: {
   chofer: ChoferRutaHoy;
   envios: EnvioPendiente[];
+  dia: DiaPlan;
+  diaFrase: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -307,7 +296,9 @@ function ChoferSinRuta({
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-foreground">{chofer.nombre}</p>
-          <p className="text-xs text-muted-foreground">Sin ruta asignada</p>
+          <p className="text-xs text-muted-foreground">
+            Sin ruta para {diaFrase}
+          </p>
         </div>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </button>
@@ -317,6 +308,8 @@ function ChoferSinRuta({
         envios={envios}
         open={open}
         onOpenChange={setOpen}
+        dia={dia}
+        diaFrase={diaFrase}
       />
     </>
   );
@@ -331,21 +324,32 @@ function sectionSubtitle(conRuta: number, total: number) {
 export function RutasChoferesList({
   choferes,
   enviosPendientes,
+  dia = "hoy",
+  diaFrase = "hoy",
 }: {
   choferes: ChoferRutaHoy[];
   enviosPendientes: EnvioPendiente[];
+  /** Día que se muestra / para el que se asigna. */
+  dia?: DiaPlan;
+  /** "hoy" / "mañana (vie 5/12)" */
+  diaFrase?: string;
 }) {
   const conParadas = choferes.filter((c) => !c.sinRuta);
 
   return (
     <section className="space-y-3">
-      <div>
-        <h2 className="text-base font-semibold text-foreground">
-          Choferes de hoy
-        </h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {sectionSubtitle(conParadas.length, choferes.length)}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">
+            Choferes de {diaFrase}
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {sectionSubtitle(conParadas.length, choferes.length)}
+          </p>
+        </div>
+        {enviosPendientes.length > 0 ? (
+          <AsignarAutomaticoButton defaultDia={dia} />
+        ) : null}
       </div>
 
       <ul className="space-y-2">
@@ -357,7 +361,12 @@ export function RutasChoferesList({
           choferes.map((chofer) => (
             <li key={chofer.choferId}>
               {chofer.sinRuta ? (
-                <ChoferSinRuta chofer={chofer} envios={enviosPendientes} />
+                <ChoferSinRuta
+                  chofer={chofer}
+                  envios={enviosPendientes}
+                  dia={dia}
+                  diaFrase={diaFrase}
+                />
               ) : (
                 <ChoferConRuta chofer={chofer} />
               )}

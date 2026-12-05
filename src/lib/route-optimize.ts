@@ -185,3 +185,45 @@ export function formatRouteDistance(km: number) {
   if (km < 1) return `${Math.round(km * 1000)} m`;
   return `${km.toFixed(1)} km`;
 }
+
+export type ParadaSinUbicacion = {
+  id: string;
+  destinatario: string;
+  direccion: string;
+};
+
+/** Paradas salteadas por no tener coordenadas, en el orden de la ruta. */
+export function paradasSinUbicacion<
+  T extends { id: string; destinatario: string; direccion: string },
+>(skippedIds: string[], envios: T[]): ParadaSinUbicacion[] {
+  const byId = new Map(envios.map((e) => [e.id, e]));
+  return skippedIds.flatMap((id) => {
+    const e = byId.get(id);
+    return e ? [{ id, destinatario: e.destinatario, direccion: e.direccion }] : [];
+  });
+}
+
+/** "Ana, Beto y 2 más" — para avisos cortos. */
+export function resumirNombres(nombres: string[], max = 3): string {
+  const n = nombres.length;
+  if (n === 0) return "";
+  if (n <= max) {
+    return n === 1
+      ? nombres[0]!
+      : `${nombres.slice(0, -1).join(", ")} y ${nombres[n - 1]}`;
+  }
+  return `${nombres.slice(0, max).join(", ")} y ${n - max} más`;
+}
+
+/** Aviso al operador cuando paradas sin ubicación quedaron al final. */
+export function avisoParadasSinUbicacion(paradas: { destinatario: string }[]) {
+  const n = paradas.length;
+  if (n === 0) return null;
+  return {
+    titulo:
+      n === 1
+        ? "1 parada sin ubicación quedó al final"
+        : `${n} paradas sin ubicación quedaron al final`,
+    detalle: `${resumirNombres(paradas.map((p) => p.destinatario))}. No se pudieron ubicar en el mapa: corregí la dirección o marcá el punto desde el detalle del envío.`,
+  };
+}

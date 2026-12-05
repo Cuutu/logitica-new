@@ -25,6 +25,15 @@ import { cn } from "@/lib/utils";
 import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
 import { formatDateTimeAr } from "@/lib/timezone-ar";
 import { isMlUnmappedStatusAlert } from "@/lib/mercadolibre/alerts";
+import { MapPinOff } from "lucide-react";
+import {
+  analizarSeleccion,
+  esAsignableEnLote,
+  esSeleccionableEnLote,
+} from "@/lib/asignacion/seleccion-masiva";
+import type { ChoferAnterior } from "@/lib/asignacion/reprogramar";
+import { envioDetailHref } from "@/app/admin/envios/filtros";
+import { ReprogramarEnviosDialog } from "@/components/envios/reprogramar-envios-dialog";
 
 export type EnvioRow = {
   id: string;
@@ -42,6 +51,12 @@ export type EnvioRow = {
     chofer: { user: { nombre: string } };
   } | null;
   alertaOperativa?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  externalId?: string | null;
+  externalOrderNumber?: string | null;
+  /** FALLIDO / REPROGRAMADO: chofer de la ruta anterior (sugerido al reprogramar). */
+  choferAnterior?: ChoferAnterior | null;
 };
 
 type ChoferOption = { id: string; nombre: string };
@@ -52,19 +67,33 @@ type OptimisticAssign = {
 };
 
 const ASIGNABLE: EstadoEnvio[] = ["PENDIENTE", "REPROGRAMADO", "ASIGNADO"];
-const BULK_ASIGNABLE: EstadoEnvio[] = ["PENDIENTE", "REPROGRAMADO"];
-const BULK_REASIGNABLE: EstadoEnvio[] = ["ASIGNADO"];
 
-function isBulkAssignable(envio: EnvioRow) {
-  return BULK_ASIGNABLE.includes(envio.estado) && envio.ruta == null;
+function filaSeleccion(envio: EnvioRow) {
+  return { estado: envio.estado, tieneRuta: envio.ruta != null };
 }
 
-function isBulkReasignable(envio: EnvioRow) {
-  return BULK_REASIGNABLE.includes(envio.estado) && envio.ruta != null;
+function isBulkAssignable(envio: EnvioRow) {
+  return esAsignableEnLote(filaSeleccion(envio));
 }
 
 function isBulkSelectable(envio: EnvioRow) {
-  return isBulkAssignable(envio) || isBulkReasignable(envio);
+  return esSeleccionableEnLote(filaSeleccion(envio));
+}
+
+function sinUbicacion(envio: EnvioRow) {
+  return envio.lat === null || envio.lng === null;
+}
+
+function SinUbicacionBadge() {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+      title="No se pudo ubicar la dirección en el mapa"
+    >
+      <MapPinOff className="size-3" aria-hidden />
+      Sin ubicación
+    </span>
+  );
 }
 
 function formatDate(date: Date) {
@@ -149,30 +178,41 @@ function EstadoAction({
 function EnvioDestino({
   barrio,
   calle,
+  envio,
   className,
 }: {
   barrio: string;
   calle: string;
+  envio?: EnvioRow;
   className?: string;
 }) {
+  const pedido = envio?.externalOrderNumber || envio?.externalId;
   return (
     <div className={cn("min-w-0", className)}>
-      <p className="truncate font-medium leading-snug">{barrio}</p>
-      <p className="mt-0.5 truncate text-xs text-muted-foreground">{calle}</p>
+      <p className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate font-medium leading-snug">{barrio}</span>
+        {envio && sinUbicacion(envio) ? <SinUbicacionBadge /> : null}
+      </p>
+      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+        {calle}
+        {pedido ? ` · #${pedido}` : ""}
+      </p>
     </div>
   );
 }
 
 function VerDetallesLink({
   envioId,
+  volverQuery,
   className,
 }: {
   envioId: string;
+  volverQuery?: string;
   className?: string;
 }) {
   return (
     <Link
-      href={`/admin/envios/${envioId}`}
+      href={envioDetailHref(envioId, volverQuery)}
       className={cn(
         buttonVariants({ variant: "outline", size: "sm" }),
         "shrink-0",
@@ -206,9 +246,14 @@ function applyOptimistic(
 export function EnviosTable({
   envios,
   choferes,
+  listQuery,
+  filtrado = false,
 }: {
   envios: EnvioRow[];
   choferes: ChoferOption[];
+  /** Query del listado actual → "← Volver" del detalle vuelve igual. */
+  listQuery?: string;
+  filtrado?: boolean;
 }) {
   const { canWrite } = useAdminPanel();
   const [asignarTarget, setAsignarTarget] =
@@ -216,6 +261,7 @@ export function EnviosTable({
   const [bulkIds, setBulkIds] = useState<string[] | null>(null);
   const [bulkMode, setBulkMode] = useState<"asignar" | "reasignar">("asignar");
   const [asignarOpen, setAsignarOpen] = useState(false);
+  const [reprogramarOpen, setReprogramarOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [optimistic, setOptimistic] = useState<
     Map<string, OptimisticAssign>
@@ -284,16 +330,19 @@ export function EnviosTable({
     () => displayEnvios.filter((e) => selectedIds.has(e.id)),
     [displayEnvios, selectedIds],
   );
+  const seleccion = useMemo(
+    () => analizarSeleccion(selectedRows.map(filaSeleccion)),
+    [selectedRows],
+  );
   const selectedAllAsignados =
-    selectedRows.length > 0 && selectedRows.every(isBulkReasignable);
-  const selectedAllPendientes =
-    selectedRows.length > 0 && selectedRows.every(isBulkAssignable);
+    seleccion.asignar.habilitada && seleccion.asignar.modo === "reasignar";
+  const selectedAllPendientes = seleccion.auto;
 
   const allSelectableSelected =
     selectableIds.length > 0 &&
     selectableIds.every((id) => selectedIds.has(id));
 
-  const selectedCount = selectedIds.size;
+  const selectedCount = selectedRows.length;
 
   function toggleOne(id: string, checked: boolean) {
     setSelectedIds((prev) => {
@@ -327,8 +376,13 @@ export function EnviosTable({
     }
     setAsignarTarget(null);
     setBulkMode(selectedAllAsignados ? "reasignar" : "asignar");
-    setBulkIds([...selectedIds]);
+    setBulkIds(selectedRows.map((e) => e.id));
     setAsignarOpen(true);
+  }
+
+  function openBulkReprogramar() {
+    if (!canWrite || !seleccion.reprogramar.habilitada) return;
+    setReprogramarOpen(true);
   }
 
   function handleAsignarOpenChange(open: boolean) {
@@ -377,7 +431,9 @@ export function EnviosTable({
       <div className="surface-muted flex flex-col items-center justify-center p-12 text-center">
         <p className="font-medium text-muted-foreground">No hay envíos</p>
         <p className="mt-1 text-sm text-muted-foreground/80">
-          Probá otros filtros o cargá uno nuevo
+          {filtrado
+            ? "Ninguno coincide con estos filtros. Probá con otros o limpialos."
+            : "Cargá uno nuevo o importá un Excel."}
         </p>
       </div>
     );
@@ -404,10 +460,15 @@ export function EnviosTable({
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium tabular-nums">
-            {selectedCount} seleccionado{selectedCount === 1 ? "" : "s"}
-          </p>
-          <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <p className="text-sm font-medium tabular-nums">
+              {selectedCount} seleccionado{selectedCount === 1 ? "" : "s"}
+            </p>
+            {seleccion.ayuda ? (
+              <p className="text-xs text-muted-foreground">{seleccion.resumen}</p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -416,30 +477,53 @@ export function EnviosTable({
             >
               Limpiar
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={openBulkAsignar}
-              disabled={!selectedAllPendientes && !selectedAllAsignados}
-            >
-              {selectedAllAsignados
-                ? "Reasignar / desasignar"
-                : "Asignar seleccionados"}
-            </Button>
+            {seleccion.asignar.visible ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={openBulkAsignar}
+                disabled={!seleccion.asignar.habilitada}
+                title={seleccion.asignar.motivo ?? undefined}
+              >
+                {selectedAllAsignados
+                  ? "Reasignar / desasignar"
+                  : "Asignar seleccionados"}
+              </Button>
+            ) : null}
+            {seleccion.reprogramar.visible ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={seleccion.asignar.habilitada ? "secondary" : "default"}
+                onClick={openBulkReprogramar}
+                disabled={!seleccion.reprogramar.habilitada}
+                title={seleccion.reprogramar.motivo ?? undefined}
+              >
+                Reprogramar
+              </Button>
+            ) : null}
             {selectedAllPendientes ? (
               <AsignarAutomaticoButton
-                envioIds={[...selectedIds]}
+                envioIds={selectedRows.map((e) => e.id)}
                 label="Auto"
               />
             ) : null}
           </div>
         </div>
+        {seleccion.ayuda ? (
+          <p
+            className="mt-2 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-100"
+            role="status"
+          >
+            {seleccion.ayuda}
+          </p>
+        ) : null}
       </div>
     ) : null;
 
   return (
     <>
-      <div className={cn(selectedCount > 0 && "pb-36 md:pb-24")}>
+      <div className={cn(selectedCount > 0 && "pb-44 md:pb-32")}>
         <ul className="surface-card divide-y overflow-hidden md:hidden">
           {displayEnvios.map((envio) => {
             const { barrio, calle } = envioLabels(envio);
@@ -463,6 +547,7 @@ export function EnviosTable({
                   <EnvioDestino
                     barrio={barrio}
                     calle={calle}
+                    envio={envio}
                     className="min-w-0 flex-1"
                   />
                   <EstadoAction
@@ -472,7 +557,11 @@ export function EnviosTable({
                     onAssign={() => openAsignar(envio)}
                   />
                 </div>
-                <VerDetallesLink envioId={envio.id} className="w-full" />
+                <VerDetallesLink
+                  envioId={envio.id}
+                  volverQuery={listQuery}
+                  className="w-full"
+                />
               </li>
             );
           })}
@@ -525,7 +614,7 @@ export function EnviosTable({
                       </TableCell>
                     ) : null}
                     <TableCell>
-                      <EnvioDestino barrio={barrio} calle={calle} />
+                      <EnvioDestino barrio={barrio} calle={calle} envio={envio} />
                     </TableCell>
                     <TableCell>
                       {envio.tipoOrigen === "PARTICULAR" ||
@@ -551,7 +640,7 @@ export function EnviosTable({
                       {formatDate(envio.createdAt)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <VerDetallesLink envioId={envio.id} />
+                      <VerDetallesLink envioId={envio.id} volverQuery={listQuery} />
                     </TableCell>
                   </TableRow>
                 );
@@ -571,6 +660,17 @@ export function EnviosTable({
         onOpenChange={handleAsignarOpenChange}
         onAssigned={handleAssigned}
         mode={bulkMode}
+      />
+
+      <ReprogramarEnviosDialog
+        envios={selectedRows.map((e) => ({
+          id: e.id,
+          choferAnterior: e.choferAnterior ?? null,
+        }))}
+        choferes={choferes}
+        open={reprogramarOpen}
+        onOpenChange={setReprogramarOpen}
+        onDone={clearSelection}
       />
     </>
   );

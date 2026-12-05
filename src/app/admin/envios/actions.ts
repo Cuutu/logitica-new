@@ -4,6 +4,13 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { normalizeClienteKey } from "@/lib/import-spreadsheet";
+import {
+  VENTANA_DUPLICADOS_DIAS,
+  detectarDuplicadosImport,
+  limpiarPedido,
+  problemaToLinea,
+  type ImportProblema,
+} from "@/lib/import-duplicados";
 import { geocodeAddress } from "@/lib/geocoding";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
@@ -11,7 +18,6 @@ import {
   choferWhereLogistica,
   clienteWhereLogistica,
   envioWhereLogistica,
-  rutaWhereLogistica,
 } from "@/lib/tenant";
 import { clienteWhereComercial } from "@/lib/tenant-where";
 import {
@@ -21,12 +27,27 @@ import {
   type ExtractedPedido,
 } from "@/lib/vision-extract";
 import { backfillEnvioCoords } from "@/lib/import-geocode";
-import { parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
-import { todayRange } from "@/lib/rutas/chofer-dia";
+import { dateKeyAr, parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
 import { notifyChoferParadasAgregadas, notifyChoferParadasRemovidas } from "@/lib/push/notify-chofer";
 import { reoptimizarRuta } from "@/app/admin/rutas/optimize-actions";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
 import { desasignarEnviosInTx } from "@/lib/asignacion/desasignar";
+import { ensureChoferRuta } from "@/lib/asignacion/ruta-chofer";
+import {
+  ESTADOS_REPROGRAMABLES,
+  agruparReprogramacion,
+  choferAnteriorDeEnvio,
+  etiquetaDiaCorta,
+  fechaKeyParaDia,
+  isDiaReprogramacion,
+  type DiaReprogramacion,
+} from "@/lib/asignacion/reprogramar";
+import {
+  diaPlanFrase,
+  fechaKeyDePlan,
+  isDiaPlan,
+  type DiaPlan,
+} from "@/lib/asignacion/dia-plan";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 
 /** Optimiza en background: no bloquear respuesta de assign. */
@@ -254,12 +275,44 @@ export type CsvEnvioRow = {
   cliente?: string;
   ventana_desde?: string;
   ventana_hasta?: string;
+  /** Nº de pedido / id externo (se guarda en externalId; sirve para duplicados). */
+  pedido?: string;
+  /** Nº de fila en la planilla (1 = encabezado). */
+  fila?: number;
+};
+
+export type ImportEnviosCsvResult =
+  | { error: string }
+  | {
+      success: true;
+      created: number;
+      createdIds: string[];
+      duplicados: number;
+      problemas: ImportProblema[];
+      /** Legacy: "Fila N: motivo" */
+      errors?: string[];
+    };
+
+type FilaResuelta = {
+  idx: number;
+  fila: number;
+  row: CsvEnvioRow;
+  clienteId: string;
+  pedido: string | null;
+  particular: null | {
+    destinatario: string;
+    telefono: string;
+    email: string | null;
+    direccion: string;
+    precioServicio: number;
+    pagador: "REMITENTE" | "DESTINATARIO";
+  };
 };
 
 export async function importEnviosCsv(
   rows: CsvEnvioRow[],
   opts?: { defaultClienteId?: string },
-) {
+): Promise<ImportEnviosCsvResult> {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
 
@@ -276,36 +329,53 @@ export async function importEnviosCsv(
       .filter(([key]) => key.length > 0),
   );
 
-  let defaultClienteId = opts?.defaultClienteId?.trim() || "";
+  const defaultClienteId = opts?.defaultClienteId?.trim() || "";
   if (defaultClienteId) {
     const ok = clientes.some((c) => c.id === defaultClienteId);
     if (!ok) return { error: "Cliente seleccionado no válido" };
   }
 
-  const errors: string[] = [];
-  const createdIds: string[] = [];
+  const problemas: ImportProblema[] = [];
+  const problema = (
+    fila: number,
+    row: CsvEnvioRow,
+    tipo: ImportProblema["tipo"],
+    motivo: string,
+  ) =>
+    problemas.push({
+      fila,
+      tipo,
+      motivo,
+      destinatario: row.destinatario?.trim() || undefined,
+      direccion: row.direccion?.trim() || undefined,
+      telefono: row.telefono?.trim() || undefined,
+      pedido: row.pedido?.trim() || undefined,
+    });
+
+  // 1) Validar y resolver cliente de cada fila
+  let clienteParticularesId: string | null = null;
+  const resueltas: FilaResuelta[] = [];
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const line = i + 2;
+    const row = rows[i]!;
+    const fila =
+      typeof row.fila === "number" && Number.isFinite(row.fila) && row.fila > 0
+        ? Math.floor(row.fila)
+        : i + 2;
+    const pedido = limpiarPedido(row.pedido) || null;
 
     if (!row.destinatario?.trim() || !row.direccion?.trim()) {
-      errors.push(`Fila ${line}: faltan destinatario o dirección`);
+      problema(fila, row, "ERROR", "faltan destinatario o dirección");
       continue;
     }
 
     const nombreCliente = row.cliente?.trim();
-    let clienteId: string | undefined;
-
     const esParticularKey =
       !!nombreCliente &&
       (normalizeClienteKey(nombreCliente) === "particular" ||
         normalizeClienteKey(nombreCliente) === "particulares");
 
     if (esParticularKey) {
-      const { getOrCreateClienteParticulares } = await import(
-        "@/lib/particulares/cliente"
-      );
       const { validateParticularFields } = await import(
         "@/lib/particulares/domain"
       );
@@ -319,27 +389,147 @@ export async function importEnviosCsv(
       });
       if ("error" in fields) {
         // Precio puede faltar en CSV legacy → exigir precio columna
-        errors.push(
-          `Fila ${line}: particular incompleto (${fields.error}). Columnas: precio, quien_paga…`,
+        problema(
+          fila,
+          row,
+          "ERROR",
+          `particular incompleto (${fields.error}). Columnas: precio, quien_paga…`,
         );
         continue;
       }
-      const interno = await getOrCreateClienteParticulares(logisticaId);
-      const envioP = await prisma.envio.create({
-        data: {
-          clienteId: interno.id,
-          tipoOrigen: "PARTICULAR",
+      if (!clienteParticularesId) {
+        const { getOrCreateClienteParticulares } = await import(
+          "@/lib/particulares/cliente"
+        );
+        clienteParticularesId = (
+          await getOrCreateClienteParticulares(logisticaId)
+        ).id;
+      }
+      resueltas.push({
+        idx: i,
+        fila,
+        row,
+        clienteId: clienteParticularesId,
+        pedido,
+        particular: {
           destinatario: fields.destinatario,
           telefono: fields.telefono,
           email: fields.email,
           direccion: fields.direccion,
           precioServicio: fields.precioServicio,
           pagador: fields.pagador,
+        },
+      });
+      continue;
+    }
+
+    let clienteId: string | undefined;
+    if (nombreCliente) {
+      clienteId =
+        clienteMap.get(normalizeClienteKey(nombreCliente)) ||
+        defaultClienteId ||
+        undefined;
+      if (!clienteId) {
+        problema(
+          fila,
+          row,
+          "ERROR",
+          `cliente "${nombreCliente}" no existe — no se convierte a particular automáticamente`,
+        );
+        continue;
+      }
+    } else if (defaultClienteId) {
+      clienteId = defaultClienteId;
+    } else {
+      problema(
+        fila,
+        row,
+        "ERROR",
+        "falta cliente (o usá PARTICULAR en la columna Cliente)",
+      );
+      continue;
+    }
+
+    resueltas.push({ idx: i, fila, row, clienteId, pedido, particular: null });
+  }
+
+  // 2) Duplicados: dentro del archivo y contra envíos del mismo cliente
+  const duplicadoPorIdx = new Map<number, string>();
+  if (resueltas.length > 0) {
+    const clienteIds = [...new Set(resueltas.map((r) => r.clienteId))];
+    const pedidos = [
+      ...new Set(resueltas.map((r) => r.pedido).filter((p): p is string => !!p)),
+    ];
+    const now = new Date();
+    const desde = new Date(
+      now.getTime() - VENTANA_DUPLICADOS_DIAS * 24 * 60 * 60 * 1000,
+    );
+    const existentes = await prisma.envio.findMany({
+      where: {
+        ...envioWhereLogistica(logisticaId),
+        clienteId: { in: clienteIds },
+        estado: { not: "CANCELADO" },
+        OR: [
+          { createdAt: { gte: desde } },
+          ...(pedidos.length ? [{ externalId: { in: pedidos } }] : []),
+        ],
+      },
+      select: {
+        clienteId: true,
+        externalId: true,
+        destinatario: true,
+        direccion: true,
+        telefono: true,
+        createdAt: true,
+        codigo: true,
+      },
+    });
+
+    const dups = detectarDuplicadosImport(
+      resueltas.map((r) => ({
+        idx: r.idx,
+        fila: r.fila,
+        clienteId: r.clienteId,
+        pedido: r.pedido,
+        destinatario: r.particular?.destinatario ?? r.row.destinatario,
+        direccion: r.particular?.direccion ?? r.row.direccion,
+        telefono: r.particular?.telefono ?? r.row.telefono,
+      })),
+      existentes,
+      now,
+    );
+    for (const r of resueltas) {
+      const motivo = dups.get(r.idx);
+      if (motivo) {
+        duplicadoPorIdx.set(r.idx, motivo);
+        problema(r.fila, r.row, "DUPLICADO", motivo);
+      }
+    }
+  }
+
+  // 3) Crear (geocode + barrio en background — no bloquea el import)
+  const createdIds: string[] = [];
+  for (const r of resueltas) {
+    if (duplicadoPorIdx.has(r.idx)) continue;
+    const { row } = r;
+
+    if (r.particular) {
+      const envioP = await prisma.envio.create({
+        data: {
+          clienteId: r.clienteId,
+          tipoOrigen: "PARTICULAR",
+          destinatario: r.particular.destinatario,
+          telefono: r.particular.telefono,
+          email: r.particular.email,
+          direccion: r.particular.direccion,
+          precioServicio: r.particular.precioServicio,
+          pagador: r.particular.pagador,
           estadoCobro: "PENDIENTE",
           lat: null,
           lng: null,
           ventanaDesde: parseOptionalDate(row.ventana_desde),
           ventanaHasta: parseOptionalDate(row.ventana_hasta),
+          externalId: r.pedido,
           origen: "CSV",
         },
         select: { id: true },
@@ -348,30 +538,9 @@ export async function importEnviosCsv(
       continue;
     }
 
-    if (nombreCliente) {
-      clienteId = clienteMap.get(normalizeClienteKey(nombreCliente));
-      if (!clienteId && defaultClienteId) {
-        clienteId = defaultClienteId;
-      }
-      if (!clienteId) {
-        errors.push(
-          `Fila ${line}: cliente "${nombreCliente}" no existe — no se convierte a particular automáticamente`,
-        );
-        continue;
-      }
-    } else if (defaultClienteId) {
-      clienteId = defaultClienteId;
-    } else {
-      errors.push(
-        `Fila ${line}: falta cliente (o usá PARTICULARen la columna Cliente)`,
-      );
-      continue;
-    }
-
-    // Geocode + enrich barrio en background — no bloquea el import
     const envio = await prisma.envio.create({
       data: {
-        clienteId,
+        clienteId: r.clienteId,
         tipoOrigen: "CLIENTE",
         destinatario: row.destinatario.trim(),
         telefono: row.telefono?.trim() || null,
@@ -381,6 +550,7 @@ export async function importEnviosCsv(
         lng: null,
         ventanaDesde: parseOptionalDate(row.ventana_desde),
         ventanaHasta: parseOptionalDate(row.ventana_hasta),
+        externalId: r.pedido,
         origen: "CSV",
       },
       select: { id: true },
@@ -392,12 +562,16 @@ export async function importEnviosCsv(
   const created = createdIds.length;
   backfillEnvioCoords(createdIds);
 
+  problemas.sort((a, b) => a.fila - b.fila);
+  const errores = problemas.filter((p) => p.tipo === "ERROR");
+  const duplicados = problemas.length - errores.length;
+
   if (created > 0) {
     await logAudit({
       userId: session.user.id,
       accion: "IMPORTAR_CSV",
       entidad: "Envio",
-      detalle: `${created} envío(s)`,
+      detalle: `${created} envío(s)${duplicados ? ` · ${duplicados} duplicado(s) omitidos` : ""}`,
     });
   }
 
@@ -410,21 +584,48 @@ export async function importEnviosCsv(
     );
     scheduleOnboardingReconcile(
       logisticaId,
-      errors.length
-        ? { csvErrorFingerprint: csvErrorFingerprint(errors) }
+      errores.length
+        ? { csvErrorFingerprint: csvErrorFingerprint(errores.map(problemaToLinea)) }
         : undefined,
     );
   }
 
-  if (errors.length && created === 0) {
-    return { error: errors.join("\n") };
-  }
-
+  // Aunque no se cree ninguno devolvemos el detalle: el diálogo lista las filas.
   return {
     success: true,
     created,
-    errors: errors.length ? errors : undefined,
+    createdIds,
+    duplicados,
+    problemas,
+    errors: problemas.length ? problemas.map(problemaToLinea) : undefined,
   };
+}
+
+const MAX_UBICACION_IDS = 2000;
+
+/**
+ * Post-import: cuántos de los envíos recién creados siguen sin coordenadas
+ * (el geocoding corre en segundo plano).
+ */
+export async function estadoUbicacionEnvios(envioIds: string[]) {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+  const ids = [...new Set(envioIds ?? [])].slice(0, MAX_UBICACION_IDS);
+  if (ids.length === 0) return { total: 0, sinUbicacion: 0 };
+
+  const [total, sinUbicacion] = await Promise.all([
+    prisma.envio.count({
+      where: { id: { in: ids }, ...envioWhereLogistica(logisticaId) },
+    }),
+    prisma.envio.count({
+      where: {
+        id: { in: ids },
+        ...envioWhereLogistica(logisticaId),
+        OR: [{ lat: null }, { lng: null }],
+      },
+    }),
+  ]);
+  return { total, sinUbicacion };
 }
 
 export async function getClientesForSelect() {
@@ -580,174 +781,243 @@ export async function importPedidosFromScreenshot(input: {
   };
 }
 
-export type EnviosFilters = {
-  estado?: EstadoEnvio;
-  clienteId?: string;
-  fecha?: string;
-  q?: string;
+const MAX_REPROGRAMAR = 300;
+
+export type ReprogramarEnviosInput = {
+  envioIds: string[];
+  /** id de chofer o "ANTERIOR" (cada envío vuelve con el chofer de su ruta anterior) */
+  choferId: string;
+  /** Con "ANTERIOR": chofer para los envíos sin chofer anterior activo. */
+  fallbackChoferId?: string | null;
+  dia: DiaReprogramacion;
 };
 
-/** Reprograma un FALLIDO y lo asigna a la ruta de hoy del chofer. */
-export async function reprogramarEnvioFallidoAChofer(input: {
-  envioId: string;
-  choferId: string;
-}) {
+/**
+ * Reprograma FALLIDO / REPROGRAMADO en lote: los suma a la ruta del chofer
+ * para hoy o mañana (día calendario AR). Si no hay ruta, se crea PLANIFICADA.
+ */
+export async function reprogramarEnvios(input: ReprogramarEnviosInput) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
 
-  if (!input.envioId || !input.choferId) {
-    return { error: "Envío y chofer son obligatorios" };
+  const envioIds = [...new Set(input.envioIds ?? [])].filter(Boolean);
+  if (envioIds.length === 0) return { error: "Elegí al menos un envío" };
+  if (envioIds.length > MAX_REPROGRAMAR) {
+    return { error: `Máximo ${MAX_REPROGRAMAR} envíos por vez` };
   }
-
-  const envio = await prisma.envio.findFirst({
-    where: { id: input.envioId, ...envioWhereLogistica(logisticaId) },
-  });
-  if (!envio) return { error: "Envío no encontrado" };
-  if (envio.estado !== "FALLIDO") {
-    return { error: "Solo envíos fallidos se pueden reprogramar" };
+  if (!isDiaReprogramacion(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
   }
+  if (!input.choferId) return { error: "Elegí un chofer" };
 
-  const chofer = await prisma.chofer.findFirst({
-    where: {
-      id: input.choferId,
-      ...choferWhereLogistica(logisticaId),
-      activo: true,
-    },
-    select: { id: true, user: { select: { nombre: true } } },
-  });
-  if (!chofer) return { error: "Chofer no encontrado o inactivo" };
-
-  const result = await prisma.$transaction(async (tx) => {
-    const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, {
-      choferId: chofer.id,
-      logisticaId,
-    });
-    const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
-
-    await tx.eventoEnvio.create({
-      data: {
-        envioId: input.envioId,
-        estado: "REPROGRAMADO",
-        nota: `Reprogramado → ${chofer.user.nombre}`,
+  const [envios, choferes] = await Promise.all([
+    prisma.envio.findMany({
+      where: {
+        id: { in: envioIds },
+        ...envioWhereLogistica(logisticaId),
+        estado: { in: [...ESTADOS_REPROGRAMABLES] },
       },
-    });
-
-    await tx.envio.update({
-      where: { id: input.envioId },
-      data: {
-        estado,
-        rutaId,
-        orden: maxOrden + 1,
-      },
-    });
-
-    if (estado === "EN_CAMINO") {
-      await tx.eventoEnvio.create({
-        data: {
-          envioId: input.envioId,
-          estado: "EN_CAMINO",
-          nota: "Salió a repartir · sumado a ruta en curso",
+      select: {
+        id: true,
+        destinatario: true,
+        ruta: { select: { choferId: true } },
+        rutaParadas: {
+          orderBy: { assignedAt: "desc" },
+          take: 1,
+          select: { ruta: { select: { choferId: true } } },
         },
-      });
-    }
+      },
+    }),
+    prisma.chofer.findMany({
+      where: { ...choferWhereLogistica(logisticaId), activo: true },
+      select: { id: true, user: { select: { nombre: true } } },
+    }),
+  ]);
 
-    return { rutaId };
+  if (envios.length !== envioIds.length) {
+    return {
+      error:
+        "Uno o más envíos ya no están Fallidos o Reprogramados. Actualizá la página y probá de nuevo.",
+    };
+  }
+
+  const nombreChofer = new Map(choferes.map((c) => [c.id, c.user.nombre]));
+  const agrupado = agruparReprogramacion(
+    envios.map((e) => ({
+      id: e.id,
+      choferAnteriorId: choferAnteriorDeEnvio(e)?.id ?? null,
+    })),
+    { choferId: input.choferId, fallbackChoferId: input.fallbackChoferId },
+    new Set(nombreChofer.keys()),
+  );
+  if (!agrupado.ok) return { error: agrupado.error };
+
+  const fechaKey = fechaKeyParaDia(input.dia);
+  const diaLabel =
+    input.dia === "hoy" ? "hoy" : `mañana (${etiquetaDiaCorta(fechaKey)})`;
+
+  const rutas = await prisma.$transaction(async (tx) => {
+    const out: { rutaId: string; choferId: string; count: number }[] = [];
+
+    for (const [choferId, ids] of agrupado.grupos) {
+      const { rutaId, maxOrden, iniciada } = await ensureChoferRuta(tx, {
+        choferId,
+        logisticaId,
+        fecha: fechaKey,
+      });
+      const estado =
+        iniciada && input.dia === "hoy"
+          ? ("EN_CAMINO" as const)
+          : ("ASIGNADO" as const);
+      const nombre = nombreChofer.get(choferId) ?? "chofer";
+
+      await tx.eventoEnvio.createMany({
+        data: ids.map((envioId) => ({
+          envioId,
+          estado: "REPROGRAMADO" as const,
+          nota: `Reprogramado para ${diaLabel} → ${nombre}`,
+        })),
+      });
+
+      for (let i = 0; i < ids.length; i++) {
+        await tx.envio.update({
+          where: { id: ids[i]! },
+          data: { estado, rutaId, orden: maxOrden + i + 1 },
+        });
+      }
+
+      if (estado === "EN_CAMINO") {
+        await tx.eventoEnvio.createMany({
+          data: ids.map((envioId) => ({
+            envioId,
+            estado: "EN_CAMINO" as const,
+            nota: "Salió a repartir · sumado a ruta en curso",
+          })),
+        });
+      }
+
+      out.push({ rutaId, choferId, count: ids.length });
+    }
+    return out;
   });
 
-  await logAudit({
-    userId: session.user.id,
-    accion: "REPROGRAMAR",
-    entidad: "Envio",
-    entidadId: input.envioId,
-    detalle: `${envio.destinatario} → ${chofer.user.nombre}`,
+  after(() => {
+    void logAudit({
+      userId: session.user.id,
+      accion: "REPROGRAMAR",
+      entidad: "Envio",
+      entidadId: envioIds.length === 1 ? envioIds[0] : undefined,
+      detalle:
+        envioIds.length === 1
+          ? `${envios[0]!.destinatario} → ${rutas.map((r) => nombreChofer.get(r.choferId)).join(", ")} (${diaLabel})`
+          : `${envioIds.length} envío(s) → ${rutas.map((r) => `${nombreChofer.get(r.choferId)} (${r.count})`).join(", ")} (${diaLabel})`,
+    });
   });
 
   revalidatePath("/admin/envios");
-  revalidatePath(`/admin/envios/${input.envioId}`);
+  for (const id of envioIds) revalidatePath(`/admin/envios/${id}`);
   revalidatePath("/admin/rutas");
-  revalidatePath(`/admin/rutas/${result.rutaId}`);
+  for (const r of rutas) revalidatePath(`/admin/rutas/${r.rutaId}`);
   revalidatePath("/admin");
   revalidatePath("/admin/inicio");
   revalidatePath("/chofer");
-  scheduleReoptimizarRuta(result.rutaId, {
-    logisticaId,
-    userId: session.user.id,
-  });
-  notifyChoferParadasAgregadas(chofer.id, 1);
 
-  return { success: true, rutaId: result.rutaId };
+  for (const r of rutas) {
+    scheduleReoptimizarRuta(r.rutaId, {
+      logisticaId,
+      userId: session.user.id,
+    });
+    // El push dice "tu ruta de hoy": solo avisamos si es para hoy.
+    if (input.dia === "hoy") notifyChoferParadasAgregadas(r.choferId, r.count);
+  }
+
+  return {
+    success: true as const,
+    count: envioIds.length,
+    fecha: fechaKey,
+    rutas: rutas.map((r) => ({
+      rutaId: r.rutaId,
+      choferId: r.choferId,
+      choferNombre: nombreChofer.get(r.choferId) ?? "",
+      count: r.count,
+    })),
+  };
+}
+
+/** Reprograma un FALLIDO y lo asigna a la ruta del chofer (hoy por defecto). */
+export async function reprogramarEnvioFallidoAChofer(input: {
+  envioId: string;
+  choferId: string;
+  dia?: DiaReprogramacion;
+}) {
+  if (!input.envioId || !input.choferId) {
+    return { error: "Envío y chofer son obligatorios" };
+  }
+  const result = await reprogramarEnvios({
+    envioIds: [input.envioId],
+    choferId: input.choferId,
+    dia: input.dia ?? "hoy",
+  });
+  if ("error" in result) return { error: result.error };
+  return { success: true as const, rutaId: result.rutas[0]?.rutaId ?? null };
 }
 
 type AssignTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-async function ensureChoferRutaHoy(
-  tx: AssignTx,
-  input: { choferId: string; logisticaId: string },
-) {
-  const fechaHoy = new Date();
-  fechaHoy.setHours(12, 0, 0, 0);
+/** Día de planificación (hoy / mañana AR) ya resuelto para una acción. */
+type PlanDia = {
+  dia: DiaPlan;
+  fechaKey: string;
+  esHoy: boolean;
+  /** "hoy" / "mañana (vie 5/12)" */
+  frase: string;
+};
 
-  const rutaInclude = {
-    envios: { select: { orden: true, estado: true } },
-  } as const;
-
-  const baseWhere = {
-    choferId: input.choferId,
-    finishedAt: null,
-    fecha: todayRange(),
-    ...rutaWhereLogistica(input.logisticaId),
+function planDia(dia: DiaPlan | undefined): PlanDia {
+  const d: DiaPlan = dia ?? "hoy";
+  const now = new Date();
+  return {
+    dia: d,
+    fechaKey: fechaKeyDePlan(d, now),
+    esHoy: d === "hoy",
+    frase: diaPlanFrase(d, now),
   };
-
-  let ruta =
-    (await tx.ruta.findFirst({
-      where: { ...baseWhere, estado: "EN_CURSO" },
-      include: rutaInclude,
-      orderBy: { createdAt: "asc" },
-    })) ??
-    (await tx.ruta.findFirst({
-      where: { ...baseWhere, estado: "PLANIFICADA" },
-      include: rutaInclude,
-      orderBy: { createdAt: "asc" },
-    }));
-
-  if (!ruta) {
-    ruta = await tx.ruta.create({
-      data: {
-        choferId: input.choferId,
-        fecha: fechaHoy,
-        estado: "PLANIFICADA",
-      },
-      include: rutaInclude,
-    });
-  }
-
-  const maxOrden = ruta.envios.reduce(
-    (max, e) => Math.max(max, e.orden ?? 0),
-    0,
-  );
-
-  const iniciada =
-    ruta.startedAt != null ||
-    ruta.envios.some(
-      (e) =>
-        e.estado === "EN_CAMINO" ||
-        e.estado === "ENTREGADO" ||
-        e.estado === "FALLIDO",
-    );
-
-  return { rutaId: ruta.id, maxOrden, iniciada };
 }
 
-async function assignEnvioToChoferRutaHoy(
+/** Server action: `dia` llega del cliente, validarlo. */
+function diaInvalido(dia: unknown) {
+  return dia !== undefined && !isDiaPlan(dia);
+}
+
+function notaAsignado(nombre: string, plan: PlanDia) {
+  return plan.esHoy
+    ? `Asignado a ${nombre}`
+    : `Asignado a ${nombre} para ${plan.frase}`;
+}
+
+/**
+ * Ruta del chofer para el día (EN_CURSO o PLANIFICADA; si no hay, se crea
+ * PLANIFICADA). Solo se pasa a EN_CAMINO si la ruta ya salió y es de hoy.
+ */
+async function ensureChoferRutaDia(
+  tx: AssignTx,
+  input: { choferId: string; logisticaId: string; fecha?: string },
+) {
+  const r = await ensureChoferRuta(tx, input);
+  return { ...r, enCamino: r.iniciada && r.fechaKey === dateKeyAr() };
+}
+
+async function assignEnvioToChoferRuta(
   tx: AssignTx,
   input: {
     envioId: string;
     choferId: string;
     logisticaId: string;
+    fecha?: string;
   },
 ) {
-  const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, input);
-  const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
+  const { rutaId, maxOrden, enCamino } = await ensureChoferRutaDia(tx, input);
+  const estado = enCamino ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
   await tx.envio.update({
     where: { id: input.envioId },
@@ -771,16 +1041,17 @@ async function assignEnvioToChoferRutaHoy(
   return rutaId;
 }
 
-async function assignEnviosToChoferRutaHoy(
+async function assignEnviosToChoferRuta(
   tx: AssignTx,
   input: {
     envioIds: string[];
     choferId: string;
     logisticaId: string;
+    fecha?: string;
   },
 ) {
-  const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, input);
-  const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
+  const { rutaId, maxOrden, enCamino } = await ensureChoferRutaDia(tx, input);
+  const estado = enCamino ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
   await Promise.all(
     input.envioIds.map(async (envioId, i) => {
@@ -810,6 +1081,8 @@ async function assignEnviosToChoferRutaHoy(
 export async function asignarEnviosAChofer(input: {
   choferId: string;
   envioIds: string[];
+  /** Ruta de hoy (default) o de mañana (se crea PLANIFICADA). */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -817,6 +1090,10 @@ export async function asignarEnviosAChofer(input: {
   if (!input.choferId || input.envioIds.length === 0) {
     return { error: "Elegí al menos un envío" };
   }
+  if (diaInvalido(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+  const plan = planDia(input.dia);
 
   const [chofer, envios] = await Promise.all([
     prisma.chofer.findFirst({
@@ -844,17 +1121,18 @@ export async function asignarEnviosAChofer(input: {
   }
 
   const rutaId = await prisma.$transaction(async (tx) => {
-    const assignedRutaId = await assignEnviosToChoferRutaHoy(tx, {
+    const assignedRutaId = await assignEnviosToChoferRuta(tx, {
       envioIds: input.envioIds,
       choferId: chofer.id,
       logisticaId,
+      fecha: plan.fechaKey,
     });
 
     await tx.eventoEnvio.createMany({
       data: input.envioIds.map((envioId) => ({
         envioId,
         estado: "ASIGNADO" as const,
-        nota: `Asignado a ${chofer.user.nombre}`,
+        nota: notaAsignado(chofer.user.nombre, plan),
       })),
     });
 
@@ -872,12 +1150,18 @@ export async function asignarEnviosAChofer(input: {
     accion: "EDITAR",
     entidad: "Ruta",
     entidadId: rutaId,
-    detalle: `${input.envioIds.length} envío(s) → ${chofer.user.nombre}`,
+    detalle: `${input.envioIds.length} envío(s) → ${chofer.user.nombre}${plan.esHoy ? "" : ` (${plan.frase})`}`,
     rutaId,
   });
-  notifyChoferParadasAgregadas(chofer.id, input.envioIds.length);
+  // El push dice "tu ruta de hoy": para mañana no se avisa desde acá.
+  if (plan.esHoy) notifyChoferParadasAgregadas(chofer.id, input.envioIds.length);
 
-  return { success: true, rutaId, count: input.envioIds.length };
+  return {
+    success: true,
+    rutaId,
+    count: input.envioIds.length,
+    fecha: plan.fechaKey,
+  };
 }
 
 export async function desasignarEnvios(input: { envioIds: string[] }) {
@@ -933,6 +1217,8 @@ export async function desasignarEnvios(input: { envioIds: string[] }) {
 export async function reasignarEnviosAChofer(input: {
   choferId: string;
   envioIds: string[];
+  /** Ruta de hoy (default) o de mañana. */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -940,6 +1226,10 @@ export async function reasignarEnviosAChofer(input: {
   if (!input.choferId || input.envioIds.length === 0) {
     return { error: "Elegí al menos un envío y un chofer" };
   }
+  if (diaInvalido(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+  const plan = planDia(input.dia);
 
   const chofer = await prisma.chofer.findFirst({
     where: {
@@ -961,7 +1251,7 @@ export async function reasignarEnviosAChofer(input: {
       id: true,
       estado: true,
       rutaId: true,
-      ruta: { select: { choferId: true } },
+      ruta: { select: { choferId: true, fecha: true } },
     },
   });
 
@@ -969,8 +1259,12 @@ export async function reasignarEnviosAChofer(input: {
     return { error: "Uno o más envíos no están disponibles para reasignar" };
   }
 
-  const yaEnChofer = envios.filter((e) => e.ruta?.choferId === chofer.id);
-  const aMover = envios.filter((e) => e.ruta?.choferId !== chofer.id);
+  /** Ya está en la ruta de ese chofer para ese mismo día. */
+  const enDestino = (e: (typeof envios)[number]) =>
+    e.ruta?.choferId === chofer.id &&
+    dateKeyAr(e.ruta.fecha) === plan.fechaKey;
+  const yaEnChofer = envios.filter(enDestino);
+  const aMover = envios.filter((e) => !enDestino(e));
 
   if (aMover.length === 0) {
     return { success: true, rutaId: null, count: yaEnChofer.length };
@@ -993,17 +1287,18 @@ export async function reasignarEnviosAChofer(input: {
           oldRutaIds = des.rutaIds;
         }
 
-        const assignedRutaId = await assignEnviosToChoferRutaHoy(tx, {
+        const assignedRutaId = await assignEnviosToChoferRuta(tx, {
           envioIds: aMover.map((e) => e.id),
           choferId: chofer.id,
           logisticaId,
+          fecha: plan.fechaKey,
         });
 
         await tx.eventoEnvio.createMany({
           data: aMover.map((e) => ({
             envioId: e.id,
             estado: "ASIGNADO" as const,
-            nota: `Asignado a ${chofer.user.nombre}`,
+            nota: notaAsignado(chofer.user.nombre, plan),
           })),
         });
 
@@ -1039,13 +1334,13 @@ export async function reasignarEnviosAChofer(input: {
       accion: "EDITAR",
       entidad: "Ruta",
       entidadId: rutaId,
-      detalle: `Reasignados ${aMover.length} envío(s) → ${chofer.user.nombre}`,
+      detalle: `Reasignados ${aMover.length} envío(s) → ${chofer.user.nombre}${plan.esHoy ? "" : ` (${plan.frase})`}`,
       rutaId,
     });
-    notifyChoferParadasAgregadas(chofer.id, aMover.length);
+    if (plan.esHoy) notifyChoferParadasAgregadas(chofer.id, aMover.length);
     revalidatePath("/admin/envios");
 
-    return { success: true, rutaId, count: aMover.length };
+    return { success: true, rutaId, count: aMover.length, fecha: plan.fechaKey };
   } catch (e) {
     return {
       error: e instanceof Error ? e.message : "No se pudo reasignar",
@@ -1058,14 +1353,20 @@ export async function updateEnvioEstado(input: {
   estado: EstadoEnvio;
   choferId?: string;
   nota?: string;
+  /** Solo para ASIGNADO: ruta de hoy (default) o de mañana. */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
 
+  if (diaInvalido(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+
   const envio = await prisma.envio.findFirst({
     where: { id: input.envioId, ...envioWhereLogistica(logisticaId) },
     include: {
-      ruta: { select: { id: true, choferId: true } },
+      ruta: { select: { id: true, choferId: true, fecha: true } },
     },
   });
   if (!envio) return { error: "Envío no encontrado" };
@@ -1092,32 +1393,35 @@ export async function updateEnvioEstado(input: {
     });
     if (!chofer) return { error: "Chofer no encontrado o inactivo" };
 
-    if (
-      sameEstado &&
-      envio.ruta?.choferId === chofer.id
-    ) {
+    const plan = planDia(input.dia);
+    const mismaRuta =
+      envio.ruta?.choferId === chofer.id &&
+      dateKeyAr(envio.ruta.fecha) === plan.fechaKey;
+
+    if (sameEstado && mismaRuta) {
       return { success: true };
     }
 
     const rutaId = await prisma.$transaction(async (tx) => {
-      if (envio.rutaId && envio.ruta?.choferId !== chofer.id) {
+      if (envio.rutaId && !mismaRuta) {
         await tx.envio.update({
           where: { id: input.envioId },
           data: { rutaId: null, orden: null },
         });
       }
 
-      const assignedRutaId = await assignEnvioToChoferRutaHoy(tx, {
+      const assignedRutaId = await assignEnvioToChoferRuta(tx, {
         envioId: input.envioId,
         choferId: chofer.id,
         logisticaId,
+        fecha: plan.fechaKey,
       });
 
       await tx.eventoEnvio.create({
         data: {
           envioId: input.envioId,
           estado: "ASIGNADO",
-          nota: nota || `Asignado a ${chofer.user.nombre}`,
+          nota: nota || notaAsignado(chofer.user.nombre, plan),
         },
       });
 
@@ -1133,13 +1437,13 @@ export async function updateEnvioEstado(input: {
       accion: "EDITAR",
       entidad: "Envio",
       entidadId: input.envioId,
-      detalle: `ASIGNADO → ${chofer.user.nombre}`,
+      detalle: `ASIGNADO → ${chofer.user.nombre}${plan.esHoy ? "" : ` (${plan.frase})`}`,
       rutaId,
       envioId: input.envioId,
     });
 
     revalidatePath("/admin/envios");
-    notifyChoferParadasAgregadas(chofer.id, 1);
+    if (plan.esHoy) notifyChoferParadasAgregadas(chofer.id, 1);
     return { success: true, rutaId };
   }
 

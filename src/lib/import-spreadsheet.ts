@@ -9,6 +9,10 @@ export type SpreadsheetEnvioRow = {
   cliente?: string;
   ventana_desde?: string;
   ventana_hasta?: string;
+  /** Nº de pedido / id externo de la tienda (para detectar duplicados). */
+  pedido?: string;
+  /** Nº de fila en la planilla (1 = encabezado), para reportar errores. */
+  fila?: number;
 };
 
 function normalizeHeader(h: string) {
@@ -31,7 +35,10 @@ export function normalizeClienteKey(name: string) {
     .replace(/\s+/g, "");
 }
 
-function rowFromRecord(row: Record<string, string>): SpreadsheetEnvioRow {
+function rowFromRecord(
+  row: Record<string, string>,
+  fila?: number,
+): SpreadsheetEnvioRow {
   const get = (...keys: string[]) => {
     for (const k of keys) {
       const v = row[k]?.trim();
@@ -70,28 +77,61 @@ function rowFromRecord(row: Record<string, string>): SpreadsheetEnvioRow {
       get("ventana_desde", "desde", "hora_desde", "from", "inicio") || undefined,
     ventana_hasta:
       get("ventana_hasta", "hasta", "hora_hasta", "to", "fin") || undefined,
+    pedido:
+      get(
+        "pedido",
+        "numero_pedido",
+        "numero_de_pedido",
+        "nro_pedido",
+        "nro_de_pedido",
+        "n_pedido",
+        "num_pedido",
+        "id_pedido",
+        "pedido_id",
+        "orden_de_compra",
+        "order",
+        "order_id",
+        "order_number",
+        "external_id",
+        "externalid",
+      ) || undefined,
+    ...(fila != null ? { fila } : {}),
   };
 }
 
-function recordsToRows(records: Record<string, string>[]) {
+/**
+ * `filaDe(i)` → nº de fila real en la planilla del record i (para reportar
+ * errores); si no se pasa, encabezado en fila 1 y datos desde la 2.
+ */
+function recordsToRows(
+  records: Record<string, string>[],
+  filaDe: (i: number) => number | undefined = (i) => i + 2,
+) {
   return records
-    .map(rowFromRecord)
+    .map((r, i) => rowFromRecord(r, filaDe(i)))
     .filter((r) => r.destinatario || r.direccion);
 }
 
 function parseCsvText(text: string): SpreadsheetEnvioRow[] {
-  const cleaned = text
-    .replace(/^\uFEFF/, "")
-    .split(/\r?\n/)
-    .filter((line, i) => !(i === 0 && /^sep\s*=/i.test(line.trim())))
-    .join("\n");
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const sepLine = /^sep\s*=/i.test((lines[0] ?? "").trim());
+  const cleaned = (sepLine ? lines.slice(1) : lines).join("\n");
 
+  // 1\u00BA pasada (preview) solo para detectar el separador: con l\u00EDneas vac\u00EDas
+  // la autodetecci\u00F3n de Papa falla.
+  const delimiter = Papa.parse(cleaned, { preview: 20, skipEmptyLines: true })
+    .meta.delimiter;
+
+  // Sin skipEmptyLines: as\u00ED el \u00EDndice del record = fila real de la planilla
+  // (las vac\u00EDas se descartan despu\u00E9s en recordsToRows).
   const result = Papa.parse<Record<string, string>>(cleaned, {
     header: true,
-    skipEmptyLines: true,
+    delimiter,
+    skipEmptyLines: false,
     transformHeader: normalizeHeader,
   });
-  return recordsToRows(result.data);
+  const offset = sepLine ? 3 : 2;
+  return recordsToRows(result.data, (i) => i + offset);
 }
 
 /**
@@ -179,14 +219,18 @@ export async function parseSpreadsheetFile(
       return out;
     });
 
-    return recordsToRows(normalized);
+    // sheet_to_json expone `__rowNum__` (0-based, no enumerable) por fila.
+    return recordsToRows(normalized, (i) => {
+      const n = (json[i] as { __rowNum__?: unknown } | undefined)?.__rowNum__;
+      return typeof n === "number" ? n + 1 : i + 2;
+    });
   }
 
   throw new Error("Formato no soportado. Usá .xlsx, .xls o .csv");
 }
 
 export const SPREADSHEET_COLUMNS_HINT =
-  "columnas: destinatario, telefono, email, direccion, cliente, ventana_desde, ventana_hasta";
+  "columnas: destinatario, telefono, email, direccion, cliente, pedido (opcional), ventana_desde, ventana_hasta";
 
 /** ¿La planilla ya tiene destinatario+dirección en la mayoría de filas? */
 export function spreadsheetLooksUsable(

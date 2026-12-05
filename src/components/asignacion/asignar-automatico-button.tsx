@@ -19,6 +19,43 @@ import {
 } from "@/app/admin/asignacion/actions";
 import { useAdminPanel } from "@/components/admin/admin-panel-context";
 import { cn } from "@/lib/utils";
+import {
+  ESTADO_POR_ASIGNAR,
+  envioDetailHref,
+  sinUbicacionHref,
+} from "@/app/admin/envios/filtros";
+import { DiaPlanToggle } from "@/components/asignacion/dia-plan-toggle";
+import { diaPlanFrase, type DiaPlan } from "@/lib/asignacion/dia-plan";
+
+/** Aviso para el operador: envíos que no se pudieron ubicar en el mapa. */
+function SinUbicacionAviso({ ids }: { ids: string[] }) {
+  const n = ids.length;
+  if (n === 0) return null;
+  const href =
+    n === 1
+      ? envioDetailHref(ids[0]!)
+      : sinUbicacionHref({ estado: ESTADO_POR_ASIGNAR });
+  return (
+    <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-sm">
+      <p className="font-medium text-amber-900 dark:text-amber-200">
+        {n === 1
+          ? "1 envío sin ubicación en el mapa"
+          : `${n} envíos sin ubicación en el mapa`}
+      </p>
+      <p className="mt-0.5 text-muted-foreground">
+        No pudimos ubicar {n === 1 ? "su dirección" : "sus direcciones"}, así
+        que {n === 1 ? "queda" : "quedan"} afuera de la asignación automática.
+        Corregí la dirección o marcá el punto a mano y volvé a intentar.
+      </p>
+      <Link
+        href={href}
+        className="mt-1 inline-flex font-medium text-primary hover:underline"
+      >
+        {n === 1 ? "Ver el envío" : "Ver envíos sin ubicación"}
+      </Link>
+    </div>
+  );
+}
 
 export function AsignarAutomaticoButton({
   envioIds,
@@ -27,6 +64,7 @@ export function AsignarAutomaticoButton({
   label = "Asignar automático",
   icon,
   className,
+  defaultDia = "hoy",
 }: {
   envioIds?: string[];
   variant?: "outline" | "default" | "secondary" | "ghost";
@@ -34,27 +72,37 @@ export function AsignarAutomaticoButton({
   label?: string;
   icon?: ReactNode;
   className?: string;
+  /** Día preseleccionado (p. ej. Rutas → Mañana). Se puede cambiar en el preview. */
+  defaultDia?: DiaPlan;
 }) {
   const { canWrite } = useAdminPanel();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<PreviewAsignacionView | null>(null);
+  const [dia, setDia] = useState<DiaPlan>(defaultDia);
   const [pending, startTransition] = useTransition();
 
   if (!canWrite) return null;
 
-  function openPreview() {
+  /** La carga de cada chofer depende del día → recalcular al cambiarlo. */
+  function cargarPreview(diaPreview: DiaPlan) {
     startTransition(async () => {
       const result = await previewAsignacionPorReglas({
         envioIds: envioIds && envioIds.length > 0 ? envioIds : undefined,
+        dia: diaPreview,
       });
       if ("error" in result) {
         toast.error(result.error);
         return;
       }
+      setDia(diaPreview);
       setPreview(result.preview);
       setOpen(true);
     });
+  }
+
+  function openPreview() {
+    cargarPreview(defaultDia);
   }
 
   function confirmar() {
@@ -65,13 +113,14 @@ export function AsignarAutomaticoButton({
           choferId: a.choferId,
           envioIds: a.envioIds,
         })),
+        dia: preview.dia,
       });
       if (result.error) {
         toast.error(result.error);
         return;
       }
       toast.success(
-        `${result.count} envío${result.count === 1 ? "" : "s"} asignado${result.count === 1 ? "" : "s"}`,
+        `${result.count} envío${result.count === 1 ? "" : "s"} asignado${result.count === 1 ? "" : "s"}${preview.dia === "manana" ? ` para ${diaPlanFrase("manana")}` : ""}`,
       );
       if (result.partialErrors?.length) {
         toast.message(result.partialErrors[0]);
@@ -111,10 +160,24 @@ export function AsignarAutomaticoButton({
       >
         <DialogContent className="max-h-[min(85dvh,560px)] overflow-hidden p-0 sm:max-w-md">
           <DialogHeader className="border-b px-4 py-4 pr-12 text-left">
-            <DialogTitle>Preview asignación</DialogTitle>
+            <DialogTitle>Asignación automática</DialogTitle>
             <DialogDescription>
-              Revisá y confirmá. Sin GPS o fuera de territorio = quedan afuera.
+              Se suman a la ruta de {diaPlanFrase(dia)} de cada chofer. Revisá y
+              confirmá: los envíos sin ubicación en el mapa o fuera de los
+              territorios quedan afuera.
             </DialogDescription>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                ¿Para qué día?
+              </span>
+              <DiaPlanToggle
+                value={dia}
+                disabled={pending}
+                onChange={(d) => {
+                  if (d !== dia) cargarPreview(d);
+                }}
+              />
+            </div>
           </DialogHeader>
 
           {preview ? (
@@ -123,14 +186,9 @@ export function AsignarAutomaticoButton({
                 <div className="space-y-2 text-sm text-muted-foreground">
                   <p>Nada para asignar.</p>
                   {preview.sinZona.length > 0 ? (
-                    <p>
-                      {preview.sinZona.length} envío
-                      {preview.sinZona.length === 1 ? "" : "s"} sin ubicación
-                      GPS (no se pudo geocodificar la dirección). Revisá las
-                      direcciones o configurá{" "}
-                      <code className="text-[11px]">GOOGLE_MAPS_API_KEY</code>.
-                    </p>
-                  ) : preview.sinRegla.length > 0 ? (
+                    <SinUbicacionAviso ids={preview.sinZona} />
+                  ) : null}
+                  {preview.sinRegla.length > 0 ? (
                     <p>
                       {preview.sinRegla.length} fuera de los territorios
                       dibujados.{" "}
@@ -141,7 +199,7 @@ export function AsignarAutomaticoButton({
                         Ajustar reglas
                       </Link>
                     </p>
-                  ) : (
+                  ) : preview.sinZona.length === 0 ? (
                     <p>
                       <Link
                         href="/admin/asignacion"
@@ -150,7 +208,7 @@ export function AsignarAutomaticoButton({
                         Configurar reglas
                       </Link>
                     </p>
-                  )}
+                  ) : null}
                 </div>
               ) : (
                 <ul className="space-y-2">
@@ -168,14 +226,13 @@ export function AsignarAutomaticoButton({
                 </ul>
               )}
 
-              {(preview.sinZona.length > 0 ||
-                preview.sinRegla.length > 0 ||
-                preview.overlap > 0) &&
+              {preview.asignaciones.length > 0 ? (
+                <SinUbicacionAviso ids={preview.sinZona} />
+              ) : null}
+
+              {(preview.sinRegla.length > 0 || preview.overlap > 0) &&
               preview.asignaciones.length > 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {preview.sinZona.length > 0
-                    ? `${preview.sinZona.length} sin coordenadas. `
-                    : ""}
                   {preview.sinRegla.length > 0
                     ? `${preview.sinRegla.length} fuera de territorios. `
                     : ""}

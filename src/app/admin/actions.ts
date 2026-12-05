@@ -25,6 +25,8 @@ import {
 } from "@/lib/portal-invitacion";
 import { createChoferInvitacionLink } from "@/lib/chofer-invitacion";
 import { reoptimizarRuta } from "@/app/admin/rutas/optimize-actions";
+import { accionesRuta, estadoRutaReal } from "@/lib/asignacion/estado-ruta";
+import { dateKeyAr } from "@/lib/timezone-ar";
 
 export async function createRuta(input: {
   choferId: string;
@@ -112,8 +114,8 @@ export async function updateRuta(input: {
   });
 
   if (!ruta) return { error: "Ruta no encontrada" };
-  if (ruta.estado !== "EN_CURSO") {
-    return { error: "Solo se pueden editar rutas en curso" };
+  if (!accionesRuta(estadoRutaReal(ruta)).editar) {
+    return { error: "Una ruta finalizada no se puede editar" };
   }
 
   const lockedIds = ruta.envios
@@ -216,7 +218,8 @@ export async function updateRuta(input: {
   revalidatePath("/admin/envios");
   revalidatePath("/admin/mapa");
   revalidatePath("/chofer");
-  if (newIds.length > 0) {
+  // El push dice "tu ruta de hoy": no avisar por rutas de otro día.
+  if (newIds.length > 0 && input.fecha === dateKeyAr()) {
     notifyChoferParadasAgregadas(input.choferId, newIds.length);
   }
   return { success: true };
@@ -230,6 +233,14 @@ export async function finalizarRuta(rutaId: string) {
     where: { id: rutaId, ...rutaWhereLogistica(logisticaId) },
   });
   if (!ruta) return { error: "Ruta no encontrada" };
+  if (!accionesRuta(estadoRutaReal(ruta)).finalizar) {
+    return {
+      error:
+        estadoRutaReal(ruta) === "FINALIZADA"
+          ? "La ruta ya está finalizada"
+          : "La ruta todavía no salió: solo se finalizan rutas en curso",
+    };
+  }
 
   await prisma.ruta.update({
     where: { id: rutaId },

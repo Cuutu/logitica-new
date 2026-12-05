@@ -7,7 +7,13 @@ import {
   choferWhereLogistica,
   envioWhereLogistica,
 } from "@/lib/tenant";
-import { todayRange } from "@/lib/rutas/chofer-dia";
+import { dayRangeAr } from "@/lib/timezone-ar";
+import {
+  diaPlanFrase,
+  fechaKeyDePlan,
+  isDiaPlan,
+  type DiaPlan,
+} from "@/lib/asignacion/dia-plan";
 import { buildPreviewAsignacion } from "@/lib/asignacion/reglas";
 import {
   parsePolygonJson,
@@ -194,12 +200,20 @@ export async function toggleAsignacionRegla(id: string, activo: boolean) {
   return { success: true };
 }
 
-async function loadCargaHoy(logisticaId: string) {
+/**
+ * Carga actual por chofer para balancear: paradas abiertas en sus rutas
+ * PLANIFICADA o EN_CURSO del día que se está asignando (YYYY-MM-DD AR).
+ */
+async function loadCargaDia(logisticaId: string, fechaKey: string) {
   const envios = await prisma.envio.findMany({
     where: {
       ...envioWhereLogistica(logisticaId),
       estado: { in: ["ASIGNADO", "EN_CAMINO"] },
-      ruta: { fecha: todayRange(), estado: "EN_CURSO" },
+      ruta: {
+        fecha: dayRangeAr(fechaKey),
+        estado: { in: ["PLANIFICADA", "EN_CURSO"] },
+        finishedAt: null,
+      },
     },
     select: { ruta: { select: { choferId: true } } },
   });
@@ -224,13 +238,22 @@ export type PreviewAsignacionView = {
   sinRegla: string[];
   overlap: number;
   totalAsignables: number;
+  /** Día para el que se calculó (la carga de cada chofer depende del día). */
+  dia: DiaPlan;
 };
 
 export async function previewAsignacionPorReglas(input: {
   envioIds?: string[];
+  /** Hoy (default) o mañana: define qué rutas cuentan como carga actual. */
+  dia?: DiaPlan;
 }): Promise<{ error: string } | { success: true; preview: PreviewAsignacionView }> {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
+
+  if (input.dia !== undefined && !isDiaPlan(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+  const dia: DiaPlan = input.dia ?? "hoy";
 
   const estadosPendientes: EstadoEnvio[] = ["PENDIENTE", "REPROGRAMADO"];
   const whereBase = {
@@ -275,7 +298,7 @@ export async function previewAsignacionPorReglas(input: {
         },
       },
     }),
-    loadCargaHoy(logisticaId),
+    loadCargaDia(logisticaId, fechaKeyDePlan(dia)),
     prisma.chofer.findMany({
       where: { ...choferWhereLogistica(logisticaId), activo: true },
       select: { id: true, user: { select: { nombre: true } } },
@@ -324,6 +347,7 @@ export async function previewAsignacionPorReglas(input: {
     sinRegla: raw.sinRegla,
     overlap: raw.overlap.length,
     totalAsignables: raw.asignaciones.reduce((n, a) => n + a.envioIds.length, 0),
+    dia,
   };
 
   return { success: true, preview };
@@ -331,12 +355,18 @@ export async function previewAsignacionPorReglas(input: {
 
 export async function aplicarAsignacionPorReglas(input: {
   asignaciones: { choferId: string; envioIds: string[] }[];
+  /** Ruta de hoy (default) o de mañana. */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
 
   if (!input.asignaciones.length) {
     return { error: "Nada para asignar" };
   }
+  if (input.dia !== undefined && !isDiaPlan(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+  const dia: DiaPlan = input.dia ?? "hoy";
 
   let total = 0;
   const errors: string[] = [];
@@ -346,6 +376,7 @@ export async function aplicarAsignacionPorReglas(input: {
     const result = await asignarEnviosAChofer({
       choferId: group.choferId,
       envioIds: group.envioIds,
+      dia,
     });
     if (result.error) {
       errors.push(result.error);
@@ -363,7 +394,7 @@ export async function aplicarAsignacionPorReglas(input: {
     accion: "EDITAR",
     entidad: "AsignacionRegla",
     entidadId: "aplicar",
-    detalle: `Asignación auto: ${total} envío(s)`,
+    detalle: `Asignación auto: ${total} envío(s) para ${diaPlanFrase(dia)}`,
   });
 
   revalidatePath("/admin/envios");

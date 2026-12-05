@@ -11,6 +11,10 @@ import {
   type RoadOptimizeResult,
 } from "@/lib/routing/route-road";
 import { depositoStart, getDepositoLogistica } from "@/lib/logistica-deposito";
+import {
+  paradasSinUbicacion,
+  type ParadaSinUbicacion,
+} from "@/lib/route-optimize";
 
 const LOCKED_ESTADOS = ["EN_CAMINO", "ENTREGADO", "FALLIDO"] as const;
 
@@ -23,6 +27,7 @@ async function buildOptimizePayload(
     where: { id: { in: envioIds }, ...envioWhereLogistica(logisticaId) },
     select: {
       id: true,
+      destinatario: true,
       direccion: true,
       lat: true,
       lng: true,
@@ -58,12 +63,17 @@ async function buildOptimizePayload(
 
   const deposito = depositoStart(await getDepositoLogistica(logisticaId));
 
-  return optimizeRouteOrderByRoad({
+  const result = await optimizeRouteOrderByRoad({
     orderedIds: ordered,
     stops,
     lockedPrefixIds,
     start: deposito,
   });
+  return {
+    ...result,
+    /** Paradas sin coordenadas: quedan al final, en su orden actual. */
+    sinUbicacion: paradasSinUbicacion(result.skippedIds, envios),
+  };
 }
 
 function formatAudit(r: RoadOptimizeResult) {
@@ -93,7 +103,12 @@ type ReoptimizarSuccess = {
   skipped: boolean;
   unchanged?: boolean;
   message?: string;
+  choferId?: string;
+  sinUbicacion?: ParadaSinUbicacion[];
 } & Partial<RoadOptimizeResult>;
+
+/** Rutas que todavía se pueden reordenar (no finalizadas). */
+const ESTADOS_OPTIMIZABLES = new Set(["EN_CURSO", "PLANIFICADA"]);
 
 type ReoptimizarResult = { error: string } | ReoptimizarSuccess;
 
@@ -119,8 +134,8 @@ export async function reoptimizarRuta(
   });
 
   if (!ruta) return { error: "Ruta no encontrada" };
-  if (ruta.estado !== "EN_CURSO") {
-    if (strict) return { error: "Solo rutas en curso se pueden optimizar" };
+  if (!ESTADOS_OPTIMIZABLES.has(ruta.estado) || ruta.finishedAt) {
+    if (strict) return { error: "Una ruta finalizada no se puede optimizar" };
     return { success: true as const, skipped: true };
   }
 
@@ -133,12 +148,21 @@ export async function reoptimizarRuta(
 
   if (result.optimizedCount < 2) {
     if (strict) {
+      const sin = result.sinUbicacion.length;
       return {
-        error: "Faltan coordenadas o hay menos de 2 paradas optimizables",
+        error:
+          sin > 0
+            ? `Hacen falta al menos 2 paradas con ubicación para optimizar: ${sin} ${sin === 1 ? "parada no tiene" : "paradas no tienen"} ubicación en el mapa. Corregí la dirección o marcá el punto desde el detalle del envío.`
+            : "Hacen falta al menos 2 paradas pendientes para optimizar",
       };
     }
     revalidateRutaPaths(rutaId);
-    return { success: true as const, skipped: true, ...result };
+    return {
+      success: true as const,
+      skipped: true,
+      choferId: ruta.choferId,
+      ...result,
+    };
   }
 
   const unchanged = result.orderedIds.every(
@@ -173,6 +197,7 @@ export async function reoptimizarRuta(
     success: true as const,
     unchanged,
     skipped: false,
+    choferId: ruta.choferId,
     ...result,
     message: unchanged
       ? "La ruta ya está en orden óptimo"
@@ -187,7 +212,10 @@ export async function previewOptimizarEnvios(input: {
   lockedIds?: string[];
 }): Promise<
   | { error: string }
-  | (RoadOptimizeResult & { success: true })
+  | (RoadOptimizeResult & {
+      success: true;
+      sinUbicacion: ParadaSinUbicacion[];
+    })
 > {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -203,8 +231,12 @@ export async function previewOptimizarEnvios(input: {
   );
 
   if (result.optimizedCount < 2) {
+    const sin = result.sinUbicacion.length;
     return {
-      error: "Se necesitan al menos 2 paradas con coordenadas para optimizar",
+      error:
+        sin > 0
+          ? `Se necesitan al menos 2 paradas con ubicación para optimizar (${sin} sin ubicación en el mapa)`
+          : "Se necesitan al menos 2 paradas con coordenadas para optimizar",
     };
   }
 

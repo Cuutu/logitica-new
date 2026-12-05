@@ -21,6 +21,17 @@ import {
 import { dateKeyAr, formatDateAr } from "@/lib/timezone-ar";
 import type { MapPoint } from "@/lib/map-utils";
 import { RutaDetailMapPanel } from "@/components/rutas/ruta-detail-map-panel";
+import {
+  ESTADO_RUTA_PILL_CLASS,
+  accionesRuta,
+  estadoRutaLabel,
+  estadoRutaReal,
+} from "@/lib/asignacion/estado-ruta";
+import {
+  diaPlanDeFecha,
+  hrefConDia,
+  sinRutasFuturas,
+} from "@/lib/asignacion/dia-plan";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -59,7 +70,13 @@ export default async function RutaDetailPage({ params }: PageProps) {
     getRutasAtrasadas(logisticaId, 50),
   ]);
 
-  const atrasada = rutasAtrasadas.find((r) => r.id === id);
+  // Una ruta de mañana nunca está "atrasada".
+  const atrasada = sinRutasFuturas(rutasAtrasadas).find((r) => r.id === id);
+  // Volver a la vista del mismo día (Rutas → Mañana si la ruta es de mañana).
+  const volverHref = hrefConDia(
+    "/admin/rutas",
+    diaPlanDeFecha(ruta.fecha) === "manana" ? "manana" : "hoy",
+  );
 
   // Solo coords ya guardadas — sin geocode/OSRM en el critical path.
   const initialPoints: MapPoint[] = ruta.envios
@@ -89,12 +106,14 @@ export default async function RutaDetailPage({ params }: PageProps) {
   });
 
   const fechaInput = dateKeyAr(ruta.fecha);
+  const estado = estadoRutaReal(ruta);
+  const acciones = accionesRuta(estado);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Link
-          href="/admin/rutas"
+          href={volverHref}
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
         >
           ← Volver
@@ -104,10 +123,13 @@ export default async function RutaDetailPage({ params }: PageProps) {
       <PageHeader title={ruta.chofer.user.nombre} description={fechaLabel}>
         <div className="flex flex-wrap items-center gap-2">
           <Badge
-            variant={ruta.estado === "EN_CURSO" ? "default" : "secondary"}
-            className="h-8 px-2.5"
+            variant="secondary"
+            className={cn(
+              "h-8 border-transparent px-2.5",
+              ESTADO_RUTA_PILL_CLASS[estado],
+            )}
           >
-            {ruta.estado === "EN_CURSO" ? "En curso" : "Finalizada"}
+            {estadoRutaLabel(estado)}
           </Badge>
           {atrasada && (
             <ResolverRutaAtrasadaButton
@@ -115,22 +137,22 @@ export default async function RutaDetailPage({ params }: PageProps) {
               paradasPendientes={atrasada.paradasPendientes}
             />
           )}
-          {ruta.estado === "EN_CURSO" && (
-            <>
-              <EditarRutaDialog
-                rutaId={ruta.id}
-                choferId={ruta.choferId}
-                fecha={fechaInput}
-                enviosActuales={ruta.envios}
-                enviosPendientes={enviosPendientes}
-                choferes={choferes}
-              />
-              <FinalizarRutaButton rutaId={ruta.id} />
-              <OptimizarRutaButton
-                rutaId={ruta.id}
-                disabled={ruta.envios.length < 2}
-              />
-            </>
+          {acciones.editar && (
+            <EditarRutaDialog
+              rutaId={ruta.id}
+              choferId={ruta.choferId}
+              fecha={fechaInput}
+              enviosActuales={ruta.envios}
+              enviosPendientes={enviosPendientes}
+              choferes={choferes}
+            />
+          )}
+          {acciones.finalizar && <FinalizarRutaButton rutaId={ruta.id} />}
+          {acciones.optimizar && (
+            <OptimizarRutaButton
+              rutaId={ruta.id}
+              disabled={ruta.envios.length < 2}
+            />
           )}
           <DuplicarRutaButton rutaId={ruta.id} />
         </div>

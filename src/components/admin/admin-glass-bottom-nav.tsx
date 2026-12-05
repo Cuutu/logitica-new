@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef } from "react";
-import { Route, Wallet, BarChart3, Users, Home } from "lucide-react";
+import { useRef, useState } from "react";
+import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   GlassTabEdgeFade,
@@ -14,37 +14,58 @@ import {
   useSlidingPill,
   useTabBarMinimize,
 } from "@/components/ui/glass-tab-bar";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { navItems } from "@/components/admin/admin-nav";
+import {
+  MAS_KEY,
+  dividirBarraInferior,
+  isAdminNavActive,
+  itemActivoBarra,
+} from "@/components/admin/admin-bottom-nav";
 
-const leftItems = [
-  { href: "/admin/rutas", label: "Rutas", icon: Route },
-  { href: "/admin/liquidaciones", label: "Liquidar", icon: Wallet },
-] as const;
+/**
+ * Inicio · Envíos · Asignación · Rutas fijos; "Más" abre el resto de las
+ * secciones visibles del menú principal (sin los ítems `hidden`).
+ */
+const { principales, mas } = dividirBarraInferior(navItems);
 
-const rightItems = [
-  { href: "/admin/informes", label: "Informes", icon: BarChart3 },
-  { href: "/admin/clientes", label: "Clientes", icon: Users },
-] as const;
-
-const inicioHref = "/admin/inicio";
-
-function isNavActive(pathname: string, href: string) {
-  if (href === "/admin/liquidaciones") {
-    return pathname.startsWith("/admin/liquidaciones");
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
+function TabIcon({
+  icon: Icon,
+  active,
+  minimized,
+}: {
+  icon: LucideIcon;
+  active: boolean;
+  minimized: boolean;
+}) {
+  return (
+    <Icon
+      className={cn(
+        "size-5 transition-transform duration-300",
+        minimized && "scale-95",
+        active && "stroke-[2.25px]",
+      )}
+      aria-hidden
+    />
+  );
 }
 
 function NavItem({
   href,
   label,
-  icon: Icon,
+  icon,
   active,
   minimized,
   setItemRef,
 }: {
   href: string;
   label: string;
-  icon: typeof Route;
+  icon: LucideIcon;
   active: boolean;
   minimized: boolean;
   setItemRef: (key: string, node: HTMLElement | null) => void;
@@ -56,14 +77,7 @@ function NavItem({
       aria-current={active ? "page" : undefined}
       className={glassTabItemClass({ active, minimized })}
     >
-      <Icon
-        className={cn(
-          "size-5 transition-transform duration-300",
-          minimized && "scale-95",
-          active && "stroke-[2.25px]",
-        )}
-        aria-hidden
-      />
+      <TabIcon icon={icon} active={active} minimized={minimized} />
       <GlassTabLabel minimized={minimized}>{label}</GlassTabLabel>
     </Link>
   );
@@ -73,16 +87,15 @@ export function AdminGlassBottomNav() {
   const pathname = usePathname();
   const minimized = useTabBarMinimize();
   const barRef = useRef<HTMLDivElement>(null);
-  const inicioActive = isNavActive(pathname, inicioHref);
+  const [masOpen, setMasOpen] = useState(false);
 
-  const sideActive =
-    [...leftItems, ...rightItems].find(({ href }) =>
-      isNavActive(pathname, href),
-    )?.href ?? null;
+  const activo = itemActivoBarra(pathname, principales, mas);
+  const masActivo = activo === MAS_KEY;
+  const pillKey = masOpen ? MAS_KEY : activo;
 
   const { setItemRef, style, visible } = useSlidingPill(
     barRef,
-    sideActive,
+    pillKey,
     minimized,
   );
 
@@ -93,74 +106,88 @@ export function AdminGlassBottomNav() {
     >
       <GlassTabEdgeFade />
       <GlassTabShell minimized={minimized}>
-        <div ref={barRef} className="relative flex w-full items-end justify-between gap-0.5">
-          <GlassTabSlidingPill style={style} visible={visible && !inicioActive} />
+        <div
+          ref={barRef}
+          className="relative flex w-full items-stretch justify-between gap-0.5"
+        >
+          <GlassTabSlidingPill style={style} visible={visible} />
 
-          <div className="relative z-[1] flex min-w-0 flex-1 items-stretch gap-0.5">
-            {leftItems.map(({ href, label, icon }) => (
-              <NavItem
-                key={href}
-                href={href}
-                label={label}
-                icon={icon}
-                active={isNavActive(pathname, href)}
-                minimized={minimized}
-                setItemRef={setItemRef}
-              />
-            ))}
-          </div>
-
-          <Link
-            href={inicioHref}
-            aria-current={inicioActive ? "page" : undefined}
-            className={cn(
-              "relative z-[1] flex w-[3.75rem] shrink-0 flex-col items-center touch-manipulation transition-[gap,margin] duration-300",
-              minimized ? "-mt-1 gap-0" : "-mt-2.5 gap-0.5",
-            )}
-          >
-            <span
-              className={cn(
-                "flex items-center justify-center rounded-full border-[3px] border-background shadow-md shadow-black/25 transition-all duration-300",
-                minimized ? "size-10" : "size-11",
-                inicioActive
-                  ? "bg-primary text-primary-foreground ring-2 ring-primary/30"
-                  : "bg-primary/95 text-primary-foreground hover:bg-primary active:scale-95",
-              )}
-            >
-              <Home
-                className={cn(
-                  "size-5 transition-all duration-300",
-                  inicioActive && "stroke-[2.25px]",
-                )}
-                aria-hidden
-              />
-            </span>
-            <GlassTabLabel
+          {principales.map((item) => (
+            <NavItem
+              key={item.href}
+              href={item.href}
+              label={item.label}
+              icon={item.icon}
+              active={activo === item.href}
               minimized={minimized}
-              className={cn(
-                "text-[10px] font-semibold",
-                inicioActive ? "text-primary" : "text-muted-foreground",
-              )}
-            >
-              Inicio
-            </GlassTabLabel>
-          </Link>
+              setItemRef={setItemRef}
+            />
+          ))}
 
-          <div className="relative z-[1] flex min-w-0 flex-1 items-stretch gap-0.5">
-            {rightItems.map(({ href, label, icon }) => (
-              <NavItem
-                key={href}
-                href={href}
-                label={label}
-                icon={icon}
-                active={isNavActive(pathname, href)}
+          {mas.length > 0 ? (
+            <button
+              type="button"
+              ref={(node) => setItemRef(MAS_KEY, node)}
+              onClick={() => setMasOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={masOpen}
+              aria-current={masActivo ? "page" : undefined}
+              className={glassTabItemClass({
+                active: masActivo || masOpen,
+                minimized,
+              })}
+            >
+              <TabIcon
+                icon={MoreHorizontal}
+                active={masActivo || masOpen}
                 minimized={minimized}
-                setItemRef={setItemRef}
               />
-            ))}
-          </div>
+              <GlassTabLabel minimized={minimized}>Más</GlassTabLabel>
+            </button>
+          ) : null}
         </div>
       </GlassTabShell>
+
+      <Sheet open={masOpen} onOpenChange={setMasOpen}>
+        <SheetContent
+          side="bottom"
+          className="rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden"
+        >
+          <SheetHeader className="px-4 pb-0 pt-4 text-left">
+            <SheetTitle>Más secciones</SheetTitle>
+          </SheetHeader>
+          <ul className="grid grid-cols-3 gap-2 px-4 pb-2">
+            {mas.map((item) => {
+              const Icon = item.icon;
+              const active = isAdminNavActive(pathname, item);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    onClick={() => setMasOpen(false)}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-[4.5rem] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center text-xs font-medium transition-colors touch-manipulation",
+                      active
+                        ? "border-primary/40 bg-primary/10 text-primary"
+                        : "border-border/70 text-foreground hover:bg-muted/40 active:bg-muted/60",
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        "size-5",
+                        active ? "text-primary" : "text-muted-foreground",
+                      )}
+                      aria-hidden
+                    />
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </SheetContent>
+      </Sheet>
     </nav>
   );
 }

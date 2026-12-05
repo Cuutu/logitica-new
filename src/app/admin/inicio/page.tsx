@@ -11,6 +11,7 @@ import {
 import { globalAdminSearch } from "@/lib/admin-global-search";
 import { getChoferesDia } from "@/lib/admin-choferes-dia";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
+import { sinRutasFuturas } from "@/lib/asignacion/dia-plan";
 import { InicioSearchBar } from "@/components/admin/inicio-search-bar";
 import { InicioQuickActions } from "@/components/admin/inicio-quick-actions";
 import { InicioChoferesDia } from "@/components/admin/inicio-choferes-dia";
@@ -125,6 +126,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
         cliente: { select: { nombre: true } },
         ruta: {
           select: {
+            choferId: true,
             chofer: { select: { user: { select: { nombre: true } } } },
           },
         },
@@ -139,7 +141,8 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
       },
     }),
     getPortalCargasHoy(logisticaId),
-    getRutasAtrasadas(logisticaId, 10),
+    // Una ruta de mañana nunca está "atrasada".
+    getRutasAtrasadas(logisticaId, 10).then((r) => sinRutasFuturas(r)),
     getTiendasPendientesAprobacion(logisticaId),
     getAdminOnboardingChecklist(logisticaId),
   ]);
@@ -161,6 +164,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
     updatedAt: e.updatedAt,
     clienteNombre: e.cliente.nombre,
     choferNombre: e.ruta?.chofer.user.nombre ?? null,
+    choferId: e.ruta?.choferId ?? null,
   }));
 
   const { formatChoferOptionLabel } = await import("@/lib/chofer-label");

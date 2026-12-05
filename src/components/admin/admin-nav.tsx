@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const navItems: {
+/** Menú principal. La barra inferior móvil también lo usa (respeta `hidden`). */
+export const navItems: {
   href: string;
   label: string;
   icon: LucideIcon;
