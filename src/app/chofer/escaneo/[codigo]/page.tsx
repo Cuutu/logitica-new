@@ -10,6 +10,10 @@ import { EstadoBadge } from "@/components/envios/estado-badge";
 import { ESTADO_ENVIO_LABELS } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
 import { getChoferDiaView, getChoferUbicacionHabilitada } from "@/lib/rutas/chofer-dia";
+import {
+  etiquetaPedidoParada,
+  etiquetaTiendaParada,
+} from "@/lib/envio/paradas-chofer";
 import { cn } from "@/lib/utils";
 
 type PageProps = {
@@ -85,11 +89,8 @@ export default async function ChoferEscaneoPage({ params }: PageProps) {
   const envio = await prisma.envio.findUnique({
     where: { codigo },
     include: {
-      ruta: {
-        include: {
-          envios: { select: { estado: true } },
-        },
-      },
+      ruta: { select: { id: true, choferId: true } },
+      cliente: { select: { nombre: true } },
     },
   });
 
@@ -119,6 +120,7 @@ export default async function ChoferEscaneoPage({ params }: PageProps) {
   const ubicacionHabilitada = await getChoferUbicacionHabilitada(
     session.user.choferId!,
   );
+  const paradaDia = dia?.envios.find((e) => e.id === envio.id);
 
   const terminado = envio.estado === "ENTREGADO" || envio.estado === "FALLIDO";
 
@@ -182,16 +184,40 @@ export default async function ChoferEscaneoPage({ params }: PageProps) {
 
         <ParadaCard
           parada={{
-            ...envio,
+            id: envio.id,
+            destinatario: envio.destinatario,
+            direccion: envio.direccion,
+            localidad: envio.localidad,
+            lat: envio.lat,
+            lng: envio.lng,
+            telefono: envio.telefono,
+            estado: envio.estado,
+            // Mismo número fijo que en la lista de la jornada.
+            numero: paradaDia?.ordenDisplay ?? envio.orden,
+            notasEntrega: envio.notasEntrega,
+            ventanaDesde: envio.ventanaDesde,
+            ventanaHasta: envio.ventanaHasta,
+            clienteNombre: etiquetaTiendaParada({
+              tipoOrigen: envio.tipoOrigen,
+              remitenteNombre: envio.remitenteNombre,
+              clienteNombre: envio.cliente?.nombre,
+            }),
+            numeroPedido: etiquetaPedidoParada(envio),
+            postergadoAt: paradaDia?.postergadoAt ?? null,
+            tipoOrigen: envio.tipoOrigen,
+            pagador: envio.pagador,
             precioServicio:
               envio.precioServicio != null
                 ? Number(envio.precioServicio)
                 : null,
+            medioPagoPrevisto: envio.medioPagoPrevisto,
+            estadoCobro: envio.estadoCobro,
           }}
           rutaIniciada={paradaIniciada}
           isActive={true}
           collapsed={false}
           autoOpenEntrega={true}
+          mostrarCobro
         />
       </div>
     </EscaneoShell>
