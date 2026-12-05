@@ -1,6 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { todayRange } from "@/lib/rutas/chofer-dia";
 import type { EstadoEnvio, EstadoRuta } from "@/generated/prisma/client";
+import {
+  ESTADO_RUTAS_ORDEN,
+  estadoRutasChofer,
+  type EstadoRutasChofer,
+} from "@/lib/cliente-rutas-estado";
 
 export type ClientePaqueteHoy = {
   id: string;
@@ -17,6 +22,7 @@ export type ClienteChoferPaquetesHoy = {
   nombre: string;
   telefono: string;
   enCurso: boolean;
+  estadoRutas: EstadoRutasChofer;
   total: number;
   entregados: number;
   fallidos: number;
@@ -107,6 +113,7 @@ export async function getClientePaquetesHoy(
         nombre: ruta.chofer.user.nombre,
         telefono: ruta.chofer.telefono,
         enCurso: ruta.estado === "EN_CURSO",
+        estadoRutas: estadoRutasChofer([ruta]),
         total: 1,
         entregados: e.estado === "ENTREGADO" ? 1 : 0,
         fallidos: e.estado === "FALLIDO" ? 1 : 0,
@@ -129,6 +136,7 @@ export async function getClientePaquetesHoy(
       existing.rutas.push({ id: ruta.id, estado: ruta.estado });
     }
     existing.enCurso = existing.enCurso || ruta.estado === "EN_CURSO";
+    existing.estadoRutas = estadoRutasChofer(existing.rutas);
     existing.total = existing.paquetes.length;
     existing.entregados = existing.paquetes.filter(
       (p) => p.estado === "ENTREGADO",
@@ -151,7 +159,8 @@ export async function getClientePaquetesHoy(
   }
 
   const choferes = [...byChofer.values()].sort((a, b) => {
-    if (a.enCurso !== b.enCurso) return a.enCurso ? -1 : 1;
+    const orden = ESTADO_RUTAS_ORDEN[a.estadoRutas] - ESTADO_RUTAS_ORDEN[b.estadoRutas];
+    if (orden !== 0) return orden;
     return a.nombre.localeCompare(b.nombre, "es");
   });
 

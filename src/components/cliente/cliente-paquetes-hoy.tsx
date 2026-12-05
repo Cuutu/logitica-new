@@ -17,6 +17,7 @@ import type {
   ClienteChoferPaquetesHoy,
   ClientePaqueteHoy,
 } from "@/lib/cliente-paquetes-hoy";
+import { ESTADO_RUTAS_CHOFER_LABEL } from "@/lib/cliente-rutas-estado";
 
 function ProgressBar({ pct }: { pct: number }) {
   return (
@@ -59,12 +60,14 @@ function ChoferRow({
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                chofer.enCurso
+                chofer.estadoRutas === "EN_CAMINO"
                   ? "bg-primary/10 text-primary"
-                  : "bg-muted text-muted-foreground",
+                  : chofer.estadoRutas === "PLANIFICADA"
+                    ? "bg-blue-500/10 text-blue-600 dark:text-blue-300"
+                    : "bg-muted text-muted-foreground",
               )}
             >
-              {chofer.enCurso ? "En curso" : "Finalizada"}
+              {ESTADO_RUTAS_CHOFER_LABEL[chofer.estadoRutas]}
             </span>
           </div>
           <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
