@@ -1,5 +1,9 @@
 import type { AppMode } from "@/lib/app-mode-shared";
 import { appUrl } from "@/lib/email/config";
+import {
+  cerrarSesionPath,
+  type MotivoSesionCerrada,
+} from "@/lib/cerrar-sesion";
 
 const PRODUCTION_PUBLIC_URL = "https://tukit.app";
 
@@ -49,13 +53,11 @@ export function homeForRol(
   return "/chofer";
 }
 
-export function signOutToLoginUrl(requestUrl: URL, reason?: string) {
-  const callback = new URL("/login", requestUrl.origin);
-  callback.searchParams.set("relogin", "1");
-  if (reason) callback.searchParams.set("reason", reason);
-  const signOut = new URL("/api/auth/signout", requestUrl.origin);
-  signOut.searchParams.set("callbackUrl", callback.toString());
-  return signOut;
+export function signOutToLoginUrl(
+  requestUrl: URL,
+  reason: MotivoSesionCerrada = "session_invalid",
+) {
+  return new URL(cerrarSesionPath(reason), requestUrl.origin);
 }
 
 export function needsLogisticaScope(rol: string) {

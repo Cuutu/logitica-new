@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { authVigente } from "@/lib/auth-vigente";
+import { cerrarSesionPath } from "@/lib/cerrar-sesion";
 import { redirect } from "next/navigation";
 import { isAdminPanelRole } from "@/lib/admin-access";
 import {
@@ -30,7 +31,7 @@ export async function requireLogisticaScope(): Promise<LogisticaScope> {
   const { logisticaId, logisticaNombre } = session.user;
   if (!logisticaId || session.user.logisticaActiva === false) {
     redirect(
-      "/api/auth/signout?callbackUrl=/login?relogin=1%26reason=logistica_inactiva",
+      cerrarSesionPath("logistica_inactiva"),
     );
   }
 
@@ -54,7 +55,7 @@ export async function requireAdminWithLogistica() {
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
   if (!session.user.logisticaId || session.user.logisticaActiva === false) {
     redirect(
-      "/api/auth/signout?callbackUrl=/login?relogin=1%26reason=logistica_inactiva",
+      cerrarSesionPath("logistica_inactiva"),
     );
   }
   return session;

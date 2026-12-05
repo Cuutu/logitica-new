@@ -1,11 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-
-export type MotivoSesionCerrada = "password_cambiada" | "session_invalid";
-
-export function signOutPathPorMotivo(motivo: MotivoSesionCerrada) {
-  return `/api/auth/signout?callbackUrl=/login?relogin=1%26reason=${motivo}`;
-}
+import { cerrarSesionPath } from "@/lib/cerrar-sesion";
 
 /**
  * auth() que además corta las sesiones que el callback jwt marcó como
@@ -16,7 +11,7 @@ export async function authVigente() {
   const session = await auth();
   if (session?.user && session.user.userActivo === false) {
     redirect(
-      signOutPathPorMotivo(
+      cerrarSesionPath(
         session.user.sesionMotivo === "password"
           ? "password_cambiada"
           : "session_invalid",
