@@ -282,11 +282,25 @@ function CancelarEnvioDialog({ envioId }: { envioId: string }) {
 }
 
 /** Editar / cancelar mientras el envío está pendiente y sin ruta. */
-export function ClienteEnvioPendienteActions({ envio }: { envio: EnvioEditable }) {
+export function ClienteEnvioPendienteActions({
+  envio,
+  cancelacionBloqueada,
+}: {
+  envio: EnvioEditable;
+  /** Motivo por el que no se puede cancelar desde acá (ej. pedido de Tiendanube). */
+  cancelacionBloqueada?: string | null;
+}) {
   return (
-    <div className="flex flex-wrap gap-2">
-      <EditarEnvioDialog envio={envio} />
-      <CancelarEnvioDialog envioId={envio.id} />
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <EditarEnvioDialog envio={envio} />
+        {cancelacionBloqueada ? null : (
+          <CancelarEnvioDialog envioId={envio.id} />
+        )}
+      </div>
+      {cancelacionBloqueada ? (
+        <p className="text-xs text-muted-foreground">{cancelacionBloqueada}</p>
+      ) : null}
     </div>
   );
 }

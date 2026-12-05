@@ -17,6 +17,9 @@ export default async function ClienteCuentaPage() {
         email: true,
         telefono: true,
         logoUrl: true,
+        seguimientoMostrarWhatsapp: true,
+        seguimientoMostrarTelefono: true,
+        seguimientoMostrarEmail: true,
         _count: { select: { envios: true } },
       },
     }),
@@ -73,14 +76,18 @@ export default async function ClienteCuentaPage() {
           <h2 className="font-semibold">Contacto de la empresa</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Mail y teléfono para que la logística y los avisos de envío te
-            encuentren. No es el usuario de login. Tus compradores los ven en
-            el seguimiento del envío, junto con tu nombre y logo, para
-            contactarte.
+            encuentren. No es el usuario de login. Abajo elegís cuáles ven
+            tus compradores para contactarte.
           </p>
         </div>
         <ClienteContactoForm
           email={cliente.email}
           telefono={cliente.telefono}
+          publico={{
+            whatsapp: cliente.seguimientoMostrarWhatsapp,
+            telefono: cliente.seguimientoMostrarTelefono,
+            email: cliente.seguimientoMostrarEmail,
+          }}
         />
       </section>
 

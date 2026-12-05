@@ -2,7 +2,8 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 
 /**
  * Datos públicos de la tienda (Cliente) para el destinatario: seguimiento y emails.
- * Solo nombre, logo y el contacto que la tienda cargó como "contacto de la empresa".
+ * Solo nombre, logo y, del "contacto de la empresa", lo que la tienda eligió
+ * mostrar en su perfil (por defecto nada).
  */
 export type TiendaPublica = {
   nombre: string;
@@ -23,6 +24,10 @@ type ClienteTiendaInput = {
   email?: string | null;
   /** Clientes internos (ej. PARTICULARES) no son una tienda. */
   systemKey?: string | null;
+  /** Qué contacto mostrar al comprador. Sin dato = no se muestra. */
+  seguimientoMostrarWhatsapp?: boolean | null;
+  seguimientoMostrarTelefono?: boolean | null;
+  seguimientoMostrarEmail?: boolean | null;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -39,11 +44,22 @@ export function buildTiendaPublica(
   const nombre = cliente.nombre?.trim();
   if (!nombre) return null;
 
-  const telefono = cliente.telefono?.trim() || null;
-  const emailRaw = cliente.email?.trim() || null;
+  const mostrarWhatsapp = cliente.seguimientoMostrarWhatsapp === true;
+  const mostrarTelefono = cliente.seguimientoMostrarTelefono === true;
+  const mostrarEmail = cliente.seguimientoMostrarEmail === true;
+
+  const telefonoCargado = cliente.telefono?.trim() || null;
+  const wa = mostrarWhatsapp ? normalizeWhatsAppPhone(telefonoCargado) : null;
+  const telDigits = mostrarTelefono
+    ? (telefonoCargado?.replace(/[^\d+]/g, "") ?? "")
+    : "";
+  const telUrl =
+    telDigits.replace(/\D/g, "").length >= 6 ? `tel:${telDigits}` : null;
+  // El número en texto solo si se muestra por alguna de las dos vías.
+  const telefono = telUrl || wa ? telefonoCargado : null;
+
+  const emailRaw = mostrarEmail ? cliente.email?.trim() || null : null;
   const email = emailRaw && EMAIL_RE.test(emailRaw) ? emailRaw : null;
-  const wa = normalizeWhatsAppPhone(telefono);
-  const telDigits = telefono?.replace(/[^\d+]/g, "") ?? "";
 
   const logo = cliente.logoUrl?.trim() || null;
 
@@ -53,7 +69,7 @@ export function buildTiendaPublica(
     telefono,
     email,
     whatsappUrl: wa ? `https://wa.me/${wa}` : null,
-    telUrl: telDigits.replace(/\D/g, "").length >= 6 ? `tel:${telDigits}` : null,
+    telUrl,
     mailtoUrl: email ? `mailto:${email}` : null,
   };
 }

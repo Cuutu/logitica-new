@@ -22,7 +22,9 @@ describe("plantilla de importación para tiendas", () => {
     expect(csv.endsWith("\r\n")).toBe(true);
 
     const header = csv.split("\r\n")[1];
-    expect(header).toBe("destinatario;telefono;email;direccion");
+    expect(header).toBe(
+      "destinatario;telefono;email;direccion;pedido;ventana_desde;ventana_hasta",
+    );
     expect(PLANTILLA_TIENDA_CSV_HEADERS).not.toContain("cliente");
     expect(csv.toLowerCase()).not.toContain(";cliente");
 
@@ -41,13 +43,16 @@ describe("plantilla de importación para tiendas", () => {
       expect(row.destinatario).toBeTruthy();
       expect(row.direccion).toBeTruthy();
       expect(row.cliente).toBeUndefined();
-      expect(row.ventana_desde).toBeUndefined();
     }
     expect(rows[0]).toMatchObject({
       destinatario: "Ana Lopez",
       telefono: "11-5555-1001",
       email: "ana.lopez@ejemplo.com",
+      pedido: "1001",
+      ventana_desde: "10:00",
+      ventana_hasta: "14:00",
     });
+    expect(rows[2]!.ventana_desde).toBeUndefined();
   });
 
   it("expone paths para el diálogo de importación del portal", () => {

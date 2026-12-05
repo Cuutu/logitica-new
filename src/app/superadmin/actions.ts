@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { guardarPasswordNueva } from "@/lib/password-change";
 import { requireSuperAdminAction } from "@/lib/tenant";
 
 function slugify(value: string) {
@@ -137,10 +138,9 @@ export async function resetLogisticaAdminPassword(input: {
     `Tmp-${Math.random().toString(36).slice(2, 8)}!1`;
   const hash = await bcrypt.hash(password, 10);
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { password: hash, activo: true },
-  });
+  await prisma.$transaction((tx) =>
+    guardarPasswordNueva(tx, { userId: user.id, hash, data: { activo: true } }),
+  );
 
   await logAudit({
     userId: session.user.id,

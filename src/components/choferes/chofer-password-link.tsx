@@ -1,27 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, Copy, KeyRound, MessageCircle } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useCopiar } from "@/components/acceso/use-copiar";
-import { whatsappShareHref } from "@/components/acceso/whatsapp-link";
+import { Button } from "@/components/ui/button";
+import {
+  LinkCambioPasswordGenerado,
+  mensajeLinkCambioPassword,
+  type LinkCambioPassword,
+} from "@/components/acceso/link-cambio-password";
 import { generarLinkCambioPasswordChofer } from "@/app/admin/choferes/actions";
-import { cn } from "@/lib/utils";
-import { AR_TZ } from "@/lib/timezone-ar";
-
-function fmtVence(iso: string) {
-  return new Intl.DateTimeFormat("es-AR", {
-    timeZone: AR_TZ,
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(iso));
-}
 
 export function ChoferPasswordLink({
   choferId,
@@ -33,10 +21,7 @@ export function ChoferPasswordLink({
   telefono: string;
 }) {
   const [pending, startTransition] = useTransition();
-  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(
-    null,
-  );
-  const { copiado, copiar } = useCopiar();
+  const [link, setLink] = useState<LinkCambioPassword | null>(null);
 
   function generar() {
     if (
@@ -55,10 +40,6 @@ export function ChoferPasswordLink({
       toast.success("Link generado");
     });
   }
-
-  const mensaje = link
-    ? `Hola ${nombre}! Entrá a este link para elegir una contraseña nueva de tukit.app (vence en 24 h, sirve una sola vez): ${link.url}`
-    : "";
 
   return (
     <section className="surface-card space-y-3 p-4">
@@ -89,43 +70,12 @@ export function ChoferPasswordLink({
       </div>
 
       {link ? (
-        <div className="space-y-2">
-          <Input
-            readOnly
-            value={link.url}
-            aria-label="Link para cambiar la contraseña"
-            className="h-10 font-mono text-xs"
-            onFocus={(e) => e.currentTarget.select()}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => copiar(link.url)}
-            >
-              {copiado ? (
-                <Check className="mr-1 size-3.5" />
-              ) : (
-                <Copy className="mr-1 size-3.5" />
-              )}
-              Copiar
-            </Button>
-            <a
-              href={whatsappShareHref(telefono, mensaje)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
-            >
-              <MessageCircle className="mr-1 size-3.5" />
-              Enviar por WhatsApp
-            </a>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Vence el {fmtVence(link.expiresAt)}. Mandáselo solo al chofer: con
-            este link cualquiera puede cambiar su contraseña.
-          </p>
-        </div>
+        <LinkCambioPasswordGenerado
+          link={link}
+          telefono={telefono}
+          mensaje={mensajeLinkCambioPassword({ nombre, url: link.url })}
+          destinatario="al chofer"
+        />
       ) : null}
     </section>
   );

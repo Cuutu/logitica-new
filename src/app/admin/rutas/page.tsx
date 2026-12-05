@@ -31,8 +31,8 @@ export default async function AdminRutasPage({ searchParams }: PageProps) {
   /** Vista del día elegido: hoy (default) o mañana, en la URL (?dia=manana). */
   const dia = parseDiaPlan(diaParam);
   const fechaKey = fechaKeyDePlan(dia, now);
-  // El mapa del día solo existe para hoy (rutas en la calle).
-  const mapaAbierto = dia === "hoy" && (mapa === "1" || mapa === "true");
+  // Mapa del día elegido: hoy (rutas en la calle) o mañana (planificación).
+  const mapaAbierto = mapa === "1" || mapa === "true";
 
   const [choferes, rutasAtrasadasRaw, enviosPendientes, deposito, mapaData] =
     await Promise.all([
@@ -56,7 +56,9 @@ export default async function AdminRutasPage({ searchParams }: PageProps) {
       }),
       getDepositoLogistica(logisticaId),
       // Mapa solo si ?mapa=1 — si no, client lo pide al abrir
-      mapaAbierto ? getMapaRutasHoy(logisticaId) : Promise.resolve(null),
+      mapaAbierto
+        ? getMapaRutasHoy(logisticaId, { fechaKey })
+        : Promise.resolve(null),
     ]);
 
   // Una ruta de mañana nunca está "atrasada".

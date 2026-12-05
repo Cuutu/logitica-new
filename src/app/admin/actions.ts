@@ -5,6 +5,11 @@ import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
+import { guardarPasswordNueva } from "@/lib/password-change";
+import {
+  RESET_TTL_ADMIN_MS,
+  createPasswordResetToken,
+} from "@/lib/password-reset";
 import {
   choferWhereLogistica,
   clienteWhereLogistica,
@@ -806,10 +811,13 @@ export async function resetUsuarioPortalPassword(input: {
   const password = generateTempPassword();
   const hash = await bcrypt.hash(password, 10);
 
-  await prisma.user.update({
-    where: { id: input.userId },
-    data: { password: hash, activo: true },
-  });
+  await prisma.$transaction((tx) =>
+    guardarPasswordNueva(tx, {
+      userId: input.userId,
+      hash,
+      data: { activo: true },
+    }),
+  );
 
   await logAudit({
     userId: session.user.id,
@@ -838,6 +846,52 @@ export async function resetUsuarioPortalPassword(input: {
     emailSent,
     emailError,
   };
+}
+
+/**
+ * Link para que un usuario del portal de tiendas elija una contraseña nueva.
+ * Vence en 24 h, un solo uso, y anula los links pendientes anteriores.
+ */
+export async function generarLinkCambioPasswordPortal(input: {
+  userId: string;
+  clienteId: string;
+}): Promise<
+  { error: string } | { success: true; url: string; expiresAt: string }
+> {
+  const session = await requireAdminWriteAction();
+  const logisticaId = session.user.logisticaId!;
+
+  const user = await prisma.user.findFirst({
+    where: {
+      id: input.userId,
+      clienteId: input.clienteId,
+      rol: "CLIENTE",
+      logisticaId,
+      cliente: { logisticaId },
+    },
+    select: { id: true, nombre: true, email: true, activo: true },
+  });
+  if (!user) return { error: "Usuario no encontrado" };
+  if (!user.activo) {
+    return { error: "El usuario está desactivado: activalo primero" };
+  }
+
+  const { url, expiresAt } = await createPasswordResetToken({
+    userId: user.id,
+    creadoPorId: session.user.id,
+    ttlMs: RESET_TTL_ADMIN_MS,
+    anularPendientes: true,
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    accion: "CREAR",
+    entidad: "PasswordResetToken",
+    entidadId: user.id,
+    detalle: `Link para cambiar la contraseña del portal — ${user.email}`,
+  });
+
+  return { success: true, url, expiresAt: expiresAt.toISOString() };
 }
 
 export async function generarLinkInvitacionPortal(clienteId: string) {

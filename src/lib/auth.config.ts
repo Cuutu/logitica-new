@@ -86,7 +86,11 @@ export const authConfig = {
           return true;
         }
         const reason =
-          logisticaActiva === false ? "logistica_inactiva" : "session_invalid";
+          logisticaActiva === false
+            ? "logistica_inactiva"
+            : auth?.user?.sesionMotivo === "password"
+              ? "password_cambiada"
+              : "session_invalid";
         return Response.redirect(signOutToLoginUrl(request.nextUrl, reason));
       }
 
@@ -232,6 +236,7 @@ export const authConfig = {
             | string
             | undefined,
           userActivo: token.userActivo as boolean | undefined,
+          sesionMotivo: token.sesionMotivo,
         },
       };
     },

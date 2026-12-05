@@ -34,6 +34,9 @@ async function loadEnvioForEmail(envioId: string) {
           telefono: true,
           email: true,
           systemKey: true,
+          seguimientoMostrarWhatsapp: true,
+          seguimientoMostrarTelefono: true,
+          seguimientoMostrarEmail: true,
         },
       },
       ruta: {

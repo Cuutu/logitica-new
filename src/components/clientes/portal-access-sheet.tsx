@@ -26,6 +26,7 @@ import {
 import {
   createUsuarioPortal,
   deleteUsuarioPortal,
+  generarLinkCambioPasswordPortal,
   generarLinkInvitacionPortal,
   resetUsuarioPortalPassword,
   toggleUsuarioPortalActivo,
@@ -36,6 +37,11 @@ import {
 } from "@/components/admin/admin-panel-context";
 import { buttonVariants } from "@/components/ui/button";
 import { portalLoginLabel } from "@/lib/portal-login-utils";
+import {
+  LinkCambioPasswordGenerado,
+  mensajeLinkCambioPassword,
+  type LinkCambioPassword,
+} from "@/components/acceso/link-cambio-password";
 import { cn } from "@/lib/utils";
 
 type PortalUser = {
@@ -58,6 +64,8 @@ export function portalUsuariosResumenLabel(portalUsers: PortalUser[]) {
 type Props = {
   clienteId: string;
   clienteNombre: string;
+  /** Teléfono de la tienda, para mandar links por WhatsApp. */
+  clienteTelefono?: string | null;
   portalUsers: PortalUser[];
   /** inline = panel embebido (móvil). summary = resumen clickeable + dialog (desktop). */
   presentation?: "inline" | "summary";
@@ -70,6 +78,7 @@ type Props = {
 export function PortalAccessSheet({
   clienteId,
   clienteNombre,
+  clienteTelefono,
   portalUsers,
   presentation = "inline",
   open: openProp,
@@ -85,6 +94,9 @@ export function PortalAccessSheet({
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [passwordLink, setPasswordLink] = useState<
+    (LinkCambioPassword & { userId: string }) | null
+  >(null);
   const router = useRouter();
   const { canWrite } = useAdminPanel();
 
@@ -138,6 +150,31 @@ export function PortalAccessSheet({
       toast.success("Usuario portal creado");
       setAddOpen(false);
       router.refresh();
+    });
+  }
+
+  function generarLinkPassword(userId: string) {
+    if (
+      passwordLink?.userId === userId &&
+      !confirm("¿Generar otro link? El anterior deja de funcionar.")
+    ) {
+      return;
+    }
+    startTransition(async () => {
+      const result = await generarLinkCambioPasswordPortal({
+        userId,
+        clienteId,
+      });
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      setPasswordLink({
+        userId,
+        url: result.url,
+        expiresAt: result.expiresAt,
+      });
+      toast.success("Link generado — mandáselo por WhatsApp");
     });
   }
 
@@ -200,6 +237,17 @@ export function PortalAccessSheet({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
+                    disabled={pending || !u.activo}
+                    title="Link para que elija una contraseña nueva"
+                    aria-label={`Link para cambiar la contraseña de ${u.nombre}`}
+                    onClick={() => generarLinkPassword(u.id)}
+                  >
+                    <KeyRound className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
                     disabled={pending}
                     title="Reset contraseña"
                     onClick={() =>
@@ -250,6 +298,20 @@ export function PortalAccessSheet({
                     <Trash2 className="size-3.5 text-destructive" />
                   </Button>
                 </>
+              ) : null}
+              {passwordLink?.userId === u.id ? (
+                <div className="basis-full pt-1">
+                  <LinkCambioPasswordGenerado
+                    link={passwordLink}
+                    telefono={clienteTelefono}
+                    mensaje={mensajeLinkCambioPassword({
+                      nombre: u.nombre,
+                      url: passwordLink.url,
+                      usuario: portalLoginLabel(u),
+                    })}
+                    destinatario="a la tienda"
+                  />
+                </div>
               ) : null}
             </li>
           ))}

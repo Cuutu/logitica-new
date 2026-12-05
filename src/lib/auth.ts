@@ -5,6 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { authConfig } from "@/lib/auth.config";
 import { isLogisticaOperativa } from "@/lib/logistica-access";
 import { findUserByLoginIdentifier } from "@/lib/portal-login.server";
+import {
+  marcaPassword,
+  sesionVigenteSegunPassword,
+} from "@/lib/password-change";
 import type { Rol } from "@/generated/prisma/client";
 
 declare module "next-auth" {
@@ -19,6 +23,8 @@ declare module "next-auth" {
     logisticaLogoUrl?: string;
     logisticaColorPrimary?: string;
     userActivo?: boolean;
+    /** Marca de la contraseña con la que se inició sesión (ver password-change). */
+    pwdAt?: number | null;
   }
 
   interface Session {
@@ -35,6 +41,7 @@ declare module "next-auth" {
       logisticaLogoUrl?: string;
       logisticaColorPrimary?: string;
       userActivo?: boolean;
+      sesionMotivo?: "password";
     };
   }
 }
@@ -52,6 +59,9 @@ declare module "@auth/core/jwt" {
     logisticaLogoUrl?: string;
     logisticaColorPrimary?: string;
     userActivo?: boolean;
+    pwdAt?: number | null;
+    /** Por qué se cortó la sesión, para el mensaje del login. */
+    sesionMotivo?: "password";
   }
 }
 
@@ -102,6 +112,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.logisticaLogoUrl = user.logisticaLogoUrl;
         token.logisticaColorPrimary = user.logisticaColorPrimary;
         token.userActivo = user.userActivo;
+        token.pwdAt = user.pwdAt ?? null;
+        token.sesionMotivo = undefined;
         return token;
       }
 
@@ -117,6 +129,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (!dbUser || !dbUser.activo) {
           token.userActivo = false;
+          return token;
+        }
+
+        // Contraseña cambiada después de emitir este token: sesión cerrada.
+        if (!sesionVigenteSegunPassword(token.pwdAt, dbUser.passwordChangedAt)) {
+          token.userActivo = false;
+          token.sesionMotivo = "password";
           return token;
         }
 
@@ -206,6 +225,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           logisticaLogoUrl: ctx.logisticaLogoUrl,
           logisticaColorPrimary: ctx.logisticaColorPrimary,
           userActivo: true,
+          pwdAt: marcaPassword(user.passwordChangedAt),
         };
       },
     }),

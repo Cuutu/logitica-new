@@ -126,7 +126,9 @@ function LoginForm() {
           <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/55">
             {reason === "logistica_inactiva"
               ? "Tu logística está desactivada. Contactá al administrador de la plataforma."
-              : "Sesión vieja o inválida. Volvé a ingresar."}
+              : reason === "password_cambiada"
+                ? "Tu contraseña cambió y se cerró esta sesión. Entrá con la contraseña nueva."
+                : "Sesión vieja o inválida. Volvé a ingresar."}
           </p>
         ) : null}
 

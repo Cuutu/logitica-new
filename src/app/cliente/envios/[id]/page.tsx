@@ -13,6 +13,7 @@ import { formatDateTimeAr } from "@/lib/timezone-ar";
 import {
   buildIntentoFallido,
   buildPruebaEntrega,
+  puedeCancelarEnvioCliente,
   puedeEditarEnvioCliente,
 } from "@/lib/cliente-envio-detalle";
 import { buttonVariants } from "@/components/ui/button";
@@ -67,6 +68,7 @@ export default async function ClienteEnvioDetailPage({ params }: PageProps) {
   const prueba = buildPruebaEntrega(envio.estado, envio.eventos);
   const fallido = buildIntentoFallido(envio.estado, envio.eventos);
   const edicion = puedeEditarEnvioCliente(envio);
+  const cancelacion = puedeCancelarEnvioCliente(envio);
 
   return (
     <div className="space-y-6">
@@ -99,9 +101,12 @@ export default async function ClienteEnvioDetailPage({ params }: PageProps) {
               ventanaDesde: envio.ventanaDesde,
               ventanaHasta: envio.ventanaHasta,
             }}
+            cancelacionBloqueada={cancelacion.ok ? null : cancelacion.motivo}
           />
           <p className="text-xs text-muted-foreground">
-            Podés editarlo o cancelarlo hasta que la logística lo sume a una ruta.
+            {cancelacion.ok
+              ? "Podés editarlo o cancelarlo hasta que la logística lo sume a una ruta."
+              : "Podés editarlo hasta que la logística lo sume a una ruta."}
           </p>
         </div>
       ) : envio.estado !== "ENTREGADO" && envio.estado !== "CANCELADO" ? (

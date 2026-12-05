@@ -9,14 +9,18 @@ import { formatRoadDuration } from "@/lib/routing/osrm";
 import { depositoStart, getDepositoLogistica } from "@/lib/logistica-deposito";
 import { getMapaRutasHoy, type MapaRutasHoyData } from "@/lib/rutas/mapa-hoy";
 import type { MapPoint } from "@/lib/map-utils";
+import { fechaKeyDePlan, isDiaPlan } from "@/lib/asignacion/dia-plan";
 
-/** Carga mapa del día on-demand (al abrir "Ver mapa"). */
-export async function loadMapaRutasHoy(): Promise<
+/** Carga el mapa del día elegido (hoy o mañana) al abrir "Ver mapa". */
+export async function loadMapaRutasHoy(dia: unknown = "hoy"): Promise<
   { ok: true; data: MapaRutasHoyData } | { ok: false }
 > {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
-  const data = await getMapaRutasHoy(logisticaId);
+  if (!isDiaPlan(dia)) return { ok: false };
+  const data = await getMapaRutasHoy(logisticaId, {
+    fechaKey: fechaKeyDePlan(dia),
+  });
   return { ok: true, data };
 }
 

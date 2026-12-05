@@ -1,4 +1,8 @@
-import type { EstadoEnvio, ReceptorTipo } from "@/generated/prisma/client";
+import type {
+  EnvioOrigen,
+  EstadoEnvio,
+  ReceptorTipo,
+} from "@/generated/prisma/client";
 
 /** Lógica pura del detalle de envío en el portal de la tienda. */
 
@@ -132,4 +136,30 @@ export function puedeEditarEnvioCliente(envio: {
           "El envío ya está en una ruta de reparto. Para cambiarlo o cancelarlo, hablá con la logística.",
       };
   }
+}
+
+const PLATAFORMA_ORIGEN: Partial<Record<EnvioOrigen, string>> = {
+  TIENDANUBE: "Tiendanube",
+  MERCADOLIBRE: "Mercado Libre",
+};
+
+/**
+ * Como editar, pero los pedidos de Tiendanube o Mercado Libre se cancelan en
+ * la plataforma: la cancelación llega sola y así no quedan desincronizados.
+ */
+export function puedeCancelarEnvioCliente(envio: {
+  estado: EstadoEnvio;
+  rutaId: string | null;
+  origen: EnvioOrigen;
+}): EdicionClientePermitida {
+  const edicion = puedeEditarEnvioCliente(envio);
+  if (!edicion.ok) return edicion;
+  const plataforma = PLATAFORMA_ORIGEN[envio.origen];
+  if (plataforma) {
+    return {
+      ok: false,
+      motivo: `Este pedido viene de ${plataforma}: cancelalo desde ahí.`,
+    };
+  }
+  return { ok: true };
 }

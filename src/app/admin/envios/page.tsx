@@ -266,7 +266,10 @@ export default async function AdminEnviosPage({ searchParams }: PageProps) {
       </Suspense>
 
       <div className="flex justify-center border-t border-border/60 pt-6 md:justify-end">
-        <ExportarCsvButton />
+        <ExportarCsvButton
+          query={enviosFiltersToSearchParams({ ...filters, page: 1 }).toString()}
+          filtrado={filtrado}
+        />
       </div>
 
       {clientes.length === 0 && (

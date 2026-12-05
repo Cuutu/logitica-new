@@ -95,6 +95,12 @@ describe("estado final y última actualización", () => {
 });
 
 describe("buildTiendaPublica", () => {
+  const CONTACTO_VISIBLE = {
+    seguimientoMostrarWhatsapp: true,
+    seguimientoMostrarTelefono: true,
+    seguimientoMostrarEmail: true,
+  };
+
   it("arma nombre, logo y contactos de la tienda", () => {
     const t = buildTiendaPublica({
       nombre: " Tienda Demo ",
@@ -102,6 +108,7 @@ describe("buildTiendaPublica", () => {
       telefono: "11 5555-1234",
       email: "ventas@demo.com",
       systemKey: null,
+      ...CONTACTO_VISIBLE,
     });
     expect(t).toMatchObject({
       nombre: "Tienda Demo",
@@ -118,8 +125,53 @@ describe("buildTiendaPublica", () => {
     expect(buildTiendaPublica(null)).toBeNull();
   });
 
+  it("por defecto no muestra ningún contacto", () => {
+    const t = buildTiendaPublica({
+      nombre: "Tienda Demo",
+      telefono: "11 5555-1234",
+      email: "ventas@demo.com",
+    });
+    expect(t).toMatchObject({
+      nombre: "Tienda Demo",
+      telefono: null,
+      email: null,
+      whatsappUrl: null,
+      telUrl: null,
+      mailtoUrl: null,
+    });
+  });
+
+  it("muestra solo lo que la tienda eligió", () => {
+    const base = {
+      nombre: "Tienda Demo",
+      telefono: "11 5555-1234",
+      email: "ventas@demo.com",
+    };
+    expect(
+      buildTiendaPublica({ ...base, seguimientoMostrarWhatsapp: true }),
+    ).toMatchObject({
+      whatsappUrl: "https://wa.me/5491155551234",
+      telUrl: null,
+      telefono: "11 5555-1234",
+      email: null,
+    });
+    expect(
+      buildTiendaPublica({ ...base, seguimientoMostrarEmail: true }),
+    ).toMatchObject({
+      whatsappUrl: null,
+      telUrl: null,
+      telefono: null,
+      mailtoUrl: "mailto:ventas@demo.com",
+    });
+  });
+
   it("descarta email inválido y logo no https", () => {
-    const t = buildTiendaPublica({ nombre: "T", email: "no-es-mail", logoUrl: "javascript:alert(1)" });
+    const t = buildTiendaPublica({
+      nombre: "T",
+      email: "no-es-mail",
+      logoUrl: "javascript:alert(1)",
+      ...CONTACTO_VISIBLE,
+    });
     expect(t?.mailtoUrl).toBeNull();
     expect(t?.logoUrl).toBeNull();
     expect(t?.whatsappUrl).toBeNull();

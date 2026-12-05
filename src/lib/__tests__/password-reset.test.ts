@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
       create: vi.fn(),
     },
     user: { update: vi.fn() },
+    mobileSession: { updateMany: vi.fn() },
   };
   return {
     tx,
@@ -309,6 +310,11 @@ describe("consumeResetToken", () => {
     await expect(bcrypt.compare("nueva-clave", update.data.password)).resolves.toBe(
       true,
     );
+    expect(update.data.passwordChangedAt).toEqual(NOW);
+    expect(mocks.tx.mobileSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", revokedAt: null },
+      data: { revokedAt: NOW },
+    });
   });
 
   it("si otro pedido ganó el token, no cambia la contraseña", async () => {

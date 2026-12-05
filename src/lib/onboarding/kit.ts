@@ -427,14 +427,18 @@ export function plantillaTiendaCsvUrl(): string {
 }
 
 /**
- * Sin "cliente" (todo lo que importa la tienda queda a su nombre) y sin
- * ventanas horarias: hoy el import del portal no interpreta "HH:MM".
+ * Sin "cliente": todo lo que importa la tienda queda a su nombre. "pedido"
+ * (opcional) evita cargar dos veces el mismo pedido; las ventanas "HH:MM" son
+ * hora AR del día de carga.
  */
 export const PLANTILLA_TIENDA_CSV_HEADERS = [
   "destinatario",
   "telefono",
   "email",
   "direccion",
+  "pedido",
+  "ventana_desde",
+  "ventana_hasta",
 ] as const;
 
 export const PLANTILLA_TIENDA_CSV_EJEMPLO: string[][] = [
@@ -443,31 +447,54 @@ export const PLANTILLA_TIENDA_CSV_EJEMPLO: string[][] = [
     "11-5555-1001",
     "ana.lopez@ejemplo.com",
     "Av. Santa Fe 2450 4B, CABA",
+    "1001",
+    "10:00",
+    "14:00",
   ],
   [
     "Carlos Ruiz",
     "11-5555-1002",
     "carlos.ruiz@ejemplo.com",
     "Calle Mitre 850, Vicente Lopez, Buenos Aires",
+    "1002",
+    "14:00",
+    "18:00",
   ],
-  ["Lucia Fernandez", "11-5555-1003", "", "Av. Rivadavia 5200, Caballito, CABA"],
+  [
+    "Lucia Fernandez",
+    "11-5555-1003",
+    "",
+    "Av. Rivadavia 5200, Caballito, CABA",
+    "1003",
+    "",
+    "",
+  ],
   [
     "Martin Soto",
     "11-5555-1004",
     "martin.soto@ejemplo.com",
     "Thames 1200, Palermo, CABA",
+    "",
+    "09:00",
+    "13:00",
   ],
   [
     "Sofia Blanco",
     "",
     "sofia.blanco@ejemplo.com",
     "Defensa 980 PB, San Telmo, CABA",
+    "1005",
+    "16:00",
+    "20:00",
   ],
   [
     "Diego Castro",
     "11-5555-1006",
     "",
     "Av. Libertador 3500, Olivos, Buenos Aires",
+    "",
+    "",
+    "",
   ],
 ];
 
@@ -541,13 +568,17 @@ export const GUIAS_TIENDA: GuiaTienda[] = [
     pasos: [
       {
         texto:
-          "Descarg\u00E1 la plantilla para tiendas (6 ejemplos). Columnas: destinatario, telefono, email, direccion. Obligatorios: destinatario y direcci\u00F3n.",
+          "Descarg\u00E1 la plantilla para tiendas (6 ejemplos). Columnas: destinatario, telefono, email, direccion, pedido, ventana_desde, ventana_hasta. Obligatorios: destinatario y direcci\u00F3n.",
         ctaLabel: "Descargar plantilla",
         ctaHref: PLANTILLA_TIENDA_CSV_PATH,
       },
       {
         texto:
           "Reemplaz\u00E1 las filas de ejemplo con tus pedidos, una fila por env\u00EDo. Escrib\u00ED el tel\u00E9fono con guiones (11-5555-1001) para que Excel no lo convierta en n\u00FAmero.",
+      },
+      {
+        texto:
+          "Si el comprador tiene horario, pon\u00E9 la ventana en formato HH:MM (por ejemplo 14:00 y 18:00): se toma como horario del d\u00EDa en que import\u00E1s. En pedido pon\u00E9 tu n\u00FAmero de pedido: si lo volv\u00E9s a importar, no se carga dos veces.",
       },
       {
         texto:
@@ -560,7 +591,7 @@ export const GUIAS_TIENDA: GuiaTienda[] = [
       {
         texto: "Revis\u00E1 la vista previa y toc\u00E1 Importar.",
         confirmacion:
-          "Los env\u00EDos aparecen en Env\u00EDos como Pendientes. Si alguna fila tiene un error (por ejemplo, sin direcci\u00F3n), te avisamos cu\u00E1l.",
+          "Los env\u00EDos aparecen en Env\u00EDos como Pendientes. Si alguna fila tiene un error (por ejemplo, sin direcci\u00F3n) o ya estaba cargada, te avisamos cu\u00E1l y no se importa.",
       },
     ],
     ctaLabel: "Ir a mis env\u00EDos",

@@ -11,6 +11,7 @@ import {
   problemaToLinea,
   type ImportProblema,
 } from "@/lib/import-duplicados";
+import { parseVentanaImport } from "@/lib/import-ventana";
 import { geocodeAddress } from "@/lib/geocoding";
 import { requireAdminWriteAction } from "@/lib/admin-access";
 import { logAudit } from "@/lib/audit";
@@ -299,6 +300,7 @@ type FilaResuelta = {
   row: CsvEnvioRow;
   clienteId: string;
   pedido: string | null;
+  ventana: { desde: Date | null; hasta: Date | null };
   particular: null | {
     destinatario: string;
     telefono: string;
@@ -355,6 +357,7 @@ export async function importEnviosCsv(
   // 1) Validar y resolver cliente de cada fila
   let clienteParticularesId: string | null = null;
   const resueltas: FilaResuelta[] = [];
+  const importAt = new Date();
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
@@ -368,6 +371,14 @@ export async function importEnviosCsv(
       problema(fila, row, "ERROR", "faltan destinatario o dirección");
       continue;
     }
+
+    // "14:00" = hora AR del día de carga (antes se descartaba en silencio).
+    const ventana = parseVentanaImport(row, importAt);
+    if (!ventana.ok) {
+      problema(fila, row, "ERROR", ventana.motivo);
+      continue;
+    }
+    const ventanaFila = { desde: ventana.desde, hasta: ventana.hasta };
 
     const nombreCliente = row.cliente?.trim();
     const esParticularKey =
@@ -411,6 +422,7 @@ export async function importEnviosCsv(
         row,
         clienteId: clienteParticularesId,
         pedido,
+        ventana: ventanaFila,
         particular: {
           destinatario: fields.destinatario,
           telefono: fields.telefono,
@@ -450,7 +462,15 @@ export async function importEnviosCsv(
       continue;
     }
 
-    resueltas.push({ idx: i, fila, row, clienteId, pedido, particular: null });
+    resueltas.push({
+      idx: i,
+      fila,
+      row,
+      clienteId,
+      pedido,
+      ventana: ventanaFila,
+      particular: null,
+    });
   }
 
   // 2) Duplicados: dentro del archivo y contra envíos del mismo cliente
@@ -527,8 +547,8 @@ export async function importEnviosCsv(
           estadoCobro: "PENDIENTE",
           lat: null,
           lng: null,
-          ventanaDesde: parseOptionalDate(row.ventana_desde),
-          ventanaHasta: parseOptionalDate(row.ventana_hasta),
+          ventanaDesde: r.ventana.desde,
+          ventanaHasta: r.ventana.hasta,
           externalId: r.pedido,
           origen: "CSV",
         },
@@ -548,8 +568,8 @@ export async function importEnviosCsv(
         direccion: row.direccion.trim(),
         lat: null,
         lng: null,
-        ventanaDesde: parseOptionalDate(row.ventana_desde),
-        ventanaHasta: parseOptionalDate(row.ventana_hasta),
+        ventanaDesde: r.ventana.desde,
+        ventanaHasta: r.ventana.hasta,
         externalId: r.pedido,
         origen: "CSV",
       },

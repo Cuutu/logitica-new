@@ -53,7 +53,10 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { problemasDesdeLineas } from "@/lib/import-duplicados";
+import {
+  problemasDesdeLineas,
+  type ImportProblema,
+} from "@/lib/import-duplicados";
 import {
   ImportarResultado,
   type ImportResultadoView,
@@ -69,6 +72,9 @@ type Props = {
   onImportCliente?: (rows: SpreadsheetEnvioRow[]) => Promise<{
     error?: string;
     created?: number;
+    /** Detalle por fila (errores y duplicados omitidos). */
+    problemas?: ImportProblema[];
+    /** Legacy: "Fila N: motivo" */
     errors?: string[];
   }>;
   triggerClassName?: string;
@@ -184,7 +190,8 @@ export function ImportarExcelDialog({
           toast.error(result.error);
           return;
         }
-        const problemas = problemasDesdeLineas(result.errors ?? []);
+        const problemas =
+          result.problemas ?? problemasDesdeLineas(result.errors ?? []);
         if (problemas.length === 0) {
           toast.success(`${result.created ?? 0} envíos importados`);
           handleOpenChange(false);
@@ -287,7 +294,7 @@ export function ImportarExcelDialog({
           <DialogDescription className="text-xs leading-relaxed sm:text-sm">
             .xlsx, .xls o .csv —{" "}
             {mode === "cliente"
-              ? "columnas: destinatario, telefono, email, direccion"
+              ? "columnas: destinatario, telefono, email, direccion, pedido (opcional), ventana_desde y ventana_hasta (HH:MM)"
               : SPREADSHEET_COLUMNS_HINT}{" "}
             <a
               href={mode === "cliente" ? PLANTILLA_TIENDA_CSV_PATH : PLANTILLA_CSV_PATH}

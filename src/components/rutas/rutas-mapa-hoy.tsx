@@ -30,7 +30,7 @@ type Props = {
   defaultOpen?: boolean;
   deposito: DepositoLogistica;
   choferes: ChoferOption[];
-  /** Día que se está viendo (?dia=manana). El mapa existe solo para hoy. */
+  /** Día que se está viendo (?dia=manana). El mapa muestra las rutas de ese día. */
   dia?: DiaPlan;
   diaNav?: {
     hrefs: Record<DiaPlan, string>;
@@ -214,7 +214,7 @@ export function RutasMapaHoy({
     }
 
     startTransition(async () => {
-      const result = await loadMapaRutasHoy();
+      const result = await loadMapaRutasHoy(dia);
       if (!result.ok) {
         toast.error("No se pudo cargar el mapa");
         return;
@@ -268,7 +268,7 @@ export function RutasMapaHoy({
         `${result.count} envío${result.count === 1 ? "" : "s"} desasignado${result.count === 1 ? "" : "s"}`,
       );
       clearSelection();
-      const reload = await loadMapaRutasHoy();
+      const reload = await loadMapaRutasHoy(dia);
       if (reload.ok) setMapa(reload.data);
       router.refresh();
     });
@@ -279,21 +279,19 @@ export function RutasMapaHoy({
       <PageHeader title="Rutas" actionsAlign="title">
         <div className="flex h-9 shrink-0 items-center gap-2">
           <DepositoConfigSheet deposito={deposito} />
-          {dia === "hoy" ? (
-            <button
-              type="button"
-              className={rutasHeaderActionActive(open)}
-              onClick={toggleMapa}
-              disabled={pending}
-            >
-              {pending ? (
-                <Loader2 className="size-4 shrink-0 animate-spin opacity-90" />
-              ) : (
-                <Map className="size-4 shrink-0 opacity-90" aria-hidden />
-              )}
-              {pending ? "Cargando…" : open ? "Ocultar mapa" : "Ver mapa"}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className={rutasHeaderActionActive(open)}
+            onClick={toggleMapa}
+            disabled={pending}
+          >
+            {pending ? (
+              <Loader2 className="size-4 shrink-0 animate-spin opacity-90" />
+            ) : (
+              <Map className="size-4 shrink-0 opacity-90" aria-hidden />
+            )}
+            {pending ? "Cargando…" : open ? "Ocultar mapa" : "Ver mapa"}
+          </button>
         </div>
       </PageHeader>
 
@@ -309,7 +307,7 @@ export function RutasMapaHoy({
         </div>
       ) : null}
 
-      {open && dia === "hoy" ? (
+      {open ? (
         <div className="surface-card overflow-hidden">
           {points.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -376,7 +374,7 @@ export function RutasMapaHoy({
         onAssigned={() => {
           clearSelection();
           startAction(async () => {
-            const reload = await loadMapaRutasHoy();
+            const reload = await loadMapaRutasHoy(dia);
             if (reload.ok) setMapa(reload.data);
             router.refresh();
           });

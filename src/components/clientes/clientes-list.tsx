@@ -300,6 +300,7 @@ function ClienteDesktopRow({
         <PortalAccessSheet
           clienteId={c.id}
           clienteNombre={c.nombre}
+          clienteTelefono={c.telefono}
           portalUsers={c.portalUsers}
           presentation="summary"
           open={portalOpen}
@@ -604,6 +605,7 @@ function ClienteCard({
                 <PortalAccessSheet
                   clienteId={c.id}
                   clienteNombre={c.nombre}
+                  clienteTelefono={c.telefono}
                   portalUsers={c.portalUsers}
                 />
               </div>

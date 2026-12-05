@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { auth } from "@/lib/auth";
+import { authVigente } from "@/lib/auth-vigente";
 import { redirect } from "next/navigation";
 import { isAdminPanelRole } from "@/lib/admin-access";
 import {
@@ -24,7 +24,7 @@ export {
 };
 
 export async function requireLogisticaScope(): Promise<LogisticaScope> {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user) redirect("/login");
 
   const { logisticaId, logisticaNombre } = session.user;
@@ -38,7 +38,7 @@ export async function requireLogisticaScope(): Promise<LogisticaScope> {
 }
 
 export async function requireLogisticaScopeAction(): Promise<LogisticaScope> {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user?.logisticaId || session.user.logisticaActiva === false) {
     throw new Error("No autorizado");
   }
@@ -49,7 +49,7 @@ export async function requireLogisticaScopeAction(): Promise<LogisticaScope> {
 }
 
 export async function requireAdminWithLogistica() {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user) redirect("/login");
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
   if (!session.user.logisticaId || session.user.logisticaActiva === false) {
@@ -61,7 +61,7 @@ export async function requireAdminWithLogistica() {
 }
 
 export async function requireSuperAdmin() {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user) redirect("/login");
   if (session.user.rol !== "SUPERADMIN") {
     redirect(
@@ -76,7 +76,7 @@ export async function requireSuperAdmin() {
 }
 
 export async function requireSuperAdminAction() {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user || session.user.rol !== "SUPERADMIN") {
     throw new Error("No autorizado");
   }

@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { guardarPasswordNueva } from "@/lib/password-change";
 import { publicAppUrl } from "@/lib/auth-routes";
 import { findUserByLoginIdentifier } from "@/lib/portal-login.server";
 import {
@@ -300,10 +301,7 @@ export async function consumeResetToken(input: {
     });
     if (claimed.count !== 1) return false;
 
-    await tx.user.update({
-      where: { id: row.userId },
-      data: { password: hash },
-    });
+    await guardarPasswordNueva(tx, { userId: row.userId, hash, now });
 
     await tx.passwordResetToken.updateMany({
       where: { userId: row.userId, usedAt: null },

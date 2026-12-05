@@ -2,18 +2,33 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ESTADO_ENVIO_LABELS, ENVIO_ORIGEN_LABELS } from "@/lib/constants";
-import { envioWhereLogistica } from "@/lib/tenant";
 import { buildCsv, csvResponse, formatCsvDate } from "@/lib/csv";
+import {
+  buildEnviosWhere,
+  hasActiveEnviosFilters,
+  parseEnviosFilters,
+  type RawSearchParams,
+} from "@/app/admin/envios/filtros";
 
-export async function GET() {
+/** Mismos filtros que el listado de Envíos (query string), sin paginar. */
+export async function GET(request: Request) {
   const session = await auth();
-  if (!session?.user || session.user.rol !== "ADMIN" || !session.user.logisticaId) {
+  if (
+    !session?.user ||
+    session.user.userActivo === false ||
+    session.user.rol !== "ADMIN" ||
+    !session.user.logisticaId
+  ) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
   const logisticaId = session.user.logisticaId;
+  const params: RawSearchParams = Object.fromEntries(
+    new URL(request.url).searchParams,
+  );
+  const filters = parseEnviosFilters(params);
   const envios = await prisma.envio.findMany({
-    where: envioWhereLogistica(logisticaId),
+    where: buildEnviosWhere(filters, logisticaId),
     include: { cliente: { select: { nombre: true } } },
     orderBy: { createdAt: "desc" },
   });
@@ -49,7 +64,9 @@ export async function GET() {
     ]),
   );
 
-  const filename = `envios-${new Date().toISOString().slice(0, 10)}.csv`;
+  const filename = `envios-${new Date().toISOString().slice(0, 10)}${
+    hasActiveEnviosFilters(filters) ? "-filtrado" : ""
+  }.csv`;
   const { body, headers } = csvResponse(csv, filename);
   return new NextResponse(body, { headers });
 }

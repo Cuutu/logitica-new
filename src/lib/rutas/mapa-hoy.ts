@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { envioWhereLogistica, rutaWhereLogistica } from "@/lib/tenant";
 import { todayRange } from "@/lib/rutas/chofer-dia";
+import { dayRangeAr } from "@/lib/timezone-ar";
 import { ensureEnviosCoords } from "@/lib/ensure-coords";
 import {
   routeColorAt,
@@ -25,18 +26,19 @@ export type MapaRutasHoyData = {
 };
 
 /**
- * Mapa del día: puntos + geometría por calle (OSRM).
- * Fallback a línea recta punteada si el routing falla.
- * Incluye pendientes sin asignar para asignar desde mapa.
+ * Mapa de un día (hoy por defecto, o `fechaKey` YYYY-MM-DD en AR): puntos +
+ * geometría por calle (OSRM). Fallback a línea recta punteada si el routing
+ * falla. Incluye pendientes sin asignar para asignar desde el mapa.
  */
 export async function getMapaRutasHoy(
   logisticaId: string,
+  opts?: { fechaKey?: string },
 ): Promise<MapaRutasHoyData> {
   const [rutasRaw, pendientesRaw, deposito] = await Promise.all([
     prisma.ruta.findMany({
       where: {
         ...rutaWhereLogistica(logisticaId),
-        fecha: todayRange(),
+        fecha: opts?.fechaKey ? dayRangeAr(opts.fechaKey) : todayRange(),
       },
       include: {
         chofer: { include: { user: { select: { nombre: true } } } },

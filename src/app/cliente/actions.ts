@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { geocodeAddress } from "@/lib/geocoding";
 import { requireCliente } from "@/lib/session";
+import { renovarSesionTrasCambio } from "@/lib/auth-vigente";
+import { guardarPasswordNueva } from "@/lib/password-change";
 import { signPayload } from "@/lib/integraciones/crypto";
 import {
   isTiendanubeConfigured,
@@ -26,8 +28,19 @@ import {
 import { backfillEnvioCoords } from "@/lib/import-geocode";
 import { parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
 import type { SpreadsheetEnvioRow } from "@/lib/import-spreadsheet";
+import {
+  VENTANA_DUPLICADOS_DIAS,
+  detectarDuplicadosImport,
+  limpiarPedido,
+  problemaToLinea,
+  type ImportProblema,
+} from "@/lib/import-duplicados";
+import { parseVentanaImport } from "@/lib/import-ventana";
 import { logAudit } from "@/lib/audit";
-import { puedeEditarEnvioCliente } from "@/lib/cliente-envio-detalle";
+import {
+  puedeCancelarEnvioCliente,
+  puedeEditarEnvioCliente,
+} from "@/lib/cliente-envio-detalle";
 import {
   cambioUbicacion,
   normalizarEdicionEnvioCliente,
@@ -136,6 +149,7 @@ async function findEnvioDelCliente(clienteId: string, envioId: string) {
       lng: true,
       zonaId: true,
       zonaManual: true,
+      origen: true,
       cliente: { select: { logisticaId: true } },
     },
   });
@@ -244,7 +258,7 @@ export async function cancelarEnvioPendienteCliente(input: {
   const existing = await findEnvioDelCliente(clienteId, input.id);
   if (!existing) return { error: "Envío no encontrado" };
 
-  const permitido = puedeEditarEnvioCliente(existing);
+  const permitido = puedeCancelarEnvioCliente(existing);
   if (!permitido.ok) return { error: permitido.motivo };
 
   const motivo = input.motivo?.trim().slice(0, 300) || null;
@@ -311,26 +325,140 @@ export async function getClienteDashboardStats(clienteId: string) {
   return counts;
 }
 
+export type ImportEnviosClienteResult =
+  | { error: string }
+  | {
+      success: true;
+      created: number;
+      duplicados: number;
+      problemas: ImportProblema[];
+      /** Legacy: "Fila N: motivo" */
+      errors?: string[];
+    };
+
+type FilaClienteValida = {
+  idx: number;
+  fila: number;
+  row: SpreadsheetEnvioRow;
+  pedido: string | null;
+  ventanaDesde: Date | null;
+  ventanaHasta: Date | null;
+};
+
+/**
+ * Importación desde el portal de la tienda. Mismo criterio que el admin:
+ * duplicados contra lo ya cargado (y dentro del archivo) se omiten, y los
+ * horarios "HH:MM" son hora AR del día de carga.
+ */
 export async function importEnviosClienteSpreadsheet(
   rows: SpreadsheetEnvioRow[],
-) {
+): Promise<ImportEnviosClienteResult> {
   const session = await requireCliente();
   const clienteId = session.user.clienteId!;
 
   if (!rows.length) return { error: "No hay filas para importar" };
 
-  const errors: string[] = [];
-  const createdIds: string[] = [];
+  const now = new Date();
+  const problemas: ImportProblema[] = [];
+  const problema = (
+    fila: number,
+    row: SpreadsheetEnvioRow,
+    tipo: ImportProblema["tipo"],
+    motivo: string,
+  ) =>
+    problemas.push({
+      fila,
+      tipo,
+      motivo,
+      destinatario: row.destinatario?.trim() || undefined,
+      direccion: row.direccion?.trim() || undefined,
+      telefono: row.telefono?.trim() || undefined,
+      pedido: row.pedido?.trim() || undefined,
+    });
 
+  // 1) Validar
+  const validas: FilaClienteValida[] = [];
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const line = i + 2;
+    const row = rows[i]!;
+    const fila =
+      typeof row.fila === "number" && Number.isFinite(row.fila) && row.fila > 0
+        ? Math.floor(row.fila)
+        : i + 2;
 
     if (!row.destinatario?.trim() || !row.direccion?.trim()) {
-      errors.push(`Fila ${line}: faltan destinatario o dirección`);
+      problema(fila, row, "ERROR", "faltan destinatario o dirección");
       continue;
     }
+    const ventana = parseVentanaImport(row, now);
+    if (!ventana.ok) {
+      problema(fila, row, "ERROR", ventana.motivo);
+      continue;
+    }
+    validas.push({
+      idx: i,
+      fila,
+      row,
+      pedido: limpiarPedido(row.pedido) || null,
+      ventanaDesde: ventana.desde,
+      ventanaHasta: ventana.hasta,
+    });
+  }
 
+  // 2) Duplicados: dentro del archivo y contra los envíos de esta tienda
+  const duplicados = new Set<number>();
+  if (validas.length > 0) {
+    const pedidos = [
+      ...new Set(validas.map((v) => v.pedido).filter((p): p is string => !!p)),
+    ];
+    const desde = new Date(
+      now.getTime() - VENTANA_DUPLICADOS_DIAS * 24 * 60 * 60 * 1000,
+    );
+    const existentes = await prisma.envio.findMany({
+      where: {
+        clienteId,
+        estado: { not: "CANCELADO" },
+        OR: [
+          { createdAt: { gte: desde } },
+          ...(pedidos.length ? [{ externalId: { in: pedidos } }] : []),
+        ],
+      },
+      select: {
+        clienteId: true,
+        externalId: true,
+        destinatario: true,
+        direccion: true,
+        telefono: true,
+        createdAt: true,
+        codigo: true,
+      },
+    });
+
+    const dups = detectarDuplicadosImport(
+      validas.map((v) => ({
+        idx: v.idx,
+        fila: v.fila,
+        clienteId,
+        pedido: v.pedido,
+        destinatario: v.row.destinatario,
+        direccion: v.row.direccion,
+        telefono: v.row.telefono,
+      })),
+      existentes,
+      now,
+    );
+    for (const v of validas) {
+      const motivo = dups.get(v.idx);
+      if (!motivo) continue;
+      duplicados.add(v.idx);
+      problema(v.fila, v.row, "DUPLICADO", motivo);
+    }
+  }
+
+  // 3) Crear (geocode en segundo plano)
+  const createdIds: string[] = [];
+  for (const v of validas) {
+    if (duplicados.has(v.idx)) continue;
+    const { row } = v;
     const envio = await prisma.envio.create({
       data: {
         clienteId,
@@ -340,13 +468,13 @@ export async function importEnviosClienteSpreadsheet(
         direccion: row.direccion.trim(),
         lat: null,
         lng: null,
-        ventanaDesde: row.ventana_desde ? new Date(row.ventana_desde) : null,
-        ventanaHasta: row.ventana_hasta ? new Date(row.ventana_hasta) : null,
+        ventanaDesde: v.ventanaDesde,
+        ventanaHasta: v.ventanaHasta,
+        externalId: v.pedido,
         origen: "PORTAL",
       },
       select: { id: true },
     });
-
     createdIds.push(envio.id);
   }
 
@@ -359,13 +487,13 @@ export async function importEnviosClienteSpreadsheet(
   revalidatePath("/admin/inicio");
   revalidatePath("/admin");
 
-  if (errors.length && created === 0) {
-    return { error: errors.join("\n") };
-  }
-
+  problemas.sort((a, b) => a.fila - b.fila);
   return {
+    success: true,
     created,
-    errors: errors.length ? errors : undefined,
+    duplicados: duplicados.size,
+    problemas,
+    errors: problemas.length ? problemas.map(problemaToLinea) : undefined,
   };
 }
 
@@ -521,18 +649,28 @@ export async function changeClientePassword(input: {
   if (!valid) return { error: "Contraseña actual incorrecta" };
 
   const hash = await bcrypt.hash(input.newPassword, 10);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { password: hash },
-  });
+  await prisma.$transaction((tx) =>
+    guardarPasswordNueva(tx, { userId: user.id, hash }),
+  );
 
-  return { success: true };
+  // El cambio cierra todas las sesiones, esta incluida: se vuelve a emitir
+  // una para este navegador con la contraseña nueva.
+  const sesionRenovada = await renovarSesionTrasCambio(
+    user.email,
+    input.newPassword,
+  );
+
+  return { success: true, sesionRenovada };
 }
 
 /** Email/teléfono de la empresa para avisos (no es el login sintético). */
 export async function updateClienteContacto(input: {
   email: string;
   telefono: string;
+  /** Qué contacto ve el comprador en el seguimiento y los mails. */
+  mostrarWhatsapp?: boolean;
+  mostrarTelefono?: boolean;
+  mostrarEmail?: boolean;
 }) {
   const session = await requireCliente();
   const clienteId = session.user.clienteId!;
@@ -549,6 +687,11 @@ export async function updateClienteContacto(input: {
     data: {
       email: email || null,
       telefono: telefono || null,
+      // Sin el dato no se puede mostrar: se apaga para no prender algo
+      // vacío cuando la tienda lo cargue más adelante.
+      seguimientoMostrarWhatsapp: Boolean(telefono && input.mostrarWhatsapp),
+      seguimientoMostrarTelefono: Boolean(telefono && input.mostrarTelefono),
+      seguimientoMostrarEmail: Boolean(email && input.mostrarEmail),
     },
   });
 

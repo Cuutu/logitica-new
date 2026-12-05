@@ -271,6 +271,10 @@ model User {
    * Último login real (Credentials authorize). Fuente de ACCESO_ACTIVADO.
    */
   lastLoginAt                  DateTime?
+  /**
+   * Último cambio de contraseña. Las sesiones emitidas antes quedan inválidas.
+   */
+  passwordChangedAt            DateTime?
   logisticaId                  String?
   logistica                    Logistica?               @relation(fields: [logisticaId], references: [id], onDelete: SetNull)
   chofer                       Chofer?
@@ -308,6 +312,13 @@ model Cliente {
    * Cliente interno. null = comercial. PARTICULARES = bucket envíos particulares.
    */
   systemKey      String?
+  /**
+   * Qué contacto de la tienda ve el comprador en el seguimiento público.
+   * Por defecto ninguno: la tienda lo elige en su perfil.
+   */
+  seguimientoMostrarWhatsapp Boolean @default(false)
+  seguimientoMostrarTelefono Boolean @default(false)
+  seguimientoMostrarEmail    Boolean @default(false)
   envios              Envio[]
   integraciones       Integracion[]
   pedidosIntegracion  PedidoIntegracion[]

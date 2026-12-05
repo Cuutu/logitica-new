@@ -4,6 +4,7 @@ import {
   buildPruebaEntrega,
   describirReceptor,
   documentoEnmascarado,
+  puedeCancelarEnvioCliente,
   puedeEditarEnvioCliente,
   urlSegura,
 } from "@/lib/cliente-envio-detalle";
@@ -154,5 +155,31 @@ describe("inicio del cliente", () => {
   it("texto de pedidos esperando", () => {
     expect(textoPedidosEsperando(1)).toBe("Tenés 1 pedido de tu tienda esperando");
     expect(textoPedidosEsperando(4)).toBe("Tenés 4 pedidos de tu tienda esperando");
+  });
+});
+
+describe("puedeCancelarEnvioCliente", () => {
+  const pendiente = { estado: "PENDIENTE" as const, rutaId: null };
+
+  it("permite cancelar envíos cargados en el portal o a mano", () => {
+    expect(puedeCancelarEnvioCliente({ ...pendiente, origen: "PORTAL" })).toEqual({ ok: true });
+    expect(puedeCancelarEnvioCliente({ ...pendiente, origen: "CSV" })).toEqual({ ok: true });
+  });
+
+  it("los pedidos de Tiendanube y Mercado Libre se cancelan en la plataforma", () => {
+    expect(puedeCancelarEnvioCliente({ ...pendiente, origen: "TIENDANUBE" })).toEqual({
+      ok: false,
+      motivo: "Este pedido viene de Tiendanube: cancelalo desde ahí.",
+    });
+    expect(puedeCancelarEnvioCliente({ ...pendiente, origen: "MERCADOLIBRE" })).toEqual({
+      ok: false,
+      motivo: "Este pedido viene de Mercado Libre: cancelalo desde ahí.",
+    });
+  });
+
+  it("si ya no es editable, gana ese motivo", () => {
+    const r = puedeCancelarEnvioCliente({ estado: "ASIGNADO", rutaId: "r1", origen: "TIENDANUBE" });
+    expect(r.ok).toBe(false);
+    expect(r.ok ? "" : r.motivo).toContain("ruta de reparto");
   });
 });

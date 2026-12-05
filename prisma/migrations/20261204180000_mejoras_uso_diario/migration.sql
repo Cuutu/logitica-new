@@ -2,6 +2,14 @@
 CREATE TYPE "ReceptorTipo" AS ENUM ('TITULAR', 'FAMILIAR', 'PORTERO', 'VECINO', 'OTRO');
 
 -- AlterTable
+ALTER TABLE "User" ADD COLUMN     "passwordChangedAt" TIMESTAMP(3);
+
+-- AlterTable
+ALTER TABLE "Cliente" ADD COLUMN     "seguimientoMostrarEmail" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "seguimientoMostrarTelefono" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "seguimientoMostrarWhatsapp" BOOLEAN NOT NULL DEFAULT false;
+
+-- AlterTable
 ALTER TABLE "ChoferInvitacion" ADD COLUMN     "revocadaAt" TIMESTAMP(3);
 
 -- AlterTable

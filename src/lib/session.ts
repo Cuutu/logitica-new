@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { authVigente } from "@/lib/auth-vigente";
 import { redirect } from "next/navigation";
 import { isAdminPanelRole } from "@/lib/admin-access";
 import { getAppMode, clearAppMode } from "@/lib/app-mode";
@@ -6,7 +6,7 @@ import { canManageLogistica } from "@/lib/capabilities";
 import { resolveAuthorizedChofer } from "@/lib/chofer-profile";
 
 export async function requireAdmin() {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user) redirect("/login");
   if (!isAdminPanelRole(session.user.rol)) redirect("/chofer");
   if (!session.user.logisticaId || session.user.logisticaActiva === false) {
@@ -25,7 +25,7 @@ export async function requireAdmin() {
 }
 
 export async function requireChofer() {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user) redirect("/login");
 
   const resolved = await resolveAuthorizedChofer({ userId: session.user.id });
@@ -74,7 +74,7 @@ export async function requireChofer() {
 }
 
 export async function requireCliente() {
-  const session = await auth();
+  const session = await authVigente();
   if (!session?.user) redirect("/login");
   if (session.user.rol !== "CLIENTE" || !session.user.clienteId) {
     redirect("/login");
