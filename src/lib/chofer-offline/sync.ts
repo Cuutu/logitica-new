@@ -133,16 +133,10 @@ export async function queueEntregaOffline(input: {
   lng?: number;
   fotoBlob?: Blob;
   fotoMime?: string;
-  firmaBlob?: Blob;
 }) {
   let fotoBlobId: string | undefined;
-  let firmaBlobId: string | undefined;
-
   if (input.fotoBlob) {
     fotoBlobId = await storeBlob(input.fotoBlob);
-  }
-  if (input.firmaBlob) {
-    firmaBlobId = await storeBlob(input.firmaBlob);
   }
 
   const result = await queueDelivery({
@@ -155,9 +149,7 @@ export async function queueEntregaOffline(input: {
     cobro: input.cobro,
     entregarSinCobrarMotivo: input.entregarSinCobrarMotivo,
     fotoBlobId,
-    firmaBlobId,
     fotoMime: input.fotoMime ?? "image/jpeg",
-    firmaMime: "image/png",
     nota: input.nota,
     lat: input.lat,
     lng: input.lng,
@@ -165,9 +157,8 @@ export async function queueEntregaOffline(input: {
 
   if ("success" in result && result.success) {
     dispatchLocalEstado({ envioId: input.envioId, estado: "ENTREGADO" });
-  } else {
-    if (fotoBlobId) await removeOfflineBlob(fotoBlobId);
-    if (firmaBlobId) await removeOfflineBlob(firmaBlobId);
+  } else if (fotoBlobId) {
+    await removeOfflineBlob(fotoBlobId);
   }
 
   return result;
@@ -236,6 +227,8 @@ async function blobFromDelivery(item: PendingDelivery, kind: "foto" | "firma") {
 /**
  * Sube una evidencia y deja la URL guardada en el item antes de borrar el blob,
  * así un corte posterior no pierde la foto ni la vuelve a subir.
+ * (La firma ya no se captura en la UI; se sigue enviando si quedó en una cola
+ * guardada por una versión anterior.)
  */
 async function uploadEvidence(
   item: PendingDelivery,

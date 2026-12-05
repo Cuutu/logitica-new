@@ -201,6 +201,10 @@ export async function uploadFotoEntrega(formData: FormData) {
   return uploadBlob(file, "entregas");
 }
 
+/**
+ * La UI ya no captura firma. Se conserva solo para sincronizar entregas con
+ * firma que hayan quedado en la cola offline de una versión anterior.
+ */
 export async function uploadFirmaEntrega(formData: FormData) {
   await requireChoferAction();
 
