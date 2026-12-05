@@ -2,7 +2,8 @@
 
 import { useTransition } from "react";
 import { toast } from "sonner";
-import { signOut } from "next-auth/react";
+import { signIn, signOut } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +11,7 @@ import { changeClientePassword } from "@/app/cliente/actions";
 
 export function ClienteCambiarPasswordForm() {
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -17,9 +19,10 @@ export function ClienteCambiarPasswordForm() {
     const form = new FormData(formEl);
 
     startTransition(async () => {
+      const newPassword = form.get("new") as string;
       const result = await changeClientePassword({
         currentPassword: form.get("current") as string,
-        newPassword: form.get("new") as string,
+        newPassword,
       });
 
       if (result.error) {
@@ -27,7 +30,16 @@ export function ClienteCambiarPasswordForm() {
         return;
       }
 
-      if (result.sesionRenovada === false) {
+      // El cambio cerró también esta sesión: volver a entrar con la nueva.
+      const login = result.loginId
+        ? await signIn("credentials", {
+            email: result.loginId,
+            password: newPassword,
+            redirect: false,
+          })
+        : null;
+
+      if (!login || login.error) {
         // La sesión de este navegador también se cerró: hay que volver a entrar.
         toast.success("Contraseña actualizada. Entrá de nuevo con la nueva.");
         await signOut({
@@ -40,6 +52,7 @@ export function ClienteCambiarPasswordForm() {
         "Contraseña actualizada. Se cerró la sesión en los demás dispositivos.",
       );
       formEl.reset();
+      router.refresh();
     });
   }
 

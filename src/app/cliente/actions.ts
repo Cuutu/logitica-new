@@ -5,7 +5,6 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { geocodeAddress } from "@/lib/geocoding";
 import { requireCliente } from "@/lib/session";
-import { renovarSesionTrasCambio } from "@/lib/auth-vigente";
 import { guardarPasswordNueva } from "@/lib/password-change";
 import { signPayload } from "@/lib/integraciones/crypto";
 import {
@@ -653,14 +652,10 @@ export async function changeClientePassword(input: {
     guardarPasswordNueva(tx, { userId: user.id, hash }),
   );
 
-  // El cambio cierra todas las sesiones, esta incluida: se vuelve a emitir
-  // una para este navegador con la contraseña nueva.
-  const sesionRenovada = await renovarSesionTrasCambio(
-    user.email,
-    input.newPassword,
-  );
-
-  return { success: true, sesionRenovada };
+  // El cambio cierra todas las sesiones, esta incluida. El navegador vuelve
+  // a entrar con la contraseña nueva (login normal): si se emitiera la sesión
+  // acá, Next re-renderiza esta misma request con la cookie vieja y la corta.
+  return { success: true, loginId: user.email };
 }
 
 /** Email/teléfono de la empresa para avisos (no es el login sintético). */
