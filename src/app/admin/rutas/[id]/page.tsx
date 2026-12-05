@@ -27,6 +27,11 @@ import {
   estadoRutaLabel,
   estadoRutaReal,
 } from "@/lib/asignacion/estado-ruta";
+import {
+  diaPlanDeFecha,
+  hrefConDia,
+  sinRutasFuturas,
+} from "@/lib/asignacion/dia-plan";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -65,7 +70,13 @@ export default async function RutaDetailPage({ params }: PageProps) {
     getRutasAtrasadas(logisticaId, 50),
   ]);
 
-  const atrasada = rutasAtrasadas.find((r) => r.id === id);
+  // Una ruta de mañana nunca está "atrasada".
+  const atrasada = sinRutasFuturas(rutasAtrasadas).find((r) => r.id === id);
+  // Volver a la vista del mismo día (Rutas → Mañana si la ruta es de mañana).
+  const volverHref = hrefConDia(
+    "/admin/rutas",
+    diaPlanDeFecha(ruta.fecha) === "manana" ? "manana" : "hoy",
+  );
 
   // Solo coords ya guardadas — sin geocode/OSRM en el critical path.
   const initialPoints: MapPoint[] = ruta.envios
@@ -102,7 +113,7 @@ export default async function RutaDetailPage({ params }: PageProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Link
-          href="/admin/rutas"
+          href={volverHref}
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
         >
           ← Volver

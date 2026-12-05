@@ -27,7 +27,7 @@ import {
   type ExtractedPedido,
 } from "@/lib/vision-extract";
 import { backfillEnvioCoords } from "@/lib/import-geocode";
-import { parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
+import { dateKeyAr, parseDatetimeLocalAsAr } from "@/lib/timezone-ar";
 import { notifyChoferParadasAgregadas, notifyChoferParadasRemovidas } from "@/lib/push/notify-chofer";
 import { reoptimizarRuta } from "@/app/admin/rutas/optimize-actions";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
@@ -42,6 +42,12 @@ import {
   isDiaReprogramacion,
   type DiaReprogramacion,
 } from "@/lib/asignacion/reprogramar";
+import {
+  diaPlanFrase,
+  fechaKeyDePlan,
+  isDiaPlan,
+  type DiaPlan,
+} from "@/lib/asignacion/dia-plan";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 
 /** Optimiza en background: no bloquear respuesta de assign. */
@@ -958,24 +964,60 @@ export async function reprogramarEnvioFallidoAChofer(input: {
 
 type AssignTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-/** Ruta de HOY del chofer (EN_CURSO o PLANIFICADA; si no hay, se crea). */
-function ensureChoferRutaHoy(
-  tx: AssignTx,
-  input: { choferId: string; logisticaId: string },
-) {
-  return ensureChoferRuta(tx, input);
+/** Día de planificación (hoy / mañana AR) ya resuelto para una acción. */
+type PlanDia = {
+  dia: DiaPlan;
+  fechaKey: string;
+  esHoy: boolean;
+  /** "hoy" / "mañana (vie 5/12)" */
+  frase: string;
+};
+
+function planDia(dia: DiaPlan | undefined): PlanDia {
+  const d: DiaPlan = dia ?? "hoy";
+  const now = new Date();
+  return {
+    dia: d,
+    fechaKey: fechaKeyDePlan(d, now),
+    esHoy: d === "hoy",
+    frase: diaPlanFrase(d, now),
+  };
 }
 
-async function assignEnvioToChoferRutaHoy(
+/** Server action: `dia` llega del cliente, validarlo. */
+function diaInvalido(dia: unknown) {
+  return dia !== undefined && !isDiaPlan(dia);
+}
+
+function notaAsignado(nombre: string, plan: PlanDia) {
+  return plan.esHoy
+    ? `Asignado a ${nombre}`
+    : `Asignado a ${nombre} para ${plan.frase}`;
+}
+
+/**
+ * Ruta del chofer para el día (EN_CURSO o PLANIFICADA; si no hay, se crea
+ * PLANIFICADA). Solo se pasa a EN_CAMINO si la ruta ya salió y es de hoy.
+ */
+async function ensureChoferRutaDia(
+  tx: AssignTx,
+  input: { choferId: string; logisticaId: string; fecha?: string },
+) {
+  const r = await ensureChoferRuta(tx, input);
+  return { ...r, enCamino: r.iniciada && r.fechaKey === dateKeyAr() };
+}
+
+async function assignEnvioToChoferRuta(
   tx: AssignTx,
   input: {
     envioId: string;
     choferId: string;
     logisticaId: string;
+    fecha?: string;
   },
 ) {
-  const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, input);
-  const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
+  const { rutaId, maxOrden, enCamino } = await ensureChoferRutaDia(tx, input);
+  const estado = enCamino ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
   await tx.envio.update({
     where: { id: input.envioId },
@@ -999,16 +1041,17 @@ async function assignEnvioToChoferRutaHoy(
   return rutaId;
 }
 
-async function assignEnviosToChoferRutaHoy(
+async function assignEnviosToChoferRuta(
   tx: AssignTx,
   input: {
     envioIds: string[];
     choferId: string;
     logisticaId: string;
+    fecha?: string;
   },
 ) {
-  const { rutaId, maxOrden, iniciada } = await ensureChoferRutaHoy(tx, input);
-  const estado = iniciada ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
+  const { rutaId, maxOrden, enCamino } = await ensureChoferRutaDia(tx, input);
+  const estado = enCamino ? ("EN_CAMINO" as const) : ("ASIGNADO" as const);
 
   await Promise.all(
     input.envioIds.map(async (envioId, i) => {
@@ -1038,6 +1081,8 @@ async function assignEnviosToChoferRutaHoy(
 export async function asignarEnviosAChofer(input: {
   choferId: string;
   envioIds: string[];
+  /** Ruta de hoy (default) o de mañana (se crea PLANIFICADA). */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -1045,6 +1090,10 @@ export async function asignarEnviosAChofer(input: {
   if (!input.choferId || input.envioIds.length === 0) {
     return { error: "Elegí al menos un envío" };
   }
+  if (diaInvalido(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+  const plan = planDia(input.dia);
 
   const [chofer, envios] = await Promise.all([
     prisma.chofer.findFirst({
@@ -1072,17 +1121,18 @@ export async function asignarEnviosAChofer(input: {
   }
 
   const rutaId = await prisma.$transaction(async (tx) => {
-    const assignedRutaId = await assignEnviosToChoferRutaHoy(tx, {
+    const assignedRutaId = await assignEnviosToChoferRuta(tx, {
       envioIds: input.envioIds,
       choferId: chofer.id,
       logisticaId,
+      fecha: plan.fechaKey,
     });
 
     await tx.eventoEnvio.createMany({
       data: input.envioIds.map((envioId) => ({
         envioId,
         estado: "ASIGNADO" as const,
-        nota: `Asignado a ${chofer.user.nombre}`,
+        nota: notaAsignado(chofer.user.nombre, plan),
       })),
     });
 
@@ -1100,12 +1150,18 @@ export async function asignarEnviosAChofer(input: {
     accion: "EDITAR",
     entidad: "Ruta",
     entidadId: rutaId,
-    detalle: `${input.envioIds.length} envío(s) → ${chofer.user.nombre}`,
+    detalle: `${input.envioIds.length} envío(s) → ${chofer.user.nombre}${plan.esHoy ? "" : ` (${plan.frase})`}`,
     rutaId,
   });
-  notifyChoferParadasAgregadas(chofer.id, input.envioIds.length);
+  // El push dice "tu ruta de hoy": para mañana no se avisa desde acá.
+  if (plan.esHoy) notifyChoferParadasAgregadas(chofer.id, input.envioIds.length);
 
-  return { success: true, rutaId, count: input.envioIds.length };
+  return {
+    success: true,
+    rutaId,
+    count: input.envioIds.length,
+    fecha: plan.fechaKey,
+  };
 }
 
 export async function desasignarEnvios(input: { envioIds: string[] }) {
@@ -1161,6 +1217,8 @@ export async function desasignarEnvios(input: { envioIds: string[] }) {
 export async function reasignarEnviosAChofer(input: {
   choferId: string;
   envioIds: string[];
+  /** Ruta de hoy (default) o de mañana. */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
@@ -1168,6 +1226,10 @@ export async function reasignarEnviosAChofer(input: {
   if (!input.choferId || input.envioIds.length === 0) {
     return { error: "Elegí al menos un envío y un chofer" };
   }
+  if (diaInvalido(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+  const plan = planDia(input.dia);
 
   const chofer = await prisma.chofer.findFirst({
     where: {
@@ -1189,7 +1251,7 @@ export async function reasignarEnviosAChofer(input: {
       id: true,
       estado: true,
       rutaId: true,
-      ruta: { select: { choferId: true } },
+      ruta: { select: { choferId: true, fecha: true } },
     },
   });
 
@@ -1197,8 +1259,12 @@ export async function reasignarEnviosAChofer(input: {
     return { error: "Uno o más envíos no están disponibles para reasignar" };
   }
 
-  const yaEnChofer = envios.filter((e) => e.ruta?.choferId === chofer.id);
-  const aMover = envios.filter((e) => e.ruta?.choferId !== chofer.id);
+  /** Ya está en la ruta de ese chofer para ese mismo día. */
+  const enDestino = (e: (typeof envios)[number]) =>
+    e.ruta?.choferId === chofer.id &&
+    dateKeyAr(e.ruta.fecha) === plan.fechaKey;
+  const yaEnChofer = envios.filter(enDestino);
+  const aMover = envios.filter((e) => !enDestino(e));
 
   if (aMover.length === 0) {
     return { success: true, rutaId: null, count: yaEnChofer.length };
@@ -1221,17 +1287,18 @@ export async function reasignarEnviosAChofer(input: {
           oldRutaIds = des.rutaIds;
         }
 
-        const assignedRutaId = await assignEnviosToChoferRutaHoy(tx, {
+        const assignedRutaId = await assignEnviosToChoferRuta(tx, {
           envioIds: aMover.map((e) => e.id),
           choferId: chofer.id,
           logisticaId,
+          fecha: plan.fechaKey,
         });
 
         await tx.eventoEnvio.createMany({
           data: aMover.map((e) => ({
             envioId: e.id,
             estado: "ASIGNADO" as const,
-            nota: `Asignado a ${chofer.user.nombre}`,
+            nota: notaAsignado(chofer.user.nombre, plan),
           })),
         });
 
@@ -1267,13 +1334,13 @@ export async function reasignarEnviosAChofer(input: {
       accion: "EDITAR",
       entidad: "Ruta",
       entidadId: rutaId,
-      detalle: `Reasignados ${aMover.length} envío(s) → ${chofer.user.nombre}`,
+      detalle: `Reasignados ${aMover.length} envío(s) → ${chofer.user.nombre}${plan.esHoy ? "" : ` (${plan.frase})`}`,
       rutaId,
     });
-    notifyChoferParadasAgregadas(chofer.id, aMover.length);
+    if (plan.esHoy) notifyChoferParadasAgregadas(chofer.id, aMover.length);
     revalidatePath("/admin/envios");
 
-    return { success: true, rutaId, count: aMover.length };
+    return { success: true, rutaId, count: aMover.length, fecha: plan.fechaKey };
   } catch (e) {
     return {
       error: e instanceof Error ? e.message : "No se pudo reasignar",
@@ -1286,14 +1353,20 @@ export async function updateEnvioEstado(input: {
   estado: EstadoEnvio;
   choferId?: string;
   nota?: string;
+  /** Solo para ASIGNADO: ruta de hoy (default) o de mañana. */
+  dia?: DiaPlan;
 }) {
   const session = await requireAdminWriteAction();
   const logisticaId = session.user.logisticaId!;
 
+  if (diaInvalido(input.dia)) {
+    return { error: "Elegí si es para hoy o mañana" };
+  }
+
   const envio = await prisma.envio.findFirst({
     where: { id: input.envioId, ...envioWhereLogistica(logisticaId) },
     include: {
-      ruta: { select: { id: true, choferId: true } },
+      ruta: { select: { id: true, choferId: true, fecha: true } },
     },
   });
   if (!envio) return { error: "Envío no encontrado" };
@@ -1320,32 +1393,35 @@ export async function updateEnvioEstado(input: {
     });
     if (!chofer) return { error: "Chofer no encontrado o inactivo" };
 
-    if (
-      sameEstado &&
-      envio.ruta?.choferId === chofer.id
-    ) {
+    const plan = planDia(input.dia);
+    const mismaRuta =
+      envio.ruta?.choferId === chofer.id &&
+      dateKeyAr(envio.ruta.fecha) === plan.fechaKey;
+
+    if (sameEstado && mismaRuta) {
       return { success: true };
     }
 
     const rutaId = await prisma.$transaction(async (tx) => {
-      if (envio.rutaId && envio.ruta?.choferId !== chofer.id) {
+      if (envio.rutaId && !mismaRuta) {
         await tx.envio.update({
           where: { id: input.envioId },
           data: { rutaId: null, orden: null },
         });
       }
 
-      const assignedRutaId = await assignEnvioToChoferRutaHoy(tx, {
+      const assignedRutaId = await assignEnvioToChoferRuta(tx, {
         envioId: input.envioId,
         choferId: chofer.id,
         logisticaId,
+        fecha: plan.fechaKey,
       });
 
       await tx.eventoEnvio.create({
         data: {
           envioId: input.envioId,
           estado: "ASIGNADO",
-          nota: nota || `Asignado a ${chofer.user.nombre}`,
+          nota: nota || notaAsignado(chofer.user.nombre, plan),
         },
       });
 
@@ -1361,13 +1437,13 @@ export async function updateEnvioEstado(input: {
       accion: "EDITAR",
       entidad: "Envio",
       entidadId: input.envioId,
-      detalle: `ASIGNADO → ${chofer.user.nombre}`,
+      detalle: `ASIGNADO → ${chofer.user.nombre}${plan.esHoy ? "" : ` (${plan.frase})`}`,
       rutaId,
       envioId: input.envioId,
     });
 
     revalidatePath("/admin/envios");
-    notifyChoferParadasAgregadas(chofer.id, 1);
+    if (plan.esHoy) notifyChoferParadasAgregadas(chofer.id, 1);
     return { success: true, rutaId };
   }
 

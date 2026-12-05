@@ -24,6 +24,8 @@ import {
   envioDetailHref,
   sinUbicacionHref,
 } from "@/app/admin/envios/filtros";
+import { DiaPlanToggle } from "@/components/asignacion/dia-plan-toggle";
+import { diaPlanFrase, type DiaPlan } from "@/lib/asignacion/dia-plan";
 
 /** Aviso para el operador: envíos que no se pudieron ubicar en el mapa. */
 function SinUbicacionAviso({ ids }: { ids: string[] }) {
@@ -62,6 +64,7 @@ export function AsignarAutomaticoButton({
   label = "Asignar automático",
   icon,
   className,
+  defaultDia = "hoy",
 }: {
   envioIds?: string[];
   variant?: "outline" | "default" | "secondary" | "ghost";
@@ -69,27 +72,37 @@ export function AsignarAutomaticoButton({
   label?: string;
   icon?: ReactNode;
   className?: string;
+  /** Día preseleccionado (p. ej. Rutas → Mañana). Se puede cambiar en el preview. */
+  defaultDia?: DiaPlan;
 }) {
   const { canWrite } = useAdminPanel();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<PreviewAsignacionView | null>(null);
+  const [dia, setDia] = useState<DiaPlan>(defaultDia);
   const [pending, startTransition] = useTransition();
 
   if (!canWrite) return null;
 
-  function openPreview() {
+  /** La carga de cada chofer depende del día → recalcular al cambiarlo. */
+  function cargarPreview(diaPreview: DiaPlan) {
     startTransition(async () => {
       const result = await previewAsignacionPorReglas({
         envioIds: envioIds && envioIds.length > 0 ? envioIds : undefined,
+        dia: diaPreview,
       });
       if ("error" in result) {
         toast.error(result.error);
         return;
       }
+      setDia(diaPreview);
       setPreview(result.preview);
       setOpen(true);
     });
+  }
+
+  function openPreview() {
+    cargarPreview(defaultDia);
   }
 
   function confirmar() {
@@ -100,13 +113,14 @@ export function AsignarAutomaticoButton({
           choferId: a.choferId,
           envioIds: a.envioIds,
         })),
+        dia: preview.dia,
       });
       if (result.error) {
         toast.error(result.error);
         return;
       }
       toast.success(
-        `${result.count} envío${result.count === 1 ? "" : "s"} asignado${result.count === 1 ? "" : "s"}`,
+        `${result.count} envío${result.count === 1 ? "" : "s"} asignado${result.count === 1 ? "" : "s"}${preview.dia === "manana" ? ` para ${diaPlanFrase("manana")}` : ""}`,
       );
       if (result.partialErrors?.length) {
         toast.message(result.partialErrors[0]);
@@ -146,11 +160,24 @@ export function AsignarAutomaticoButton({
       >
         <DialogContent className="max-h-[min(85dvh,560px)] overflow-hidden p-0 sm:max-w-md">
           <DialogHeader className="border-b px-4 py-4 pr-12 text-left">
-            <DialogTitle>Preview asignación</DialogTitle>
+            <DialogTitle>Asignación automática</DialogTitle>
             <DialogDescription>
-              Revisá y confirmá. Los envíos sin ubicación en el mapa o fuera
-              de los territorios quedan afuera.
+              Se suman a la ruta de {diaPlanFrase(dia)} de cada chofer. Revisá y
+              confirmá: los envíos sin ubicación en el mapa o fuera de los
+              territorios quedan afuera.
             </DialogDescription>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                ¿Para qué día?
+              </span>
+              <DiaPlanToggle
+                value={dia}
+                disabled={pending}
+                onChange={(d) => {
+                  if (d !== dia) cargarPreview(d);
+                }}
+              />
+            </div>
           </DialogHeader>
 
           {preview ? (

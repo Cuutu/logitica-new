@@ -13,6 +13,7 @@ import { InformesDailyChart } from "@/components/informes/informes-daily-chart";
 import { EstadoBadge } from "@/components/envios/estado-badge";
 import { getDashboardDailyChart } from "@/lib/informes/query";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
+import { sinRutasFuturas } from "@/lib/asignacion/dia-plan";
 import {
   envioWhereLogistica,
   rutaWhereLogistica,
@@ -129,7 +130,8 @@ export default async function AdminDashboardPage() {
         cliente: { select: { nombre: true } },
       },
     }),
-    getRutasAtrasadas(logisticaId, 5),
+    // Una ruta de mañana nunca está "atrasada".
+    getRutasAtrasadas(logisticaId, 5).then((r) => sinRutasFuturas(r)),
   ]);
 
   const byEstado = Object.fromEntries(

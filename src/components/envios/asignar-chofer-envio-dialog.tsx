@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { RotateCcw, Truck } from "lucide-react";
@@ -20,6 +20,8 @@ import {
 } from "@/app/admin/envios/actions";
 import type { EstadoEnvio } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
+import { DiaPlanToggle } from "@/components/asignacion/dia-plan-toggle";
+import { diaPlanFrase, type DiaPlan } from "@/lib/asignacion/dia-plan";
 
 type ChoferOption = { id: string; nombre: string };
 
@@ -46,6 +48,7 @@ export function AsignarChoferEnvioDialog({
   onAssigned,
   /** Bulk incluye ASIGNADO → reasignar en vez de asignar. */
   mode = "asignar",
+  defaultDia = "hoy",
 }: {
   envio?: AsignarChoferEnvioTarget | null;
   /** Bulk: varios IDs. Si hay más de 1, usa asignarEnviosAChofer. */
@@ -55,9 +58,12 @@ export function AsignarChoferEnvioDialog({
   onOpenChange: (open: boolean) => void;
   onAssigned?: (result: AsignarChoferResult) => void;
   mode?: "asignar" | "reasignar";
+  /** Día preseleccionado (p. ej. Rutas → Mañana). El operador lo puede cambiar. */
+  defaultDia?: DiaPlan;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [dia, setDia] = useState<DiaPlan>(defaultDia);
 
   const bulkIds =
     envioIds && envioIds.length > 0
@@ -80,13 +86,14 @@ export function AsignarChoferEnvioDialog({
 
     const chofer = choferes.find((c) => c.id === choferId);
     const choferNombre = chofer?.nombre ?? "chofer";
+    const paraDia = dia === "manana" ? ` para ${diaPlanFrase(dia)}` : "";
 
     toast.success(
-      useBulkAction
+      (useBulkAction
         ? `${bulkIds.length} envío${bulkIds.length === 1 ? "" : "s"} ${isReasignar ? "reasignado" : "asignado"}${bulkIds.length === 1 ? "" : "s"} a ${choferNombre}`
         : isReasignar
           ? `Reasignado a ${choferNombre}`
-          : `Asignado a ${choferNombre}`,
+          : `Asignado a ${choferNombre}`) + paraDia,
     );
     onOpenChange(false);
     onAssigned?.({
@@ -101,15 +108,18 @@ export function AsignarChoferEnvioDialog({
           ? await reasignarEnviosAChofer({
               choferId,
               envioIds: bulkIds,
+              dia,
             })
           : await asignarEnviosAChofer({
               choferId,
               envioIds: bulkIds,
+              dia,
             })
         : await updateEnvioEstado({
             envioId: bulkIds[0]!,
             estado: "ASIGNADO",
             choferId,
+            dia,
           });
 
       if (result.error) {
@@ -218,6 +228,14 @@ export function AsignarChoferEnvioDialog({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          {choferes.length > 0 ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                ¿Para qué día?
+              </span>
+              <DiaPlanToggle value={dia} onChange={setDia} disabled={pending} />
+            </div>
+          ) : null}
           {choferes.length === 0 ? (
             <p className="px-1 py-6 text-center text-sm text-muted-foreground">
               No hay choferes activos.
@@ -225,7 +243,8 @@ export function AsignarChoferEnvioDialog({
           ) : (
             <ul className="space-y-2">
               {choferes.map((chofer) => {
-                const selected = !useBulkAction && envio?.choferId === chofer.id;
+                const selected =
+                  !useBulkAction && dia === "hoy" && envio?.choferId === chofer.id;
                 return (
                   <li key={chofer.id}>
                     <button

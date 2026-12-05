@@ -1,27 +1,42 @@
 import { requireAdmin } from "@/lib/session";
 import { getRutasAtrasadas } from "@/lib/rutas/atrasadas";
-import { getChoferesRutasHoy } from "@/lib/admin-choferes-dia";
+import { getChoferesRutasFecha } from "@/lib/asignacion/choferes-dia-fecha";
 import { getMapaRutasHoy } from "@/lib/rutas/mapa-hoy";
 import { getDepositoLogistica } from "@/lib/logistica-deposito";
 import { envioWhereLogistica } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import {
+  diaPlanEtiqueta,
+  diaPlanFrase,
+  fechaKeyDePlan,
+  hrefConDia,
+  parseDiaPlan,
+  sinRutasFuturas,
+} from "@/lib/asignacion/dia-plan";
 import { RutasAtrasadasAlert } from "@/components/admin/rutas-atrasadas-alert";
 import { RutasChoferesList } from "@/components/rutas/rutas-choferes-list";
 import { RutasMapaHoy } from "@/components/rutas/rutas-mapa-hoy";
 
 type PageProps = {
-  searchParams: Promise<{ mapa?: string }>;
+  searchParams: Promise<{ mapa?: string; dia?: string }>;
 };
+
+const RUTAS_PATH = "/admin/rutas";
 
 export default async function AdminRutasPage({ searchParams }: PageProps) {
   const session = await requireAdmin();
   const logisticaId = session.user.logisticaId!;
-  const { mapa } = await searchParams;
-  const mapaAbierto = mapa === "1" || mapa === "true";
+  const { mapa, dia: diaParam } = await searchParams;
+  const now = new Date();
+  /** Vista del día elegido: hoy (default) o mañana, en la URL (?dia=manana). */
+  const dia = parseDiaPlan(diaParam);
+  const fechaKey = fechaKeyDePlan(dia, now);
+  // El mapa del día solo existe para hoy (rutas en la calle).
+  const mapaAbierto = dia === "hoy" && (mapa === "1" || mapa === "true");
 
-  const [choferes, rutasAtrasadas, enviosPendientes, deposito, mapaData] =
+  const [choferes, rutasAtrasadasRaw, enviosPendientes, deposito, mapaData] =
     await Promise.all([
-      getChoferesRutasHoy(logisticaId),
+      getChoferesRutasFecha(logisticaId, fechaKey),
       getRutasAtrasadas(logisticaId, 10),
       prisma.envio.findMany({
         where: {
@@ -44,6 +59,9 @@ export default async function AdminRutasPage({ searchParams }: PageProps) {
       mapaAbierto ? getMapaRutasHoy(logisticaId) : Promise.resolve(null),
     ]);
 
+  // Una ruta de mañana nunca está "atrasada".
+  const rutasAtrasadas = sinRutasFuturas(rutasAtrasadasRaw, now);
+
   const choferesOptions = choferes.map((c) => ({
     id: c.choferId,
     nombre: c.nombre,
@@ -51,18 +69,32 @@ export default async function AdminRutasPage({ searchParams }: PageProps) {
 
   return (
     <RutasMapaHoy
+      key={dia}
       initialMapa={mapaData}
       defaultOpen={mapaAbierto}
       deposito={deposito}
       choferes={choferesOptions}
+      dia={dia}
+      diaNav={{
+        hrefs: {
+          hoy: hrefConDia(RUTAS_PATH, "hoy"),
+          manana: hrefConDia(RUTAS_PATH, "manana"),
+        },
+        labels: {
+          hoy: diaPlanEtiqueta("hoy", now),
+          manana: diaPlanEtiqueta("manana", now),
+        },
+      }}
     >
-      {rutasAtrasadas.length > 0 && (
+      {dia === "hoy" && rutasAtrasadas.length > 0 && (
         <RutasAtrasadasAlert rutas={rutasAtrasadas} showBrowseLink={false} />
       )}
 
       <RutasChoferesList
         choferes={choferes}
         enviosPendientes={enviosPendientes}
+        dia={dia}
+        diaFrase={diaPlanFrase(dia, now)}
       />
     </RutasMapaHoy>
   );

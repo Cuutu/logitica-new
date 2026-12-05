@@ -19,6 +19,8 @@ import { AsignarChoferEnvioDialog } from "@/components/envios/asignar-chofer-env
 import { AsignarAutomaticoButton } from "@/components/asignacion/asignar-automatico-button";
 import { desasignarEnvios } from "@/app/admin/envios/actions";
 import { useAdminPanel } from "@/components/admin/admin-panel-context";
+import { DiaPlanLinks } from "@/components/asignacion/dia-plan-toggle";
+import type { DiaPlan } from "@/lib/asignacion/dia-plan";
 import { cn } from "@/lib/utils";
 
 type ChoferOption = { id: string; nombre: string };
@@ -28,6 +30,12 @@ type Props = {
   defaultOpen?: boolean;
   deposito: DepositoLogistica;
   choferes: ChoferOption[];
+  /** Día que se está viendo (?dia=manana). El mapa existe solo para hoy. */
+  dia?: DiaPlan;
+  diaNav?: {
+    hrefs: Record<DiaPlan, string>;
+    labels: Record<DiaPlan, string>;
+  };
   children: React.ReactNode;
 };
 
@@ -94,6 +102,7 @@ function MapaSeleccionToolbar({
   onDesasignar,
   onAsignar,
   selectedIds,
+  dia,
 }: {
   count: number;
   canAsignar: boolean;
@@ -103,6 +112,7 @@ function MapaSeleccionToolbar({
   onDesasignar: () => void;
   onAsignar: () => void;
   selectedIds: string[];
+  dia: DiaPlan;
 }) {
   return (
     <div
@@ -152,6 +162,7 @@ function MapaSeleccionToolbar({
             <>
               <AsignarAutomaticoButton
                 envioIds={selectedIds}
+                defaultDia={dia}
                 label="Autoasignar"
                 icon={<Sparkles className="size-3.5" aria-hidden />}
                 className="h-10 gap-1.5 px-2.5 text-[0.8rem] max-[360px]:px-2"
@@ -178,6 +189,8 @@ export function RutasMapaHoy({
   defaultOpen = false,
   deposito,
   choferes,
+  dia = "hoy",
+  diaNav,
   children,
 }: Props) {
   const { canWrite } = useAdminPanel();
@@ -266,23 +279,37 @@ export function RutasMapaHoy({
       <PageHeader title="Rutas" actionsAlign="title">
         <div className="flex h-9 shrink-0 items-center gap-2">
           <DepositoConfigSheet deposito={deposito} />
-          <button
-            type="button"
-            className={rutasHeaderActionActive(open)}
-            onClick={toggleMapa}
-            disabled={pending}
-          >
-            {pending ? (
-              <Loader2 className="size-4 shrink-0 animate-spin opacity-90" />
-            ) : (
-              <Map className="size-4 shrink-0 opacity-90" aria-hidden />
-            )}
-            {pending ? "Cargando…" : open ? "Ocultar mapa" : "Ver mapa"}
-          </button>
+          {dia === "hoy" ? (
+            <button
+              type="button"
+              className={rutasHeaderActionActive(open)}
+              onClick={toggleMapa}
+              disabled={pending}
+            >
+              {pending ? (
+                <Loader2 className="size-4 shrink-0 animate-spin opacity-90" />
+              ) : (
+                <Map className="size-4 shrink-0 opacity-90" aria-hidden />
+              )}
+              {pending ? "Cargando…" : open ? "Ocultar mapa" : "Ver mapa"}
+            </button>
+          ) : null}
         </div>
       </PageHeader>
 
-      {open ? (
+      {diaNav ? (
+        <div className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 md:-mt-4">
+          <DiaPlanLinks dia={dia} hrefs={diaNav.hrefs} labels={diaNav.labels} />
+          {dia === "manana" ? (
+            <p className="text-xs text-muted-foreground">
+              Planificá las rutas de mañana. Quedan planificadas y el chofer
+              las ve recién ese día.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {open && dia === "hoy" ? (
         <div className="surface-card overflow-hidden">
           {points.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -328,6 +355,7 @@ export function RutasMapaHoy({
                     onDesasignar={desasignarSeleccion}
                     onAsignar={() => setAsignarOpen(true)}
                     selectedIds={[...selectedIds]}
+                    dia={dia}
                   />
                 ) : null}
               </div>
@@ -343,6 +371,7 @@ export function RutasMapaHoy({
         choferes={choferes}
         open={asignarOpen}
         mode="asignar"
+        defaultDia={dia}
         onOpenChange={setAsignarOpen}
         onAssigned={() => {
           clearSelection();
