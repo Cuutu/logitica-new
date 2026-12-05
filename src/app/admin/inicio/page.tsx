@@ -125,6 +125,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
         cliente: { select: { nombre: true } },
         ruta: {
           select: {
+            choferId: true,
             chofer: { select: { user: { select: { nombre: true } } } },
           },
         },
@@ -161,6 +162,7 @@ export default async function AdminInicioPage({ searchParams }: PageProps) {
     updatedAt: e.updatedAt,
     clienteNombre: e.cliente.nombre,
     choferNombre: e.ruta?.chofer.user.nombre ?? null,
+    choferId: e.ruta?.choferId ?? null,
   }));
 
   const { formatChoferOptionLabel } = await import("@/lib/chofer-label");
