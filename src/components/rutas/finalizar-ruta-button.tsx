@@ -12,7 +12,11 @@ export function FinalizarRutaButton({ rutaId }: { rutaId: string }) {
 
   function handleClick() {
     startTransition(async () => {
-      await finalizarRuta(rutaId);
+      const result = await finalizarRuta(rutaId);
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
       toast.success("Ruta finalizada");
       router.refresh();
     });

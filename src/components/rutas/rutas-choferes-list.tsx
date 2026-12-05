@@ -19,6 +19,11 @@ import { asignarEnviosAChofer } from "@/app/admin/envios/actions";
 import { envioBarrioLabel, envioCalleLabel } from "@/lib/envio/barrio";
 import type { ChoferRutaHoy } from "@/lib/admin-choferes-dia";
 import { cn } from "@/lib/utils";
+import {
+  ESTADO_RUTA_PILL_CLASS,
+  estadoRutaLabel,
+  estadoRutasChofer,
+} from "@/lib/asignacion/estado-ruta";
 
 type EnvioPendiente = {
   id: string;
@@ -55,38 +60,11 @@ function estadoBadge(chofer: ChoferRutaHoy): {
   className: string;
 } | null {
   if (chofer.sinRuta) return null;
-
-  if (chofer.enCurso) {
-    return {
-      label: "En curso",
-      className:
-        "border-transparent bg-primary/15 text-primary hover:bg-primary/15",
-    };
-  }
-
-  if (
-    chofer.rutas.length > 0 &&
-    chofer.rutas.every((r) => r.estado === "FINALIZADA")
-  ) {
-    return {
-      label: "Finalizada",
-      className:
-        "border-transparent bg-muted text-muted-foreground hover:bg-muted",
-    };
-  }
-
-  if (chofer.rutas.some((r) => r.estado === "PLANIFICADA" || r.estado === "EN_CURSO")) {
-    return {
-      label: "Planificada",
-      className:
-        "border-transparent bg-sky-500/12 text-sky-300/90 hover:bg-sky-500/12",
-    };
-  }
-
+  const estado = estadoRutasChofer(chofer);
+  if (!estado) return null;
   return {
-    label: "Finalizada",
-    className:
-      "border-transparent bg-muted text-muted-foreground hover:bg-muted",
+    label: estadoRutaLabel(estado),
+    className: cn("border-transparent", ESTADO_RUTA_PILL_CLASS[estado]),
   };
 }
 

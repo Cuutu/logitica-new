@@ -7,7 +7,7 @@ import {
   choferWhereLogistica,
   envioWhereLogistica,
 } from "@/lib/tenant";
-import { todayRange } from "@/lib/rutas/chofer-dia";
+import { dateKeyAr, dayRangeAr } from "@/lib/timezone-ar";
 import { buildPreviewAsignacion } from "@/lib/asignacion/reglas";
 import {
   parsePolygonJson,
@@ -194,12 +194,20 @@ export async function toggleAsignacionRegla(id: string, activo: boolean) {
   return { success: true };
 }
 
-async function loadCargaHoy(logisticaId: string) {
+/**
+ * Carga actual por chofer para balancear: paradas abiertas en sus rutas
+ * PLANIFICADA o EN_CURSO del día que se está asignando (YYYY-MM-DD AR).
+ */
+async function loadCargaDia(logisticaId: string, fechaKey: string) {
   const envios = await prisma.envio.findMany({
     where: {
       ...envioWhereLogistica(logisticaId),
       estado: { in: ["ASIGNADO", "EN_CAMINO"] },
-      ruta: { fecha: todayRange(), estado: "EN_CURSO" },
+      ruta: {
+        fecha: dayRangeAr(fechaKey),
+        estado: { in: ["PLANIFICADA", "EN_CURSO"] },
+        finishedAt: null,
+      },
     },
     select: { ruta: { select: { choferId: true } } },
   });
@@ -275,7 +283,7 @@ export async function previewAsignacionPorReglas(input: {
         },
       },
     }),
-    loadCargaHoy(logisticaId),
+    loadCargaDia(logisticaId, dateKeyAr()),
     prisma.chofer.findMany({
       where: { ...choferWhereLogistica(logisticaId), activo: true },
       select: { id: true, user: { select: { nombre: true } } },

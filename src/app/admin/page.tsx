@@ -38,6 +38,11 @@ import {
 } from "lucide-react";
 
 import { todayRangeAr, formatDateAr } from "@/lib/timezone-ar";
+import {
+  ESTADO_RUTA_PILL_CLASS,
+  estadoRutaLabel,
+  estadoRutaReal,
+} from "@/lib/asignacion/estado-ruta";
 
 function dayRange() {
   return todayRangeAr();
@@ -287,7 +292,7 @@ export default async function AdminDashboardPage() {
                   (e) => e.estado === "FALLIDO",
                 ).length;
                 const pct = total ? Math.round((ok / total) * 100) : 0;
-                const enCursoRuta = ruta.estado === "EN_CURSO";
+                const estadoRuta = estadoRutaReal(ruta);
 
                 return (
                   <li key={ruta.id}>
@@ -304,12 +309,10 @@ export default async function AdminDashboardPage() {
                             <span
                               className={cn(
                                 "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                                enCursoRuta
-                                  ? "bg-primary/10 text-primary"
-                                  : "bg-muted text-muted-foreground",
+                                ESTADO_RUTA_PILL_CLASS[estadoRuta],
                               )}
                             >
-                              {enCursoRuta ? "En curso" : "Finalizada"}
+                              {estadoRutaLabel(estadoRuta)}
                             </span>
                           </div>
                           <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
