@@ -3,6 +3,7 @@ import {
   templateName,
   whatsAppApiVersion,
   whatsAppTemplateLanguage,
+  type WhatsAppTemplateKind,
 } from "@/lib/whatsapp/config";
 import {
   cleanWhatsAppEnvValue,
@@ -97,7 +98,7 @@ export async function sendWhatsAppTemplate(input: {
 }
 
 export async function sendWhatsAppForKind(
-  kind: "en_camino" | "entregado" | "fallido" | "seguimiento",
+  kind: WhatsAppTemplateKind,
   to: string,
   bodyParams: string[],
 ): Promise<WhatsAppSendResult> {

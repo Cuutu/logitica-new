@@ -16,6 +16,11 @@ export type EnvioEmailContext = {
   codigo: string;
   direccion: string;
   trackingUrl: string;
+  /** Tienda que vendió el pedido (Cliente.nombre). null para envíos particulares. */
+  tiendaNombre?: string | null;
+  /** Contacto público de la tienda (para "la tienda te va a contactar"). */
+  tiendaTelefono?: string | null;
+  tiendaEmail?: string | null;
   choferNombre?: string | null;
   ventanaDesde?: Date | null;
   ventanaHasta?: Date | null;
@@ -26,7 +31,7 @@ export type EnvioEmailContext = {
   fallidoAt?: Date | null;
 };
 
-type Variant = "confirmado" | "en_camino" | "entregado" | "fallido";
+type Variant = "confirmado" | "en_camino" | "proximo" | "entregado" | "fallido";
 
 function numeroEnvio(codigo: string) {
   return formatNumeroEnvio(codigo);
@@ -39,10 +44,35 @@ function greeting(nombre: string, detail: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function tienda(ctx: EnvioEmailContext) {
+  return ctx.tiendaNombre?.trim() || "";
+}
+
+/** "tu pedido de <strong>Tienda</strong>" o "tu envío" si no hay tienda. */
+function pedidoHtml(ctx: EnvioEmailContext) {
+  const t = tienda(ctx);
+  return t
+    ? `tu pedido de <strong style="color:#111827;font-weight:600;">${escapeHtml(t)}</strong>`
+    : "tu envío";
+}
+
+function pedidoText(ctx: EnvioEmailContext) {
+  const t = tienda(ctx);
+  return t ? `tu pedido de ${t}` : "tu envío";
+}
+
+function tiendaContactoText(ctx: EnvioEmailContext) {
+  return [ctx.tiendaTelefono?.trim(), ctx.tiendaEmail?.trim()]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function eventDate(variant: Variant, ctx: EnvioEmailContext) {
   if (variant === "entregado" && ctx.entregadoAt) return ctx.entregadoAt;
   if (variant === "fallido" && ctx.fallidoAt) return ctx.fallidoAt;
-  if (variant === "en_camino" && ctx.enviadoAt) return ctx.enviadoAt;
+  if ((variant === "en_camino" || variant === "proximo") && ctx.enviadoAt) {
+    return ctx.enviadoAt;
+  }
   if (ctx.createdAt) return ctx.createdAt;
   return new Date();
 }
@@ -60,15 +90,27 @@ function direccionHtml(ctx: EnvioEmailContext) {
   return ctx.direccion?.trim() ? escapeHtml(ctx.direccion) : "";
 }
 
-function compactBody(
-  variant: Variant,
-  ctx: EnvioEmailContext,
-  extras?: { motivo?: string },
-) {
+function tiendaHtml(ctx: EnvioEmailContext) {
+  const t = tienda(ctx);
+  return t ? escapeHtml(t) : "";
+}
+
+type Extras = { motivo?: string; enviosAntes?: number };
+
+/** Frase de cola para el aviso de cercanía. */
+export function proximoDetalle(enviosAntes: number | undefined) {
+  if (enviosAntes == null) return "el repartidor está cerca de tu dirección.";
+  if (enviosAntes <= 0) return "sos la próxima entrega del repartidor.";
+  if (enviosAntes === 1) return "el repartidor tiene 1 entrega antes de la tuya.";
+  return `el repartidor tiene ${enviosAntes} entregas antes de la tuya.`;
+}
+
+function compactBody(variant: Variant, ctx: EnvioEmailContext, extras?: Extras) {
   const numero = `#${escapeHtml(numeroEnvio(ctx.codigo))}`;
   const ventana = ventanaHtml(ctx);
   const chofer = choferHtml(ctx);
   const direccion = direccionHtml(ctx);
+  const tiendaRow = { label: "Tienda", valueHtml: tiendaHtml(ctx), hideIfEmpty: true };
 
   if (variant === "confirmado") {
     return `
@@ -78,11 +120,12 @@ function compactBody(
         title: "Recibimos tu envío",
         messageHtml: greeting(
           ctx.nombre,
-          "registramos tu envío y ya podés consultar su estado.",
+          `registramos ${pedidoHtml(ctx)} y ya podés consultar su estado.`,
         ),
       })}
       ${infoSection([
         { label: "Número de envío", valueHtml: numero },
+        tiendaRow,
         { label: "Entrega estimada", valueHtml: ventana, hideIfEmpty: true },
         { label: "Dirección", valueHtml: direccion, fullWidth: true, hideIfEmpty: true },
       ])}
@@ -98,11 +141,31 @@ function compactBody(
         title: "Tu envío está en camino",
         messageHtml: greeting(
           ctx.nombre,
-          "el repartidor ya salió hacia tu dirección.",
+          `${pedidoHtml(ctx)} ya salió hacia tu dirección.`,
         ),
       })}
       ${infoSection([
         { label: "Número de envío", valueHtml: numero },
+        tiendaRow,
+        { label: "Entrega estimada", valueHtml: ventana, hideIfEmpty: true },
+        { label: "Repartidor", valueHtml: chofer, hideIfEmpty: true },
+        { label: "Dirección", valueHtml: direccion, fullWidth: true, hideIfEmpty: true },
+      ])}
+      ${primaryButton(ctx.trackingUrl, "Seguir envío")}
+    `;
+  }
+
+  if (variant === "proximo") {
+    return `
+      ${messageBlock({
+        variant: "proximo",
+        label: "ESTÁ CERCA",
+        title: "Tu pedido está cerca",
+        messageHtml: greeting(ctx.nombre, escapeHtml(proximoDetalle(extras?.enviosAntes))),
+      })}
+      ${infoSection([
+        { label: "Número de envío", valueHtml: numero },
+        tiendaRow,
         { label: "Entrega estimada", valueHtml: ventana, hideIfEmpty: true },
         { label: "Repartidor", valueHtml: chofer, hideIfEmpty: true },
         { label: "Dirección", valueHtml: direccion, fullWidth: true, hideIfEmpty: true },
@@ -120,11 +183,14 @@ function compactBody(
         title: "¡Tu envío fue entregado!",
         messageHtml: greeting(
           ctx.nombre,
-          "la entrega se completó correctamente.",
+          tienda(ctx)
+            ? `${pedidoHtml(ctx)} se entregó correctamente.`
+            : "la entrega se completó correctamente.",
         ),
       })}
       ${infoSection([
         { label: "Número de envío", valueHtml: numero },
+        tiendaRow,
         { label: "Fecha de entrega", valueHtml: fecha },
         { label: "Repartidor", valueHtml: chofer, hideIfEmpty: true },
         { label: "Dirección", valueHtml: direccion, fullWidth: true, hideIfEmpty: true },
@@ -135,6 +201,8 @@ function compactBody(
 
   const motivo = extras?.motivo?.trim();
   const fechaIntento = escapeHtml(formatDateCompactAR(eventDate(variant, ctx)));
+  const t = tienda(ctx);
+  const contacto = tiendaContactoText(ctx);
 
   return `
     ${messageBlock({
@@ -143,7 +211,9 @@ function compactBody(
       title: "No pudimos completar la entrega",
       messageHtml: greeting(
         ctx.nombre,
-        "revisá el estado del envío para conocer los próximos pasos.",
+        t
+          ? `<strong style="color:#111827;font-weight:600;">${escapeHtml(t)}</strong> te va a contactar para coordinar una nueva entrega. También podés revisar el estado del envío para conocer los próximos pasos.`
+          : "revisá el estado del envío para conocer los próximos pasos.",
       ),
     })}
     ${infoSection([
@@ -151,6 +221,12 @@ function compactBody(
       { label: "Fecha del intento", valueHtml: fechaIntento },
       { label: "Repartidor", valueHtml: chofer, hideIfEmpty: true },
       { label: "Motivo", valueHtml: motivo ? escapeHtml(motivo) : "", hideIfEmpty: true },
+      tiendaRow,
+      {
+        label: "Contacto de la tienda",
+        valueHtml: t && contacto ? escapeHtml(contacto) : "",
+        hideIfEmpty: true,
+      },
       { label: "Dirección", valueHtml: direccion, fullWidth: true, hideIfEmpty: true },
     ])}
     ${primaryButton(ctx.trackingUrl, "Ver detalles del envío")}
@@ -160,6 +236,7 @@ function compactBody(
 const SUBJECTS: Record<Variant, string> = {
   confirmado: "Recibimos tu envío",
   en_camino: "Tu envío está en camino",
+  proximo: "Tu pedido está cerca",
   entregado: "Tu envío fue entregado",
   fallido: "No pudimos completar la entrega",
 };
@@ -167,11 +244,12 @@ const SUBJECTS: Record<Variant, string> = {
 const PREHEADERS: Record<Variant, string> = {
   confirmado: "Tu envío fue registrado. Consultá su estado en línea.",
   en_camino: "Tu envío va en camino hacia tu dirección.",
+  proximo: "El repartidor está cerca de tu dirección.",
   entregado: "Tu envío fue entregado correctamente.",
   fallido: "No pudimos completar la entrega de tu envío.",
 };
 
-function buildEmail(variant: Variant, ctx: EnvioEmailContext, extras?: { motivo?: string }) {
+function buildEmail(variant: Variant, ctx: EnvioEmailContext, extras?: Extras) {
   const html = transactionalShell({
     preheader: PREHEADERS[variant],
     title: SUBJECTS[variant],
@@ -180,15 +258,29 @@ function buildEmail(variant: Variant, ctx: EnvioEmailContext, extras?: { motivo?
   return { html, subject: SUBJECTS[variant] };
 }
 
-function plainText(ctx: EnvioEmailContext, headline: string, motivo?: string) {
+/** "Asunto — Tienda #NUM" (sin tienda: "Asunto — #NUM"). */
+function fullSubject(subject: string, ctx: EnvioEmailContext) {
+  const t = tienda(ctx);
+  const numero = numeroEnvio(ctx.codigo);
+  return t ? `${subject} — ${t} #${numero}` : `${subject} — #${numero}`;
+}
+
+function plainText(
+  ctx: EnvioEmailContext,
+  headline: string,
+  opts?: { motivo?: string; contactoTienda?: boolean },
+) {
   const numero = numeroEnvio(ctx.codigo);
   const ventana = formatVentana(ctx.ventanaDesde ?? null, ctx.ventanaHasta ?? null);
+  const contacto = opts?.contactoTienda ? tiendaContactoText(ctx) : "";
   return [
     ctx.nombre.trim() ? `Hola ${ctx.nombre},` : "Hola,",
     "",
     headline,
-    motivo ? `Motivo: ${motivo}` : "",
+    opts?.motivo ? `Motivo: ${opts.motivo}` : "",
     `Número de envío: #${numero}`,
+    tienda(ctx) ? `Tienda: ${tienda(ctx)}` : "",
+    contacto ? `Contacto de la tienda: ${contacto}` : "",
     ventana ? `Entrega estimada: ${ventana}` : "",
     ctx.direccion ? `Dirección: ${ctx.direccion}` : "",
     ctx.choferNombre?.trim() ? `Repartidor: ${ctx.choferNombre}` : "",
@@ -198,47 +290,68 @@ function plainText(ctx: EnvioEmailContext, headline: string, motivo?: string) {
     .join("\n");
 }
 
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function envioRecibidoEmail(ctx: EnvioEmailContext) {
   const { html, subject } = buildEmail("confirmado", ctx);
-  const numero = numeroEnvio(ctx.codigo);
   return {
-    subject: `${subject} — #${numero}`,
+    subject: fullSubject(subject, ctx),
     html,
-    text: plainText(ctx, "Registramos tu envío y ya podés consultar su estado."),
+    text: plainText(
+      ctx,
+      `Registramos ${pedidoText(ctx)} y ya podés consultar su estado.`,
+    ),
   };
 }
 
 export function envioEnCaminoEmail(ctx: EnvioEmailContext) {
   const { html, subject } = buildEmail("en_camino", ctx);
-  const numero = numeroEnvio(ctx.codigo);
   return {
-    subject: `${subject} — #${numero}`,
+    subject: fullSubject(subject, ctx),
     html,
-    text: plainText(ctx, "Tu envío está en camino."),
+    text: plainText(ctx, `${capitalize(pedidoText(ctx))} está en camino.`),
+  };
+}
+
+/** Aviso de cercanía: pocas entregas antes de la del destinatario. */
+export function envioProximoEmail(ctx: EnvioEmailContext & { enviosAntes?: number }) {
+  const { html, subject } = buildEmail("proximo", ctx, {
+    enviosAntes: ctx.enviosAntes,
+  });
+  return {
+    subject: fullSubject(subject, ctx),
+    html,
+    text: plainText(
+      ctx,
+      `${capitalize(pedidoText(ctx))} está cerca: ${proximoDetalle(ctx.enviosAntes)}`,
+    ),
   };
 }
 
 export function envioEntregadoEmail(ctx: EnvioEmailContext) {
   const { html, subject } = buildEmail("entregado", ctx);
-  const numero = numeroEnvio(ctx.codigo);
   return {
-    subject: `${subject} — #${numero}`,
+    subject: fullSubject(subject, ctx),
     html,
-    text: plainText(ctx, "Tu envío fue entregado."),
+    text: plainText(ctx, `${capitalize(pedidoText(ctx))} fue entregado.`),
   };
 }
 
 export function envioFallidoEmail(ctx: EnvioEmailContext & { motivo?: string }) {
   const motivo = ctx.motivo?.trim();
   const { html, subject } = buildEmail("fallido", ctx, { motivo });
-  const numero = numeroEnvio(ctx.codigo);
+  const t = tienda(ctx);
   return {
-    subject: `${subject} — #${numero}`,
+    subject: fullSubject(subject, ctx),
     html,
     text: plainText(
       ctx,
-      "No pudimos completar la entrega. Revisá el estado del envío para conocer los próximos pasos.",
-      motivo,
+      t
+        ? `No pudimos completar la entrega. ${t} te va a contactar para coordinar una nueva entrega.`
+        : "No pudimos completar la entrega. Revisá el estado del envío para conocer los próximos pasos.",
+      { motivo, contactoTienda: Boolean(t) },
     ),
   };
 }
@@ -249,6 +362,7 @@ export function envioEnCaminoEmailDemo(trackingUrl: string) {
     codigo: "DEMO-001",
     direccion: "Av. Corrientes 1234, CABA",
     trackingUrl,
+    tiendaNombre: "Tienda Demo",
     choferNombre: "Juan Pérez",
     ventanaDesde: new Date(`${new Date().toISOString().slice(0, 10)}T14:00:00`),
     ventanaHasta: new Date(`${new Date().toISOString().slice(0, 10)}T18:00:00`),

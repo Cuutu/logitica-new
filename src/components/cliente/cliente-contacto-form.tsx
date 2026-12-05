@@ -64,6 +64,10 @@ export function ClienteContactoForm({
           onChange={(e) => setTelefonoValue(e.target.value)}
           className="h-11"
         />
+        <p className="text-xs text-muted-foreground">
+          Si es un celular, tus compradores pueden escribirte por WhatsApp
+          desde el seguimiento.
+        </p>
       </div>
       <Button type="submit" disabled={pending} className="min-h-11">
         {pending ? "Guardando..." : "Guardar contacto"}

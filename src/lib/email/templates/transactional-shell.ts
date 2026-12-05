@@ -14,7 +14,12 @@ export const TC = {
   radius: "16px",
 };
 
-export type MessageVariant = "confirmado" | "en_camino" | "entregado" | "fallido";
+export type MessageVariant =
+  | "confirmado"
+  | "en_camino"
+  | "proximo"
+  | "entregado"
+  | "fallido";
 
 const MESSAGE_STYLE: Record<
   MessageVariant,
@@ -22,6 +27,7 @@ const MESSAGE_STYLE: Record<
 > = {
   confirmado: { bg: "#EFF6FF", accent: "#2563EB", icon: "i" },
   en_camino: { bg: "#ECFDF5", accent: "#059669", icon: "&#8594;" },
+  proximo: { bg: "#ECFDF5", accent: "#059669", icon: "&#9873;" },
   entregado: { bg: "#ECFDF5", accent: "#059669", icon: "&#10003;" },
   fallido: { bg: "#FEF2F2", accent: "#DC2626", icon: "&#215;" },
 };

@@ -2,6 +2,7 @@ export {
   envioEnCaminoEmail,
   envioEntregadoEmail,
   envioFallidoEmail,
+  envioProximoEmail,
   envioRecibidoEmail,
   envioEnCaminoEmailDemo,
 } from "@/lib/email/templates/envio";

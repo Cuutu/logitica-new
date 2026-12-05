@@ -6,9 +6,11 @@ import {
   envioEnCaminoEmail,
   envioEntregadoEmail,
   envioFallidoEmail,
+  envioProximoEmail,
   envioRecibidoEmail,
   type EnvioEmailContext,
 } from "@/lib/email/templates";
+import { buildTiendaPublica } from "@/lib/seguimiento-tienda";
 
 async function loadEnvioForEmail(envioId: string) {
   return prisma.envio.findUnique({
@@ -25,6 +27,15 @@ async function loadEnvioForEmail(envioId: string) {
       createdAt: true,
       updatedAt: true,
       estado: true,
+      tipoOrigen: true,
+      cliente: {
+        select: {
+          nombre: true,
+          telefono: true,
+          email: true,
+          systemKey: true,
+        },
+      },
       ruta: {
         select: {
           chofer: {
@@ -59,12 +70,16 @@ function buildContext(
   const enCaminoAt = eventAt(envio.eventos, "EN_CAMINO");
   const entregadoAt = eventAt(envio.eventos, "ENTREGADO");
   const fallidoAt = eventAt(envio.eventos, "FALLIDO");
+  const tienda = buildTiendaPublica(envio.cliente, envio.tipoOrigen);
 
   return {
     nombre: firstName(envio.destinatario),
     codigo: envio.codigo,
     direccion: envio.direccion,
     trackingUrl: buildTrackingUrl(envio.codigo),
+    tiendaNombre: tienda?.nombre ?? null,
+    tiendaTelefono: tienda?.telefono ?? null,
+    tiendaEmail: tienda?.email ?? null,
     choferNombre: envio.ruta?.chofer.user.nombre ?? null,
     ventanaDesde: envio.ventanaDesde,
     ventanaHasta: envio.ventanaHasta,
@@ -107,6 +122,23 @@ export async function notifyEnvioEnCaminoEmail(envioId: string) {
 
   if (!result.sent) {
     console.error("[email:en_camino]", envio.codigo, result.error);
+  }
+
+  return result;
+}
+
+/** Aviso "tu pedido está cerca" (pocas entregas antes de la suya). */
+export async function notifyEnvioProximoEmail(envioId: string, enviosAntes: number) {
+  if (!isEmailConfigured()) return { skipped: true as const };
+
+  const envio = await loadEnvioForEmail(envioId);
+  if (!envio?.email?.trim()) return { skipped: true as const, reason: "Sin email" };
+
+  const content = envioProximoEmail({ ...buildContext(envio), enviosAntes });
+  const result = await sendEmail({ to: envio.email.trim(), ...content });
+
+  if (!result.sent) {
+    console.error("[email:proximo]", envio.codigo, result.error);
   }
 
   return result;

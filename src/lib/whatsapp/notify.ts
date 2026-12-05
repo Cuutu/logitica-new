@@ -53,6 +53,34 @@ export async function notifyEnvioEnCamino(envioId: string) {
   return result;
 }
 
+/**
+ * Aviso "tu pedido está cerca". La idempotencia la maneja el llamador
+ * (Envio.avisoProximoAt), no hay rate-limit por eventos acá.
+ */
+export async function notifyEnvioProximo(envioId: string) {
+  if (!isWhatsAppConfigured()) return { skipped: true as const };
+
+  const envio = await loadEnvioForNotify(envioId);
+  if (!envio?.telefono) return { skipped: true as const, reason: "Sin teléfono" };
+
+  const to = normalizeWhatsAppPhone(envio.telefono);
+  if (!to) return { skipped: true as const, reason: "Teléfono inválido" };
+
+  const tracking = buildTrackingUrl(envio.codigo);
+  const testTemplate = process.env.WHATSAPP_TEST_TEMPLATE?.trim();
+  const result = await sendWhatsAppForKind(
+    "proximo",
+    to,
+    testTemplate ? [] : [envio.destinatario.split(" ")[0] || envio.destinatario, tracking],
+  );
+
+  if (!result.ok && !result.skipped) {
+    console.error("[whatsapp:proximo]", envio.codigo, result.error);
+  }
+
+  return result;
+}
+
 export async function notifyEnvioEntregado(envioId: string) {
   if (!isWhatsAppConfigured()) return { skipped: true as const };
 
