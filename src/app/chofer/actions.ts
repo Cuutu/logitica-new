@@ -11,6 +11,8 @@ import {
   type ReceptorEntrega,
 } from "@/lib/envio/receptor";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
+import { logAudit } from "@/lib/audit";
+import { getLocationSimulationStatus } from "@/lib/location";
 import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
 import { iniciarRutaConEnviosEnCamino } from "@/lib/rutas/iniciar";
 
@@ -330,7 +332,38 @@ export async function marcarEvento(input: {
     return { error: "No se pudo registrar la entrega. Probá de nuevo." };
   }
 
-  if (input.estado === "ENTREGADO") {
+  // Modo ubicación simulada: se decide en el server (no se confía en el cliente).
+  // Toda entrega/incidencia queda auditada para poder identificar los datos de
+  // prueba, y no se disparan efectos externos (Tiendanube, avisos a destinatarios).
+  const simulacion = getLocationSimulationStatus();
+  if (simulacion.enabled) {
+    const detalle = JSON.stringify({
+      estado: input.estado,
+      envioId: input.envioId,
+      codigo: envio.codigo,
+      userId: session.user.id,
+      choferId: session.user.choferId,
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
+      at: new Date().toISOString(),
+      efectosExternos: "omitidos",
+    });
+    console.warn("[ubicacion-simulada]", detalle);
+    try {
+      await logAudit({
+        userId: session.user.id,
+        logisticaId: session.user.logisticaId ?? null,
+        accion: "ENTREGA_UBICACION_SIMULADA",
+        entidad: "Envio",
+        entidadId: input.envioId,
+        detalle,
+      });
+    } catch (e) {
+      console.error("[ubicacion-simulada] no se pudo auditar", e);
+    }
+  }
+
+  if (input.estado === "ENTREGADO" && !simulacion.enabled) {
     const { syncTiendanubeEntregaAsync } = await import(
       "@/lib/tiendanube/sync-outbound"
     );
@@ -338,21 +371,21 @@ export async function marcarEvento(input: {
 
     const { notifyEnvioEntregadoAsync } = await import("@/lib/notifications/envio");
     notifyEnvioEntregadoAsync(input.envioId);
-
-    if (session.user.logisticaId) {
-      const { scheduleOnboardingReconcile } = await import(
-        "@/lib/onboarding/reconcile"
-      );
-      scheduleOnboardingReconcile(session.user.logisticaId);
-    }
   }
 
-  if (input.estado === "FALLIDO") {
+  if (input.estado === "ENTREGADO" && session.user.logisticaId) {
+    const { scheduleOnboardingReconcile } = await import(
+      "@/lib/onboarding/reconcile"
+    );
+    scheduleOnboardingReconcile(session.user.logisticaId);
+  }
+
+  if (input.estado === "FALLIDO" && !simulacion.enabled) {
     const { notifyEnvioFallidoAsync } = await import("@/lib/notifications/envio");
     notifyEnvioFallidoAsync(input.envioId, input.nota);
   }
 
-  {
+  if (!simulacion.enabled) {
     const { avisarParadasProximasAsync } = await import(
       "@/lib/notifications/paradas-proximas"
     );
