@@ -78,6 +78,41 @@ En Vercel: borrar las tres variables (o `NEXT_PUBLIC_LOCATION_SIMULATION=false`)
 - [ ] `npm test` pasa (incluye `src/lib/__tests__/location.test.ts`).
 - [ ] Datos de prueba limpiados: envíos de la consulta de `AuditLog` de arriba (y sus `EventoEnvio`), rutas y choferes de prueba.
 
+## CI
+
+GitHub Actions (`.github/workflows/test.yml`, job **`ci`**) corre en cada push a cualquier rama y en cada PR hacia `master`:
+
+| Paso | Comando | ¿Bloquea? |
+|---|---|---|
+| Lint | `npm run lint` | No (hay errores previos; ver nota en el YAML) |
+| Typecheck | `npm run typecheck` | Sí |
+| Unitarios | `npm test` | Sí (incluye `location.test.ts` y `entrega-simulada.test.ts`) |
+| Integración Postgres (ML + Tiendanube) | `npm run test:integration` | Sí — usa un Postgres de servicio en el runner |
+
+El job corre con `TZ=America/Argentina/Buenos_Aires`, igual que las máquinas de desarrollo: algunos tests arman fechas en hora local.
+
+### Correrlo local
+
+```bash
+npm run ci          # typecheck + unitarios (lo mismo que bloquea en CI, salvo integración)
+npm run lint        # aparte, mientras no esté en cero
+```
+
+Integración local: necesita una base de test, nunca la de staging/producción. Ver `src/lib/mercadolibre/README.md` (Docker o branch de Neon + `INTEGRATION_DATABASE_URL`), después `npm run test:integration`.
+
+### Bloquear el merge si CI falla
+
+El YAML no puede bloquear merges; se configura en GitHub:
+
+1. Repo → **Settings → Branches → Add branch protection rule** (o *Rulesets*), patrón `master`.
+2. Activar **Require a pull request before merging** y **Require status checks to pass before merging**.
+3. En el buscador de checks elegir **`ci`** (aparece después de que el workflow corrió al menos una vez).
+4. Opcional: **Require branches to be up to date before merging**.
+
+**Vercel:** el deploy a Production sale de cada push a `master` y no espera a este workflow. Con la regla de arriba, a `master` solo entra código con CI verde, que es el objetivo mínimo. Si además querés que Vercel no deploye sin CI, hay que configurar *Ignored Build Step* o *Deployment Checks* en Vercel.
+
+**Ojo:** el test "no hay simulación en Vercel Production sin `NEXT_PUBLIC_ALLOW_PROD_SIMULATION`" mira las variables del entorno donde corre. En GitHub Actions no están las variables de Vercel, así que ahí siempre pasa: no detecta una mala configuración en Vercel. Esa protección la da el propio código (`src/lib/location.ts` exige las tres variables y la fecha de vencimiento).
+
 ## Scripts
 
 | Comando | Uso |
@@ -88,6 +123,7 @@ En Vercel: borrar las tres variables (o `NEXT_PUBLIC_LOCATION_SIMULATION=false`)
 | `npm run db:deploy` | Migraciones (prod) |
 | `npm run db:seed` | Datos demo |
 | `npm run db:geocode` | Geocodificar envíos sin coords |
+| `npm run ci` | Typecheck + tests unitarios (como CI) |
 
 ## Deploy en Vercel
 

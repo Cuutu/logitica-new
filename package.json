@@ -19,6 +19,8 @@
     "test:integration:tn": "cross-env TN_PG_INTEGRATION=1 vitest run --config vitest.integration.config.ts src/lib/tiendanube/__tests__/postgres-integration.test.ts",
     "test:integration": "cross-env ML_PG_INTEGRATION=1 TN_PG_INTEGRATION=1 vitest run --config vitest.integration.config.ts",
     "test:ci": "vitest run && cross-env ML_PG_INTEGRATION=1 TN_PG_INTEGRATION=1 vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit",
+    "ci": "npm run typecheck && npm test",
     "postinstall": "prisma generate"
   },
   "prisma": {
