@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { queueGpsPing } from "@/lib/chofer-offline/sync";
 import { isEffectivelyOnline } from "@/lib/chofer-offline/utils";
 import { getGpsPermissionState } from "@/lib/chofer-offline/geolocation";
+import { getSimulatedCoords, isLocationSimulationEnabled } from "@/lib/location";
 
 const PING_MS = 30_000;
 
@@ -73,6 +74,17 @@ export function ChoferLocationTracker({ rutaId, activo }: Props) {
       } catch {
         await queueGpsPing(payload);
       }
+    }
+
+    // Dev: pings con la ubicación simulada, así el mapa en vivo del admin
+    // muestra lo mismo que se registra en las entregas. Nunca en producción.
+    if (isLocationSimulationEnabled()) {
+      const sim = getSimulatedCoords();
+      void ping(sim.lat, sim.lng, sim.accuracy);
+      const interval = setInterval(() => {
+        void ping(sim.lat, sim.lng, sim.accuracy);
+      }, PING_MS);
+      return () => clearInterval(interval);
     }
 
     watchId.current = navigator.geolocation.watchPosition(

@@ -1,3 +1,5 @@
+import { getLocationForDelivery, type LatLngTarget } from "@/lib/location";
+
 export type GpsPermissionState = "granted" | "denied" | "prompt" | "unsupported";
 
 export type GpsResult =
@@ -54,20 +56,32 @@ export function getCurrentPosition(
   });
 }
 
-/** GPS rápido al marcar entrega — no bloquea al chofer esperando señal fina. */
-export async function getDeliveryPosition(): Promise<{
+/**
+ * GPS rápido al marcar entrega — no bloquea al chofer esperando señal fina.
+ * Pasa por getLocationForDelivery: en desarrollo puede devolver la ubicación
+ * simulada (la del pedido, `target`). En producción usa el GPS real con las
+ * mismas opciones de siempre.
+ */
+export async function getDeliveryPosition(target?: LatLngTarget | null): Promise<{
   lat: number;
   lng: number;
 } | null> {
-  const gps = await Promise.race([
-    getCurrentPosition(5_000, { enableHighAccuracy: false, maximumAge: 60_000 }),
-    new Promise<GpsResult>((resolve) => {
-      setTimeout(() => resolve({ ok: false, reason: "timeout" }), 3_500);
+  const pos = await Promise.race([
+    getLocationForDelivery({
+      target,
+      positionOptions: {
+        enableHighAccuracy: false,
+        maximumAge: 60_000,
+        timeout: 5_000,
+      },
+    }).catch(() => null),
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), 3_500);
     }),
   ]);
 
-  if (!gps.ok) return null;
-  return { lat: gps.lat, lng: gps.lng };
+  if (!pos) return null;
+  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
 }
 
 export function gpsReasonLabel(reason: string) {

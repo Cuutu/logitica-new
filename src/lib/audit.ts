@@ -29,3 +29,23 @@ export async function logAudit(input: {
     },
   });
 }
+
+/** Acción de AuditLog que marca una entrega/incidencia hecha con ubicación simulada. */
+export const AUDIT_ENTREGA_UBICACION_SIMULADA = "ENTREGA_UBICACION_SIMULADA";
+
+/**
+ * true si el envío fue marcado alguna vez con ubicación simulada (dato de prueba).
+ * Lo usan los efectos externos (Tiendanube, WhatsApp, email) para no disparar
+ * aunque la simulación ya esté apagada: la marca queda en el registro, no en el env.
+ */
+export async function fueEntregaSimulada(envioId: string): Promise<boolean> {
+  const row = await prisma.auditLog.findFirst({
+    where: {
+      accion: AUDIT_ENTREGA_UBICACION_SIMULADA,
+      entidad: "Envio",
+      entidadId: envioId,
+    },
+    select: { id: true },
+  });
+  return row != null;
+}

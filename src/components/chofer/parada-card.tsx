@@ -250,14 +250,14 @@ export function ParadaCard({
 
   async function captureLocation(): Promise<Ubicacion> {
     if (cachedLoc) return cachedLoc;
-    return getDeliveryPosition();
+    return getDeliveryPosition(parada);
   }
 
   function abrir(next: "entregar" | "fallar") {
     setModo(next);
     setFormError(null);
     setCachedLoc(null);
-    void getDeliveryPosition().then((loc) => {
+    void getDeliveryPosition(parada).then((loc) => {
       if (loc) setCachedLoc(loc);
     });
   }

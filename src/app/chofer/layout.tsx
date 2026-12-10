@@ -7,6 +7,7 @@ import { ChoferOfflineBanner } from "@/components/chofer/chofer-offline-banner";
 import { ChoferPushPrompt } from "@/components/chofer/chofer-push-prompt";
 import { ChoferGpsBanner } from "@/components/chofer/chofer-gps-banner";
 import { ChoferBottomNav } from "@/components/chofer/chofer-bottom-nav";
+import { LocationSimulationBanner } from "@/components/chofer/location-simulation-banner";
 
 export const metadata: Metadata = {
   title: "tukit Chofer",
@@ -39,6 +40,7 @@ export default async function ChoferLayout({
 
   return (
     <div className="dark min-h-dvh bg-background text-foreground">
+      <LocationSimulationBanner />
       <PwaRegister />
       <ChoferPushPrompt />
       <PwaInstallBanner />

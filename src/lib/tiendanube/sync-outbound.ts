@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { fueEntregaSimulada } from "@/lib/audit";
 import { decryptSecret } from "@/lib/integraciones/crypto";
 import { logIntegracion } from "@/lib/integraciones/log";
 import { appBaseUrl } from "@/lib/tiendanube/config";
@@ -29,6 +30,16 @@ export async function syncTiendanubeEntrega(
   },
 ): Promise<OutboundSyncResult> {
   const trackingStatus = options?.trackingStatus ?? "delivered";
+
+  // Entrega de prueba (ubicación simulada): nunca llega a Tiendanube, ni con
+  // force ni desde el cron de reintentos, aunque la simulación ya esté apagada.
+  if (await fueEntregaSimulada(envioId)) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: "Entrega de prueba (ubicación simulada): no se sincroniza",
+    };
+  }
 
   const envio = await prisma.envio.findUnique({
     where: { id: envioId },
