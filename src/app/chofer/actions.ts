@@ -11,7 +11,7 @@ import {
   type ReceptorEntrega,
 } from "@/lib/envio/receptor";
 import { maybeFinalizeRutaIfCompleta } from "@/lib/rutas/finalize";
-import { logAudit } from "@/lib/audit";
+import { AUDIT_ENTREGA_UBICACION_SIMULADA, logAudit } from "@/lib/audit";
 import { getLocationSimulationStatus } from "@/lib/location";
 import { getChoferRutaIdsHoy } from "@/lib/rutas/chofer-dia";
 import { iniciarRutaConEnviosEnCamino } from "@/lib/rutas/iniciar";
@@ -353,7 +353,7 @@ export async function marcarEvento(input: {
       await logAudit({
         userId: session.user.id,
         logisticaId: session.user.logisticaId ?? null,
-        accion: "ENTREGA_UBICACION_SIMULADA",
+        accion: AUDIT_ENTREGA_UBICACION_SIMULADA,
         entidad: "Envio",
         entidadId: input.envioId,
         detalle,

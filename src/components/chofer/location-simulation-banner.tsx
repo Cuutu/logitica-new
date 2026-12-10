@@ -28,7 +28,7 @@ export function LocationSimulationBanner() {
         UBICACIÓN SIMULADA — ENTORNO DE PRUEBA
       </p>
       {hasta ? (
-        <p className="text-[10px] font-medium">Se apaga sola después del {hasta}</p>
+        <p className="text-[10px] font-medium">Último día activo: {hasta}</p>
       ) : null}
     </div>
   );
