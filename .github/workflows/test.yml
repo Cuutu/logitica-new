@@ -35,6 +35,9 @@ jobs:
     env:
       CI: "true"
       DATABASE_URL: postgresql://test:test@localhost:5432/reparto_test
+      # Valor descartable: los tests de integración cifran tokens de ML/TN
+      # (src/lib/integraciones/crypto.ts) contra la base de test del runner.
+      AUTH_SECRET: ci-only-not-a-real-secret
       # Algunos tests arman fechas en hora local (ej. formatVentana en
       # envio-email.test.ts) y asumen Argentina, igual que las máquinas de dev.
       TZ: America/Argentina/Buenos_Aires
